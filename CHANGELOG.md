@@ -4,6 +4,9 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v199 — Back to v197
+- Rolled back to exactly the program of v197 after reports that v198 would not open files and the viewport stopped responding. The v198 undo change is removed.
+
 ## v198 — Undo goes back one step per press
 - Fixed: holding Ctrl+Z a moment too long (the keyboard then repeats the key), or a remote-desktop connection sending the key press more than once, made Undo jump back many changes at once. Ctrl+Z (and Redo: Y, Ctrl+Y, Ctrl+Shift+Z) now go exactly one step per key press; to undo several steps, press it several times.
 

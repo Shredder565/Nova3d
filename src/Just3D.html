@@ -3785,11 +3785,7 @@ cv.addEventListener('pointermove',e=>{if(!drag&&editMode&&sub==='av'){const r=cv
 /* one keyboard map for every command in the registry */
 addEventListener('keydown',e=>{if(e.target.matches&&e.target.matches('input:not([type]),input[type=text],input[type=number],textarea'))return;hideCtx();
  const combo=(e.ctrlKey||e.metaKey?'Ctrl+':'')+(e.shiftKey?'Shift+':'')+(e.altKey?'Alt+':'')+(e.key.length===1?e.key.toUpperCase():e.key==='Escape'?'Esc':e.key);
- const ms=CMDS.filter(c=>c.k===combo||c.k2===combo||c.k3===combo),c=ms.find(c=>!c.en||c.en())||ms[0];if(!c)return;e.preventDefault();
- /* Undo/Redo: one step per key press. A held key (auto-repeat), or a remote-desktop link that sends the key several times, used to undo many steps at once */
- if(c.l==='Undo'||c.l==='Redo'){const now=performance.now();if(e.repeat||now-(keyUR.t||0)<120){keyUR.t=now;return}keyUR.t=now}
- if(!c.en||c.en())c.f();commit()});
-var keyUR={t:0};
+ const ms=CMDS.filter(c=>c.k===combo||c.k2===combo||c.k3===combo),c=ms.find(c=>!c.en||c.en())||ms[0];if(!c)return;e.preventDefault();if(!c.en||c.en())c.f();commit()});
 addEventListener('keydown',e=>{return;const k=e.key.toLowerCase();
  if(e.ctrlKey||e.metaKey){if(k==='a'&&editMode){e.preventDefault();const en=editNode(objs[sel]);if(en&&en.rep){selPts.clear();if(sub==='face')en.out.f.forEach((_,i)=>selPts.add(i));else en.rep.forEach((r,i)=>r===i&&selPts.add(i));pruneFront();panels();draw()}}return}
  if(k==='q')setXf('select');else if(k==='w')setXf('move');else if(k==='e')setXf('rot');
