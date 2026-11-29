@@ -21,7 +21,7 @@ body{background:var(--bg);color:var(--tx);font:13px/1.4 "IBM Plex Sans","Segoe U
 header[hidden]{display:none!important}header{grid-column:1/4;display:flex;align-items:flex-start;gap:6px;padding:6px 10px;background:var(--panel)}header .hb{display:flex;flex-wrap:wrap;align-items:center;gap:6px;flex:1;min-width:0}header .logo{margin-top:2px}
 header b{font-size:14px;margin-right:10px;white-space:nowrap}
 aside,#props{background:var(--panel);overflow:auto;padding:8px}#rside{display:flex;flex-direction:column;min-height:0;background:var(--panel)}#rside #props{flex:1;min-height:0}#explorerBox{flex:none;max-height:42%;overflow:auto;padding:8px;border-bottom:1px solid var(--line)}
-#vps{position:relative;display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);min-height:0;min-width:0}#vp,#vp2{position:relative;background:var(--vp);min-height:0;min-width:0;overflow:hidden}#vps.solo0,#vps.solo1{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr)}#vps.solo0 #vp2{display:none}#vps.solo1 #vp{position:absolute;inset:0;visibility:hidden}#vp2 .stat{display:none}#vp2 .vcube{top:30px;right:32px}.vnav{position:absolute;width:22px;height:22px;padding:0;line-height:20px;font-size:11px;text-align:center;opacity:.85}.vlab{position:absolute;left:8px;top:6px;color:#f2f2f2;opacity:.8;font-size:12px;font-weight:600;text-shadow:0 1px 2px rgba(0,0,0,.6);cursor:pointer;z-index:4;padding:2px 6px;border-radius:4px;user-select:none}.vlab:hover{opacity:1;background:rgba(0,0,0,.35)}
+#vps{position:relative;display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);min-height:0;min-width:0}#vp,#vp2{position:relative;background:var(--vp);min-height:0;min-width:0;overflow:hidden}#vps.solo0,#vps.solo1{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr)}#vps.solo0 #vp2{display:none}#vps.solo1 #vp{position:absolute;inset:0;visibility:hidden}#vp2 .stat{display:none}#vp2 .vcube,#vp.vo .vcube{top:30px;right:32px}.vn0{display:none}#vp.vo .vn0{display:block}.vnav{position:absolute;width:22px;height:22px;padding:0;line-height:20px;font-size:11px;text-align:center;opacity:.85}.vlab{position:absolute;left:8px;top:6px;color:#f2f2f2;opacity:.8;font-size:12px;font-weight:600;text-shadow:0 1px 2px rgba(0,0,0,.6);cursor:pointer;z-index:4;padding:2px 6px;border-radius:4px;user-select:none}.vlab:hover{opacity:1;background:rgba(0,0,0,.35)}
 canvas{width:100%;height:100%;display:block;touch-action:none;cursor:grab}
 #cv,#cvB{position:relative}#glc,#glcB{position:absolute;left:0;top:0;pointer-events:none;cursor:default}
 button,select{font:inherit;color:var(--tx);background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:3px 8px;cursor:pointer}
@@ -126,7 +126,7 @@ aside{padding:6px 4px!important;overflow-x:hidden}
  <div id="numTabs" role="tablist" aria-label="Shelves"></div>
  <div id="custShelf" role="toolbar" aria-label="Custom shelf"></div>
  <aside><div id="sideTabs" role="region" aria-label="Shelf tools"></div></aside>
- <div id="vps"><div id="vp"><canvas id="glc" aria-hidden="true"></canvas><canvas id="cv"></canvas><div id="stat" class="stat"></div><span class="vlab" data-vl="0" role="button" tabindex="0" title="Click: make this window Perspective or Orthographic, or show only this window">Perspective</span><canvas id="vcube" class="vcube" aria-label="Perspective view cube: click a face to look from that side, drag to orbit"></canvas></div><div id="vp2"><canvas id="glcB" aria-hidden="true"></canvas><canvas id="cvB"></canvas><div id="statB" class="stat"></div><span class="vlab" data-vl="1" role="button" tabindex="0" title="Click: make this window Perspective or Orthographic, or show only this window">Orthographic</span><button class="vnav" data-d="up" style="top:6px;right:76px" aria-label="Top view">▲</button><button class="vnav" data-d="down" style="top:142px;right:76px" aria-label="Bottom view">▼</button><button class="vnav" data-d="left" style="top:74px;right:144px" aria-label="Previous side view">◀</button><button class="vnav" data-d="right" style="top:74px;right:8px" aria-label="Next side view">▶</button><canvas id="vcubeB" class="vcube" aria-label="Orthographic view cube: click a face to look from that side, drag to orbit"></canvas></div></div>
+ <div id="vps"><div id="vp"><canvas id="glc" aria-hidden="true"></canvas><canvas id="cv"></canvas><div id="stat" class="stat"></div><span class="vlab" data-vl="0" role="button" tabindex="0" title="Click: make this window Perspective or Orthographic, or show only this window">Perspective</span><button class="vnav vn0" data-w="0" data-d="up" style="top:6px;right:76px" aria-label="Top view">▲</button><button class="vnav vn0" data-w="0" data-d="down" style="top:142px;right:76px" aria-label="Bottom view">▼</button><button class="vnav vn0" data-w="0" data-d="left" style="top:74px;right:144px" aria-label="Previous side view">◀</button><button class="vnav vn0" data-w="0" data-d="right" style="top:74px;right:8px" aria-label="Next side view">▶</button><canvas id="vcube" class="vcube" aria-label="Perspective view cube: click a face to look from that side, drag to orbit"></canvas></div><div id="vp2"><canvas id="glcB" aria-hidden="true"></canvas><canvas id="cvB"></canvas><div id="statB" class="stat"></div><span class="vlab" data-vl="1" role="button" tabindex="0" title="Click: make this window Perspective or Orthographic, or show only this window">Orthographic</span><button class="vnav" data-d="up" style="top:6px;right:76px" aria-label="Top view">▲</button><button class="vnav" data-d="down" style="top:142px;right:76px" aria-label="Bottom view">▼</button><button class="vnav" data-d="left" style="top:74px;right:144px" aria-label="Previous side view">◀</button><button class="vnav" data-d="right" style="top:74px;right:8px" aria-label="Next side view">▶</button><canvas id="vcubeB" class="vcube" aria-label="Orthographic view cube: click a face to look from that side, drag to orbit"></canvas></div></div>
  <div id="rside"><div id="selPanel" role="group" aria-label="Select"><div class="sph">Select</div><div class="spg">
   <button data-sf="object" class="on wide" title="Select tool: click an object to select it. Shift adds to the selection, Ctrl removes.">Object</button></div></div><div id="explorerBox"><div class="sec" style="margin-top:0">Explorer</div><div id="tree"></div></div><div id="props"></div></div>
  <div id="ctx" role="menu" hidden></div>
@@ -737,7 +737,7 @@ const ROTO={front:null,side:null,top:null},RAX={front:{u:[1,0,0],v:[0,1,0],n:'Fr
 let rotoEdit=false,rotoLast='';
 /* the plane the orthographic view is looking at */
 function rotoPlaneOf(c){const q=Math.PI/2;if(Math.abs(c.pitch)>Math.PI/4)return'top';return Math.abs(Math.round(c.yaw/q))%2===0?'front':'side'}
-function rotoPlane(){return rotoPlaneOf(curV===1?{yaw,pitch}:VW[1].cam)}
+function rotoPlane(){if(VW[curV].ortho)return rotoPlaneOf({yaw,pitch});const k=VW.findIndex((w,i)=>w.ortho&&i!==curV&&w.cam);return k<0?'front':rotoPlaneOf(VW[k].cam)}
 function rotoQuad(s,pl){const A=RAX[pl],hw=s.w/2,hh=s.w*s.ih/s.iw/2,P=(a,b)=>{const x=s.ox+a*hw,y=s.oy+b*hh;return[A.u[0]*x+A.v[0]*y,A.u[1]*x+A.v[1]*y,A.u[2]*x+A.v[2]*y]};return[P(-1,1),P(1,1),P(1,-1),P(-1,-1)]}
 function rotoVal(k){const s=ROTO[rotoPlane()];return k==='op'?(s?Math.round(s.op*100):60):k==='size'?(s?s.w:6):k==='x'?(s?s.ox:0):(s?s.oy:0)}
 function rotoLabel(){const pl=rotoPlane(),s=ROTO[pl];return RAX[pl].n+': '+(s?s.name+(s.vis?'':' (hidden)'):'no image')}
@@ -1543,9 +1543,10 @@ function selPick(k){
  toast(k==='object'?'Object: click an object to select it. Shift adds to the selection.':k==='group'?'Group: click an object to select its whole group.':k==='center'?'Center: click an object\'s center point to select it.':'Click to select '+(k==='pt'?'points':k==='edge'?'edges':'polygons')+'; drag a box to select several.')}
 /* each viewport can be Perspective or Orthographic (so both can be the same kind); clicking its label opens a small menu */
 function vName(k){return VW[k].ortho?'Orthographic':'Perspective'}
+function vMark(){const e=document.getElementById('vp');if(e)e.classList.toggle('vo',!!VW[0].ortho)}
 function setViewType(k,o){const w=VW[k];if(w.ortho===o)return;w.ortho=o;if(curV===k)ortho=o;else{}
  const c=w.cam||(curV===k?null:null);if(curV!==k&&w.cam&&o)w.cam.dist=w.cam.dist||9;
- document.querySelectorAll('.vlab[data-vl="'+k+'"]').forEach(l=>l.textContent=vName(k));try{localStorage.setItem('nova.vtypes',JSON.stringify(VW.map(x=>x.ortho)))}catch(_){}
+ document.querySelectorAll('.vlab[data-vl="'+k+'"]').forEach(l=>l.textContent=vName(k));vMark();try{localStorage.setItem('nova.vtypes',JSON.stringify(VW.map(x=>x.ortho)))}catch(_){}
  const k0=curV;activate(k);draw();activate(k0);draw();toast('The '+(k===0?'first':'second')+' window is now '+vName(k)+'.')}
 function vlabMenu(el){const k=+el.dataset.vl,old=document.getElementById('vlmenu');if(old){old.remove();if(old.dataset.k===String(k))return}
  const m=document.createElement('div');m.id='vlmenu';m.dataset.k=k;const r=el.getBoundingClientRect();m.style.cssText='position:fixed;z-index:90;left:'+r.left+'px;top:'+(r.bottom+2)+'px;background:#2b2f35;color:#e6e9ee;border:1px solid #555c66;border-radius:6px;box-shadow:0 4px 14px #0008;padding:3px;font-size:12.5px;min-width:190px';
@@ -1554,7 +1555,7 @@ function vlabMenu(el){const k=+el.dataset.vl,old=document.getElementById('vlmenu
  document.body.appendChild(m);m.addEventListener('pointerdown',e=>e.stopPropagation());
  m.addEventListener('click',e=>{const d=e.target.closest('[data-vm]');if(!d)return;const v=d.dataset.vm;m.remove();if(v==='p')setViewType(k,false);else if(v==='o')setViewType(k,true);else if(v==='solo')setSolo(k);else setSolo(-1)})}
 addEventListener('pointerdown',()=>{const m=document.getElementById('vlmenu');if(m)m.remove()});
-try{const t=JSON.parse(localStorage.getItem('nova.vtypes')||'null');if(Array.isArray(t))t.forEach((o,k)=>{if(VW[k]&&typeof o==='boolean'&&VW[k].ortho!==o){VW[k].ortho=o;if(curV===k)ortho=o;document.querySelectorAll('.vlab[data-vl="'+k+'"]').forEach(l=>l.textContent=vName(k))}})}catch(_){}
+try{const t=JSON.parse(localStorage.getItem('nova.vtypes')||'null');if(Array.isArray(t))t.forEach((o,k)=>{if(VW[k]&&typeof o==='boolean'&&VW[k].ortho!==o){VW[k].ortho=o;if(curV===k)ortho=o;document.querySelectorAll('.vlab[data-vl="'+k+'"]').forEach(l=>l.textContent=vName(k))}})}catch(_){}vMark();
 document.querySelectorAll('.vlab[data-vl]').forEach(el=>{const go=()=>vlabMenu(el);el.addEventListener('click',go);el.addEventListener('pointerdown',e=>e.stopPropagation());el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go()}})});
 $('#selPanel').addEventListener('click',e=>{const b=e.target.closest('[data-sf]');if(b)selPick(b.dataset.sf)});
 function startBox(e,x,y){const cu=e.ctrlKey||e.metaKey,ad=add(e)||cu;box={x0:x,y0:y,x1:x,y1:y,add:ad,sub:cu,sh:e.shiftKey||cu};drag.box=true}
@@ -2292,7 +2293,7 @@ function viewTo(y,p){const fit=fitFor(y,p);
 function drawCube(){const c=$('#vcube'),d=devicePixelRatio||1,S=110,K=30;if(c.width!==Math.round(S*d)){c.width=Math.round(S*d);c.height=Math.round(S*d)}
  const g=c.getContext('2d');g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,S,S);
  const cs=getComputedStyle(document.documentElement),acc=cs.getPropertyValue('--acc').trim(),pn=cs.getPropertyValue('--panel').trim(),tx=cs.getPropertyValue('--tx').trim(),ln=cs.getPropertyValue('--mut').trim();
- const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch),vw=a=>{const x1=a[0]*cy+a[2]*sy,z1=-a[0]*sy+a[2]*cy;return[x1,a[1]*cp-z1*sp,a[1]*sp+z1*cp]};
+ const tY=ortho?yaw+.5:yaw,tP=ortho?(pitch>1.2?pitch-.45:pitch<-1.2?pitch+.45:pitch-.38):pitch,cy=Math.cos(tY),sy=Math.sin(tY),cp=Math.cos(tP),sp=Math.sin(tP),vw=a=>{const x1=a[0]*cy+a[2]*sy,z1=-a[0]*sy+a[2]*cy;return[x1,a[1]*cp-z1*sp,a[1]*sp+z1*cp]};
  vcFaces=[];
  VC.forEach((f,i)=>{const C=vw(f.c);if(C[2]>-1e-3)return;const U=vw(f.u),V=vw(f.v),P=[[1,1],[-1,1],[-1,-1],[1,-1]].map(([a,b])=>[S/2+K*(C[0]+a*U[0]+b*V[0]),S/2-K*(C[1]+a*U[1]+b*V[1])]);
   vcFaces.push({i,pts:P,z:C[2]});
@@ -2317,7 +2318,7 @@ VW[vk].vc.addEventListener('contextmenu',e=>{e.preventDefault();showCtx(e.client
 });
 /* arrow buttons around the orthographic view cube: each one turns to the side face that sits on that side of the cube on screen
    (Front: left = Left, right = Right; Back: left = Right, right = Left; and so on round the four sides); up = Top, down = Bottom */
-document.querySelectorAll('.vnav').forEach(b=>b.addEventListener('click',()=>{const k0=curV;activate(1);try{const d=b.dataset.d;
+document.querySelectorAll('.vnav').forEach(b=>b.addEventListener('click',()=>{const k0=curV;activate(+(b.dataset.w||1));try{const d=b.dataset.d;
  if(d==='up'||d==='down'){const f=VC[d==='up'?4:5];viewTo(f.y,f.p)}
  else{const q=Math.PI/2,base=Math.round(yaw/q)*q;let y=base+(d==='right'?q:-q);y=((y+Math.PI)%TAU+TAU)%TAU-Math.PI;if(y<=-Math.PI+1e-6)y=Math.PI;viewTo(y,0)}}finally{activate(k0)}}));
 /* ---- scale tool ---- */

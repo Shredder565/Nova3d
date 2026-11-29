@@ -4,6 +4,10 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v197 — Matching orthographic windows, rotoscope in both
+- When a window is **Orthographic**, it now has the same controls as the other one: the 3D view cube (drawn slightly turned so it reads as a cube, with Front/Right/Top on it) and the four **▲ ▼ ◀ ▶** arrows around it for top, bottom and the side views.
+- **Rotoscope images show in every orthographic window**, not just one: each orthographic window shows the image for the view it is looking from (front, side or top), so two windows looking from the front both show the front image.
+
 ## v196 — Each window can be Perspective or Orthographic
 - Click the name in the corner of either viewport window ("Perspective" or "Orthographic") for a small menu: **Perspective**, **Orthographic**, and **Show only this window** / **Show both windows**. So you can have two orthographic windows side by side (for example front and side), two perspective windows, or swap them. Your choice is remembered next time.
 
