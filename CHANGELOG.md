@@ -4,6 +4,9 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v196 — Each window can be Perspective or Orthographic
+- Click the name in the corner of either viewport window ("Perspective" or "Orthographic") for a small menu: **Perspective**, **Orthographic**, and **Show only this window** / **Show both windows**. So you can have two orthographic windows side by side (for example front and side), two perspective windows, or swap them. Your choice is remembered next time.
+
 ## v195 — AI Modeling (experimental): record how you model, let an AI plan
 New in the **Experimental and proprietary** shelf: **AI Modeling…** and **Record Modeling**.
 - **1. Record.** Pick a label (Character, Architecture, Prop, Vehicle, Creature, Other, or type your own), optionally a name, and press **Record**. Model as usual. Every new object, every command card (Extrude, Bevel, Insert Edge Loop, Smooth…), every batch of point moves and every object move is saved together with the command you used and what was selected (mode, how many, and where on the object). Press **Stop** (or Record Modeling on the shelf again).
