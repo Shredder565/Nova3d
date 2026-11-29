@@ -4,6 +4,12 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v200 — Files with Add Vertex open again
+- Fixed: Add Vertex did not save where its new point sat along the edge. On reopening (and in some undo steps) those points were lost, later steps no longer lined up, and the file failed with "not a valid scene". This bug was already in v197.
+- Add Vertex positions are now saved in files and undo history.
+- Older files with this problem now open: NOVA tries to replay the history, and if the result doesn't match the shape that was saved, it loads the saved shape exactly (colors and rotoscope included, history flattened).
+- If one history step can't be replayed, it is skipped instead of refusing the whole file.
+
 ## v199 — Back to v197
 - Rolled back to exactly the program of v197 after reports that v198 would not open files and the viewport stopped responding. The v198 undo change is removed.
 
