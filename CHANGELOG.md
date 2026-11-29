@@ -4,6 +4,11 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v201 — Cluster picker, Add color, flat ortho view cube
+- Coloring tab: new **Cluster picker** (as in Softimage). Turn it on, click any face, and every face of that color on the object is selected. Shift+click adds another color. Click the button again or press Esc to turn it off.
+- Coloring tab: new **Add color** button. It adds the current brush color to the swatches and keeps it the next time you open NOVA. Right-click a color you added to remove it.
+- The view cube in orthographic windows now faces straight on as a flat square instead of tilted.
+
 ## v200 — Files with Add Vertex open again
 - Fixed: Add Vertex did not save where its new point sat along the edge. On reopening (and in some undo steps) those points were lost, later steps no longer lined up, and the file failed with "not a valid scene". This bug was already in v197.
 - Add Vertex positions are now saved in files and undo history.

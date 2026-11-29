@@ -971,6 +971,14 @@ function colorRows(o,ind){colorRows.ind=ind;colorRows.sig=colorSig(o);return'<di
 function colorSig(o){const m=evaluate(o);return sel+'|'+m.f.length+'|'+o.color+'|'+JSON.stringify(o.fc||{})+JSON.stringify(o.cnm||{})+JSON.stringify(o.cl||[])+(renS?'r':'')}
 /* keeps the Colors list current while you paint or change colors, without rebuilding the rest of the panels */
 function refreshColors(){const o=objs[sel],el=document.getElementById('clrs');if(!o||!el)return;const sg=colorSig(o);if(sg===colorRows.sig)return;colorRows.sig=sg;el.innerHTML=colorInner(o,colorRows.ind)+clusterInner(o,colorRows.ind)}
+let cpOn=false;
+document.addEventListener('keydown',e=>{if(cpOn&&e.key==='Escape'){cpOn=false;syncShelf();toast('Cluster picker off')}});
+/* Cluster picker (as in Softimage): click a face and every face of the same color on that object is selected */
+function cpPick(e){const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;let h=null;
+ if(draw.hed){const q=hugeFaceAt(x,y);if(q)h={oi:sel,fi:q.fi}}
+ if(!h&&draw.polys)for(let k=draw.polys.length-1;k>=0&&!h;k--){const p=draw.polys[k];if(inPoly(x,y,p.pts))h=p}
+ if(!h){if(!e.shiftKey){selPts.clear();all()}return}const o=objs[h.oi];if(!o)return;if(sel!==h.oi){sel=h.oi;if(!e.shiftKey)selPts.clear()}
+ selectColor(((o.fc&&o.fc[h.fi])||o.color||'#888888').toLowerCase(),e.shiftKey)}
 function selectColor(c,add){const o=objs[sel];if(!o)return;const fs=colorGroups(o).get(c);if(!fs)return;
  if(!(editMode&&sub==='face'))setTool('face');if(!add)selPts.clear();fs.forEach(i=>selPts.add(i));camSel=-1;all();toast(fs.length+' face(s) of '+c+' selected')}
 document.addEventListener('click',e=>{const r=e.target.closest&&e.target.closest('[data-cc]');if(r)selectColor(r.dataset.cc,e.shiftKey||e.ctrlKey||e.metaKey)});
@@ -1939,6 +1947,8 @@ const CMDS=[
  {g:'Modeling',l:'Collapse',en:()=>inEd()&&(selPts.size>0||selEdges.size>0),f:collapseSel},
  {g:'Modeling',l:'Multi-Cut',en:need,f:pick('knife'),on:()=>knife&&!kaOn&&!scOn},
  {g:'Modeling',l:'Insert edge loop',en:need,f:pick('loop'),on:()=>editMode&&sub==='loop'},
+ {g:'Modeling',l:'Add color',f:addColor},
+ {g:'Modeling',l:'Cluster picker',f:()=>{cpOn=!cpOn;if(cpOn){if(paintOn||wpOn||knife||odOn||sculptOn||jointOn)setTool(null);toast('Cluster picker on: click a face to select every face of that color (Shift adds). Click Cluster picker again or press Esc to turn it off.')}else toast('Cluster picker off')},on:()=>cpOn},
  {g:'Modeling',l:'Clusters',en:()=>!!objs[sel]&&editMode&&(selPts.size>0||selEdges.size>0),f:makeCluster},
  {g:'Object',l:'Hide selected',k:'H',k2:'Ctrl+H',en:()=>!!objs[sel]||osel.size>0,f:hideSel},
  {g:'Object',l:'Unhide all',k:'U',k2:'Ctrl+Shift+H',en:()=>objs.some(o=>o.hid||(o.hf&&Object.keys(o.hf).length)),f:unhideAll},
@@ -2312,7 +2322,7 @@ function viewTo(y,p){const fit=fitFor(y,p);
 function drawCube(){const c=$('#vcube'),d=devicePixelRatio||1,S=110,K=30;if(c.width!==Math.round(S*d)){c.width=Math.round(S*d);c.height=Math.round(S*d)}
  const g=c.getContext('2d');g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,S,S);
  const cs=getComputedStyle(document.documentElement),acc=cs.getPropertyValue('--acc').trim(),pn=cs.getPropertyValue('--panel').trim(),tx=cs.getPropertyValue('--tx').trim(),ln=cs.getPropertyValue('--mut').trim();
- const tY=ortho?yaw+.5:yaw,tP=ortho?(pitch>1.2?pitch-.45:pitch<-1.2?pitch+.45:pitch-.38):pitch,cy=Math.cos(tY),sy=Math.sin(tY),cp=Math.cos(tP),sp=Math.sin(tP),vw=a=>{const x1=a[0]*cy+a[2]*sy,z1=-a[0]*sy+a[2]*cy;return[x1,a[1]*cp-z1*sp,a[1]*sp+z1*cp]};
+ const tY=yaw,tP=pitch,cy=Math.cos(tY),sy=Math.sin(tY),cp=Math.cos(tP),sp=Math.sin(tP),vw=a=>{const x1=a[0]*cy+a[2]*sy,z1=-a[0]*sy+a[2]*cy;return[x1,a[1]*cp-z1*sp,a[1]*sp+z1*cp]};
  vcFaces=[];
  VC.forEach((f,i)=>{const C=vw(f.c);if(C[2]>-1e-3)return;const U=vw(f.u),V=vw(f.v),P=[[1,1],[-1,1],[-1,-1],[1,-1]].map(([a,b])=>[S/2+K*(C[0]+a*U[0]+b*V[0]),S/2-K*(C[1]+a*U[1]+b*V[1])]);
   vcFaces.push({i,pts:P,z:C[2]});
@@ -2860,7 +2870,13 @@ function jawFlap(){if(!hasMouth()){toast('Set up the mouth first');return}if(!an
 function audioStart(){if(!animAudio||!audCtx)return;try{audCtx.resume();const s=audCtx.createBufferSource();s.buffer=animAudio.buf;s.connect(audCtx.destination);if(recSt&&recSt.aud)s.connect(recSt.aud);s.start(0,Math.min(animAudio.dur-.01,anim.frame/anim.fps));animAudio.src=s}catch(_){}}
 function audioStop(){if(animAudio&&animAudio.src){try{animAudio.src.stop()}catch(_){}animAudio.src=null}}
 /* ---- shelves: four tabs of buttons that run the same commands as the keyboard and the right-click menu ---- */
-let shelfIdx=0,rowSel='Primitives';const BR=['#e5484d','#f2b01e','#3fb950','#2dc4ad','#4a7fd1','#b5559c','#ffffff','#8a8a8a'];
+let shelfIdx=0,rowSel='Primitives';const BR=['#e5484d','#f2b01e','#3fb950','#2dc4ad','#4a7fd1','#b5559c','#ffffff','#8a8a8a'],BR0=BR.length;
+/* Add color: the brush color is kept as a new swatch (saved on this computer); right-click a swatch you added to remove it */
+let myCols=[];try{myCols=JSON.parse(localStorage.getItem('nova.colors')||'[]').filter(c=>/^#[0-9a-f]{6}$/i.test(c))}catch(_){myCols=[]}myCols.forEach(c=>{if(!BR.includes(c))BR.push(c)});
+function saveCols(){try{localStorage.setItem('nova.colors',JSON.stringify(BR.slice(BR0)))}catch(_){}}
+function refreshSw(){renderShelf();if(typeof renderPals==='function')renderPals();if(typeof renderCustom==='function')renderCustom()}
+function addColor(){const c=($('#pcol').value||'').toLowerCase();if(!/^#[0-9a-f]{6}$/.test(c))return;if(BR.includes(c)){toast(c+' is already in your colors');return}BR.push(c);saveCols();refreshSw();toast('Added '+c+' to your colors. Right-click it to remove it.')}
+function removeColor(c){const i=BR.indexOf(c);if(i<BR0)return false;BR.splice(i,1);saveCols();refreshSw();toast('Removed '+c);return true}
 const SHELVES=[
  {n:'Basic Modeling Tools',rows:[
   {n:'Primitives',items:[{c:'Add cube',t:'Cube',ic:'cube'},{c:'Add sphere',t:'Sphere',ic:'sphere'},{c:'Add torus',t:'Torus',ic:'torus'},{c:'Add trapezoid',t:'Trapezoid',ic:'trap'},{c:'Add teapot',t:'Teapot',ic:'teapot'},{c:'Add tree',t:'Tree',ic:'tree'}]},
@@ -2869,7 +2885,7 @@ const SHELVES=[
   {n:'Rotoscope',items:[{c:'Rotoscope: load image',t:'Load image…'},{c:'Rotoscope: move and scale',t:'Move / Scale'},{c:'Rotoscope: show or hide',t:'Visible'},{c:'Rotoscope: remove image',t:'Remove'},{roto:'op'},{roto:'size'},{roto:'x'},{roto:'y'},{rname:1}]},
   {n:'File',items:[{c:'New file',t:'New File'},{c:'Open file',t:'Open File'},{c:'Save file',t:'Save'},{c:'Save file as',t:'Save As'},{fname:1},{c:'Export file',t:'Export File'},{c:'Create new model',t:'Create New Model'},{sp:1},{c:'Record video (MP4)',t:'Record',id:'rec'},{sp:1},{symsel:1},{sp:1},{c:'Object wireframe',t:'Wireframe'},{c:'Object shaded',t:'Shaded'},{c:'Object wireframe + shaded',t:'Wireframe + Shaded'},{vp:'op'}]}]},
  {n:'Coloring and Rendering',rows:[
-  {n:'Coloring',items:[{gl:'Paint'},{c:'Paint tool (click or drag faces)',t:'Paint'},{c:'Paint selected faces',t:'Paint selected'},{c:'Clear face paint',t:'Clear paint'},{c:'Clusters',t:'Clusters'},{sp:1},{gl:'Brush'},{brush:1},{sw:'brush'},{sp:1},{gl:'Object'},{objc:1},{sw:'obj'},{sp:1},{gl:'Display'},{c:'Shaded'},{c:'Shaded + wire'},{c:'Wire'}]},
+  {n:'Coloring',items:[{gl:'Paint'},{c:'Paint tool (click or drag faces)',t:'Paint'},{c:'Paint selected faces',t:'Paint selected'},{c:'Clear face paint',t:'Clear paint'},{c:'Clusters',t:'Clusters'},{c:'Cluster picker',t:'Cluster picker'},{sp:1},{gl:'Brush'},{brush:1},{c:'Add color',t:'Add color'},{sw:'brush'},{sp:1},{gl:'Object'},{objc:1},{sw:'obj'},{sp:1},{gl:'Display'},{c:'Shaded'},{c:'Shaded + wire'},{c:'Wire'}]},
   {n:'Render 2K',items:[{gl:'Aspect'},{rsel:'asp'},{gl:'Quality'},{rsel:'q'},{sp:1},{c:'Highlight to render',t:'Highlight to Render'},{c:'Render 2K (GPU)',t:'Render 2K · GPU'},{c:'Ray trace 2K (CPU)',t:'Ray Trace 2K · CPU'},{sp:1},{c:'Show last render',t:'Show Render'},{c:'Save last render',t:'Save Render'}]}]},
  {n:'Navigating',items:[{gl:'Camera'},{c:'Front view',t:'Front'},{c:'Back view',t:'Back'},{c:'Left view',t:'Left'},{c:'Right view',t:'Right'},{c:'Top view',t:'Top'},{c:'Bottom view',t:'Bottom'},{c:'Zoom in'},{c:'Zoom out'},{c:'Reset camera',t:'Reset'},{sp:1},{gl:'Cameras'},{c:'Add camera',t:'Add Camera'},{c:'Look through camera',t:'Look Through'},{c:'Back to perspective view',t:'Persp. View'}]},
  {n:'Rigging',items:[{gl:'Skeleton'},{c:'Auto-rig biped',t:'Auto-Rig Biped'},{c:'Joint tool (click to place)',t:'Joint'},{c:'Delete joint'},{c:'Clear rig',t:'Clear Rig'},{sp:1},{gl:'Skin'},{c:'Bind skin to skeleton',t:'Bind skin'},{c:'Paint weights',t:'Paint Weights'},{c:'Smooth weights'},{c:'Reset weights to automatic',t:'Reset Weights'},{c:'Remove skin'},{sp:1},{gl:'Pose'},{c:'Reset pose'},{c:'Mirror pose L to R',t:'Mirror L → R'},{c:'Mirror pose R to L',t:'Mirror R → L'},{sp:1},{gl:'Animate'},{c:'Pose mode (IK)',t:'Pose (IK)'},{c:'Timeline'},{c:'Set key'},{c:'Play / stop animation',t:'Play'},{c:'Make cycle (mirror at halfway)',t:'Make Cycle'},{c:'Record animation (MP4)',t:'Record Animation'},{sp:1},{gl:'Face'},{c:'Set up mouth',t:'Mouth Setup'},{c:'Lip-sync from text',t:'Lip-Sync'}]},
@@ -2951,7 +2967,7 @@ function renderShelf(){const S=SHELVES[shelfIdx];
    if(it.rname)return'<span class="gl rn" data-rname="1">'+rotoLabel()+'</span>';
    if(it.brush)return'<input type="color" id="s_brush" aria-label="Brush color" title="Brush color">';
    if(it.objc)return'<input type="color" id="s_obj" aria-label="Object color" title="Object color">';
-   if(it.sw){const b=it.sw==='brush';return(b?BR:SW).map(c=>'<button class="swb" data-'+(b?'sb':'so')+'="'+c+'" style="background:'+c+'" title="'+(b?'Brush':'Object')+' color '+c+'" aria-label="'+(b?'Brush':'Object')+' color '+c+'"></button>').join('')}
+   if(it.sw){const b=it.sw==='brush';return(b?BR:SW).map(c=>'<button class="swb" data-'+(b?'sb':'so')+'="'+c+'" style="background:'+c+'" title="'+(b?'Brush':'Object')+' color '+c+(b&&BR.indexOf(c)>=BR0?' (yours: right-click to remove)':'')+'" aria-label="'+(b?'Brush':'Object')+' color '+c+'"></button>').join('')}
    const c=CMDS.find(x=>x.l===it.c);return'<button class="sb" data-sh="'+i+'" data-ss="'+si+'" title="'+it.c+(c&&c.k?' ('+(c.kl||c.k)+')':'')+'" style="--gc:'+gcol(si,i)+'">'+iconSvg(it.ic)+(it.id==='rec'?(recOn?'\u25A0 Stop '+recTime():'\u25CF Record'):(it.t||it.c))+'</button>'};
  const GR=shelfGroups(shelfIdx),popB=g=>'<button class="pop" data-pop="'+g.id+'" title="Undock '+g.name+': click, or drag this into the viewport, to make a floating palette" aria-label="Undock '+g.name+'">⧉</button>';
  if(!TABS.some(t=>t.si===shelfIdx&&t.row===rowSel)){shelfIdx=TABS[0].si;rowSel=TABS[0].row}$('#shelf').className=(shelfIdx>=2?'nav':shelfIdx===0?'one':'')+(rowSel==='Modeling tools'?' onerow':'');let off=0;$('#shelf').innerHTML=(S.rows||[{n:S.n,items:S.items}]).map(r=>{if(shelfIdx===0&&r.n==='File'){off+=r.items.length;return''}if(S.rows&&rowSel&&r.n!==rowSel){off+=r.items.length;return''}const parts=r.items.map((it,j)=>{const i=off+j,g=GR.find(x=>i>=x.a&&i<x.b);
@@ -3023,6 +3039,7 @@ function renderCustom(){const el=$('#custShelf');if(!el)return;custom=custom.fil
  el.innerHTML='<span class="ch">MY SHELF</span>'+(custom.length?custom.map(k=>{const[si,i]=k.split(':').map(Number);return itemHtmlG(SHELVES[si].items[i],i,si).replace('<button ','<button data-ck="'+k+'" ')}).join(''):'<span class="ce">Drag any tool button here (from the shelf on the left or a floating palette) to build your own shelf. Right-click a tool here, or drag it off, to remove it.</span>');syncShelf()}
 function addCustom(k,before){const at=custom.indexOf(k);if(at>=0)custom.splice(at,1);let ix=before?custom.indexOf(before):-1;if(ix<0)ix=custom.length;custom.splice(ix,0,k);saveCustom();renderCustom()}
 function removeCustom(k){custom=custom.filter(x=>x!==k);saveCustom();renderCustom()}
+document.addEventListener('contextmenu',e=>{const w=e.target.closest&&e.target.closest('[data-sb]');if(w&&BR.indexOf(w.dataset.sb)>=BR0){e.preventDefault();e.stopPropagation();removeColor(w.dataset.sb);return}});
 document.addEventListener('contextmenu',e=>{const b=e.target.closest&&e.target.closest('#custShelf [data-ck]');if(b){e.preventDefault();e.stopPropagation();removeCustom(b.dataset.ck);toast('Removed from your shelf')}},true);
 document.addEventListener('pointerdown',e=>{if(e.button!==0)return;const b=e.target.closest&&e.target.closest('#shelf .sb[data-sh],.fpal .sb[data-sh],#custShelf .sb[data-sh]');if(!b)return;
  const si=+(b.dataset.ss!==undefined?b.dataset.ss:shelfIdx),i=+b.dataset.sh;itemDrag={k:si+':'+i,from:b.closest('#custShelf')?'cust':b.closest('.fpal')?'pal':'shelf',pal:b.closest('.fpal')&&b.closest('.fpal').dataset.gid,x:e.clientX,y:e.clientY,label:b.textContent.trim(),g:null};itemDragDid=false});
@@ -3647,6 +3664,7 @@ if(e.button===2){if(e.altKey){drag.zm=true;e.preventDefault();return}drag.rc=tru
  if(ortho&&rotoEdit&&e.button===0&&draw.roto&&draw.roto.s.vis){const h=rotoHit(e.clientX-r0.left,e.clientY-r0.top);if(h){drag.ro=h;return}}
  if(drawOn&&e.button===0&&!e.altKey){dwDown(e);return}
  if(ceOn&&e.button===0&&!e.altKey){ceDown(e);return}
+ if(cpOn&&e.button===0&&!e.altKey){cpPick(e);return}
  if(odOn&&e.button===0&&!e.altKey){odDown(e);return}
  if(scOn&&e.button===0&&!e.altKey){const x=e.clientX-r0.left,y=e.clientY-r0.top;box={x0:x,y0:y,x1:x,y1:y,sc:true};drag.sbx=true;draw();return}
  if(knife&&e.button===0&&!e.altKey){kn={x0:e.clientX-r0.left,y0:e.clientY-r0.top,x1:e.clientX-r0.left,y1:e.clientY-r0.top};drag.kn=true;return}
