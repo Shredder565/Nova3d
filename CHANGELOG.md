@@ -4,6 +4,9 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v198 — Undo goes back one step per press
+- Fixed: holding Ctrl+Z a moment too long (the keyboard then repeats the key), or a remote-desktop connection sending the key press more than once, made Undo jump back many changes at once. Ctrl+Z (and Redo: Y, Ctrl+Y, Ctrl+Shift+Z) now go exactly one step per key press; to undo several steps, press it several times.
+
 ## v197 — Matching orthographic windows, rotoscope in both
 - When a window is **Orthographic**, it now has the same controls as the other one: the 3D view cube (drawn slightly turned so it reads as a cube, with Front/Right/Top on it) and the four **▲ ▼ ◀ ▶** arrows around it for top, bottom and the side views.
 - **Rotoscope images show in every orthographic window**, not just one: each orthographic window shows the image for the view it is looking from (front, side or top), so two windows looking from the front both show the front image.
