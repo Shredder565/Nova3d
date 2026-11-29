@@ -4,6 +4,14 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v195 — AI Modeling (experimental): record how you model, let an AI plan
+New in the **Experimental and proprietary** shelf: **AI Modeling…** and **Record Modeling**.
+- **1. Record.** Pick a label (Character, Architecture, Prop, Vehicle, Creature, Other, or type your own), optionally a name, and press **Record**. Model as usual. Every new object, every command card (Extrude, Bevel, Insert Edge Loop, Smooth…), every batch of point moves and every object move is saved together with the command you used and what was selected (mode, how many, and where on the object). Press **Stop** (or Record Modeling on the shelf again).
+- **2. Library.** Recordings are kept on this computer. **Replay** rebuilds a recording as new objects; **Apply** runs its steps on the selected object (works best when it starts from the same kind of object). **Export library…/Import…** saves or loads all recordings as a .json file, so you can back them up or share them.
+- **3. Ask AI.** Choose a label, describe what to build ("a two-storey house with a pitched roof, four windows and a door") and press **Plan with AI**. Claude gets NOVA's step language, the list of NOVA commands and your recordings with that label, and returns a plan: create primitives, select parts (for example "the top faces"), run commands with settings, move and scale. The plan appears as editable text; press **Run plan** to build it. Ctrl+Z undoes it.
+- **AI settings:** in the Windows app enter your Anthropic API key (kept only on this computer, never saved in your files); each plan is one request billed to that key. The model can be changed (default claude-sonnet-5-5). In the NOVA page on claude.ai no key is needed.
+- This is a first version: plans are only as good as the step language allows (no curves or sculpting yet), and Apply/Replay of point moves only line up on models with the same points.
+
 ## v194 — Add Vertex and Group Vertex Weld on the Modeling shelf
 - **Add Vertex** is back on the Modeling tools shelf (Tools group): click an edge to add a point on it.
 - The Group Weld button is now labelled **Group Vertex Weld** (it merges the selected points into one).

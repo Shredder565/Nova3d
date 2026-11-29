@@ -1911,6 +1911,8 @@ const CMDS=[
  {g:'Render',l:'Ray trace 2K (CPU)',f:()=>renderRT()},
  {g:'Render',l:'Show last render',f:()=>showRender()},
  {g:'Modeling',l:'Fill hole',en:need,f:fillHole},
+ {g:'Experimental and proprietary',l:'AI Modeling',f:()=>aiOpen()},
+ {g:'Experimental and proprietary',l:'Record modeling',f:()=>mrecToggle(),on:()=>!!mrec},
  {g:'Modeling',l:'Round (cube to sphere)',en:need,f:roundObj},
  {g:'Modeling',l:'Combine',en:()=>osel.size>0,f:combineObjs},
  {g:'Modeling',l:'Separate',en:need,f:separateObj},
@@ -2053,7 +2055,7 @@ function restore(s){const sc=JSON.parse(s);if(!sc||!Array.isArray(sc.objs))throw
   nodes:(o.nodes||[]).filter(n=>TY[n.type]).map(n=>{const k=mk(n.type);Object.assign(k.p,n.p||{});k.on=n.on!==false;if(n.off)k.off=n.off;k.fl=n.fl||null;if(n.edge)k.edge=n.edge;if(n.mesh){if(n.mesh.$M){k.mesh=MREG.get(n.mesh.$M);if(!k.mesh)throw new Error('bad scene')}else k.mesh=n.mesh}if(n.path)k.path=n.path;if(n.pairs)k.pairs=n.pairs;if(n.sw){k.sw=n.sw.$W?WREG.get(n.sw.$W):swUnpack(n.sw);if(!k.sw)throw new Error('bad scene')}return k})}));
  if(!next.every(o=>o.nodes.length&&GEN[o.nodes[0].type]))throw new Error('bad scene');
  objs.length=0;next.forEach(o=>objs.push(o));rig.joints=(sc.rig||[]).map(j=>({...j,rot:j.rot||[0,0,0]}));rig.meta=sc.rigm||null;anim=sc.anim?{fps:24,len:48,frame:0,keys:{},loop:true,ease:'smooth',...sc.anim}:{fps:24,len:48,frame:0,keys:{},loop:true,ease:'smooth'};animRev++;tlStop();groups=(sc.groups||[]).map(g=>({id:g.id,name:g.name,open:g.open!==false}));gid2=groups.reduce((m,g)=>Math.max(m,g.id),0);cams=(sc.cams||[]).map(c=>({name:c.name||'camera',tgt:c.tgt||[0,0,0],yaw:c.yaw||0,pitch:c.pitch||0,dist:c.dist||9,pan:c.pan||[0,0],f:c.f||35}));if(camSel>=cams.length)camSel=-1;if(camAct>=cams.length){camAct=-1;tgt=[0,0,0]}osel.clear();rigSel=-1;sel=Math.min(sel,Math.max(0,objs.length-1));selPts.clear();selEdges.clear();ringPrev=null;all()}
-function commit(){softCache=null;const s=snap();if(s!==lastSnap){undoSt.push(lastSnap);undoSel.push(preSel||selState());if(undoSt.length>100){undoSt.shift();undoSel.shift()}redoSt.length=0;redoSel.length=0;lastSnap=s;while(undoSt.length>1&&undoSt.reduce((a,x)=>a+x.length,0)+lastSnap.length+meshMem()>6e8){undoSt.shift();undoSel.shift();pruneMeshes()}pruneMeshes()}updateFname()}
+function commit(){softCache=null;const s=snap();if(s!==lastSnap){undoSt.push(lastSnap);undoSel.push(preSel||selState());if(undoSt.length>100){undoSt.shift();undoSel.shift()}redoSt.length=0;redoSel.length=0;lastSnap=s;while(undoSt.length>1&&undoSt.reduce((a,x)=>a+x.length,0)+lastSnap.length+meshMem()>6e8){undoSt.shift();undoSel.shift();pruneMeshes()}pruneMeshes();if(mrec)mrecTick()}updateFname()}
 function updateFname(){const e=document.getElementById('fname'),n=curFile.name||'Untitled',dirty=!!curFile.name&&lastSnap!==curFile.saved;
  if(e){e.textContent=n;e.classList.toggle('dirty',dirty);e.title=(curFile.name?'This project is saved as '+curFile.name:'Not saved yet. Use Save As to name the file.')+(dirty?' (changes since the last save)':'')}
  document.title=n+(dirty?' *':'')+' - NOVA 3D'}
@@ -2625,6 +2627,128 @@ function recStop(){if(!recOn||!recSt)return;const S=recSt;recOn=false;clearInter
 function recFinish(chunks,mime){const secs=recSt?Math.round((performance.now()-recSt.t0)/1000):0;recSt=null;if(!chunks.length){toast('Nothing was recorded');return}const mp4=mime.indexOf('mp4')>=0,blob=new Blob(chunks,{type:mp4?'video/mp4':'video/webm'}),d=new Date(),p2=n=>String(n).padStart(2,'0'),
   name='NOVA3D_'+d.getFullYear()+p2(d.getMonth()+1)+p2(d.getDate())+'_'+p2(d.getHours())+p2(d.getMinutes())+p2(d.getSeconds());recAsk(blob,name,mp4?'.mp4':'.webm',secs)}
 /* when a recording ends: preview it, then Save As (choose the folder and name), Save to Downloads, or Discard */
+/* ===================== Modeling recorder and AI planner (Experimental) =====================
+   Record: every change you make (new object, history card such as Extrude or Insert Edge Loop, point moves, object moves) is captured with the command you used and what was selected, under a label (Character, Architecture or your own).
+   Library: recordings are kept in this browser/app; Replay rebuilds one, Apply runs its steps on the selected object; Export/Import as a .json file.
+   Ask AI: Claude reads your request, the label and your recordings of that label, and writes a plan in NOVA's step language, which you can review and run. */
+let mrec=null,lastCmd='',mrecLib=[];
+try{const L=JSON.parse(localStorage.getItem('nova.mrecs')||'[]');if(Array.isArray(L))mrecLib=L}catch(_){}
+const mrecSave=()=>{try{localStorage.setItem('nova.mrecs',JSON.stringify(mrecLib))}catch(_){toast('The recording library is too big for browser storage; export it to a file and delete old recordings')}};
+const MREC_LABELS=['Character','Architecture','Prop','Vehicle','Creature','Other'];
+CMDS.forEach(c=>{const f=c.f;c.f=function(){lastCmd=c.l;return f.apply(this,arguments)}});
+const r4=v=>+(+v).toFixed(4);
+/* what is selected, in words an AI can read: mode, count and where it sits in the object (0..1 on each axis) */
+function selDesc(o){if(!o)return null;if(!editMode)return{mode:'object'};const en=editNode(o);if(!en||!en.out)return{mode:sub};const m=en.out,V=m.v;
+ const P=sub==='face'?[...selPts].filter(i=>m.f[i]).map(i=>{const f=m.f[i];return[0,1,2].map(k=>f.reduce((a,j)=>a+V[j][k],0)/f.length)}):[...(sub==='edge'&&selEdges.size?new Set([...selEdges].flatMap(k=>k.split('_').map(Number))):selPts)].filter(i=>V[i]).map(i=>V[i]);
+ if(!P.length)return{mode:sub,count:0};const mn=[1e9,1e9,1e9],mx=[-1e9,-1e9,-1e9];new Set(m.f.flat()).forEach(i=>{for(let k=0;k<3;k++){mn[k]=Math.min(mn[k],V[i][k]);mx[k]=Math.max(mx[k],V[i][k])}});
+ const c=[0,1,2].map(k=>r4(((P.reduce((a,p)=>a+p[k],0)/P.length)-mn[k])/((mx[k]-mn[k])||1)));return{mode:sub,count:P.length,at:c,faces:sub==='face'?[...selPts].slice(0,400):undefined,pts:sub!=='face'?[...selPts].slice(0,400):undefined}}
+function mrecStart(){const L=($('#mrlab')&&$('#mrlab').value)||(mrec&&mrec.label)||'Character',cl=($('#mrcust')&&$('#mrcust').value.trim())||'';
+ mrec={label:cl||L,name:(($('#mrname')&&$('#mrname').value.trim())||'')||(cl||L)+' '+new Date().toLocaleString(),t0:Date.now(),steps:[],seen:new WeakSet(),objs:new WeakSet(),off:new Map(),xf:new Map()};
+ objs.forEach(o=>{mrec.objs.add(o);o.nodes.forEach(n=>mrec.seen.add(n));const en=editNode(o);mrec.off.set(o,JSON.stringify(en?en.off:{}));mrec.xf.set(o,JSON.stringify([o.pos,o.rot,o.sc]))});
+ const o=objs[sel];if(o){/* the selected object is the starting point: remember how it was made so the recording can be rebuilt */
+  const g=o.nodes[0];mrec.steps.push({k:'start',obj:o.name,type:g.type,p:{...g.p},pos:o.pos.slice(),rot:o.rot.slice(),sc:(o.sc||[1,1,1]).slice(),hist:o.nodes.slice(1).filter(n=>n.type!=='Edit').map(n=>n.type)})}
+ lastCmd='';syncShelf();mrecUI();toast('Recording your modeling ('+mrec.label+'). Model as usual; press Stop recording when done.')}
+function mrecTick(){if(!mrec)return;const t=Math.round((Date.now()-mrec.t0)/100)/10,cmd=lastCmd;lastCmd='';const S=mrec.steps;
+ objs.forEach(o=>{
+  if(!mrec.objs.has(o)){mrec.objs.add(o);const g=o.nodes[0];const st={k:'add',t,cmd,obj:o.name,type:g.type,p:{...g.p},pos:o.pos.slice(),rot:o.rot.slice(),sc:(o.sc||[1,1,1]).slice(),color:o.color};
+   if(g.type==='Mesh'&&g.mesh&&g.mesh.v.length<4000)st.mesh={v:g.mesh.v.map(v=>v.map(r4)),f:g.mesh.f};S.push(st);o.nodes.forEach((n,i)=>{if(i)mrec.seen.add(n)});mrec.seen.add(g);
+   const en=editNode(o);mrec.off.set(o,JSON.stringify(en?en.off:{}));mrec.xf.set(o,JSON.stringify([o.pos,o.rot,o.sc]));return}
+  o.nodes.forEach(n=>{if(mrec.seen.has(n))return;mrec.seen.add(n);if(n.type==='Edit')return;S.push({k:'node',t,cmd,obj:o.name,sel:o===objs[sel]?selDesc(o):null,type:n.type,p:{...n.p},fl:n.fl||undefined,edge:n.edge||undefined,path:n.path||undefined,pairs:n.pairs||undefined})});
+  const en=editNode(o),cur=JSON.stringify(en?en.off:{}),old=mrec.off.get(o);
+  if(cur!==old){const A=JSON.parse(old||'{}'),B=JSON.parse(cur),d={};let n=0;new Set([...Object.keys(A),...Object.keys(B)]).forEach(k=>{const a=A[k]||[0,0,0],b=B[k]||[0,0,0],q=[b[0]-a[0],b[1]-a[1],b[2]-a[2]];if(Math.abs(q[0])+Math.abs(q[1])+Math.abs(q[2])>1e-7){d[k]=q.map(r4);n++}});
+   if(n){const av=[0,1,2].map(k=>r4(Object.values(d).reduce((s,q)=>s+q[k],0)/n));S.push({k:'move',t,cmd,obj:o.name,sel:o===objs[sel]?selDesc(o):null,n,avg:av,d})}mrec.off.set(o,cur)}
+  const xf=JSON.stringify([o.pos,o.rot,o.sc]);if(xf!==mrec.xf.get(o)){mrec.xf.set(o,xf);S.push({k:'xform',t,cmd,obj:o.name,pos:o.pos.map(r4),rot:o.rot.map(r4),sc:(o.sc||[1,1,1]).map(r4)})}});
+ mrecUI()}
+function mrecStop(){if(!mrec)return;const R=mrec;mrec=null;syncShelf();const steps=R.steps.filter(s=>s.k!=='start').length;
+ if(!steps){toast('Nothing was recorded (no changes were made).');mrecUI();return}
+ mrecLib.unshift({id:Date.now().toString(36),name:R.name,label:R.label,date:new Date().toISOString(),secs:Math.round((Date.now()-R.t0)/1000),steps:R.steps});mrecSave();mrecUI();toast('Saved "'+R.name+'" ('+steps+' steps, '+R.label+').')}
+function mrecToggle(){if(mrec)mrecStop();else{if(!document.getElementById('aidlg'))aiOpen();mrecStart()}}
+/* replay: whole recording (new objects), or onto the selected object (skips the starting object and maps it to the selection) */
+function mrecReplay(r,onto){const map=new Map(),target=objs[sel];let made=0,skipped=0;const get=nm=>map.get(nm)||(onto?target:objs.find(o=>o.name===nm))||objs[sel];
+ if(onto&&!target){toast('Select the object to apply the recording to');return}setTool(null);
+ r.steps.forEach(st=>{try{
+  if(st.k==='start'){if(onto){map.set(st.obj,target);return}const o=addObj(st.type,0);Object.assign(o.nodes[0].p,st.p);o.pos=st.pos.slice();o.rot=st.rot.slice();o.sc=st.sc.slice();dirtyFrom(o,0);map.set(st.obj,o);made++;return}
+  if(st.k==='add'){if(st.type==='Mesh'&&!st.mesh){skipped++;return}const o=addObj(st.type,0);Object.assign(o.nodes[0].p,st.p);if(st.mesh)o.nodes[0].mesh=st.mesh;o.pos=st.pos.slice();o.rot=st.rot.slice();o.sc=st.sc.slice();if(st.color)o.color=st.color;dirtyFrom(o,0);map.set(st.obj,o);made++;return}
+  const o=get(st.obj);if(!o){skipped++;return}
+  if(st.k==='node'){if(!TY[st.type]){skipped++;return}const nn=mk(st.type);Object.assign(nn.p,st.p||{});if(st.fl)nn.fl=st.fl;if(st.edge)nn.edge=st.edge;if(st.path)nn.path=st.path;if(st.pairs)nn.pairs=st.pairs;keepFaceData(o,()=>{placeNode(o,nn);dirtyFrom(o,o.nodes.indexOf(nn))});made++}
+  else if(st.k==='move'){const en=ensureEdit(o);evaluate(o);const nv=en.out?en.out.v.length:0;for(const k in st.d){if(+k>=nv){skipped++;continue}const q=en.off[k]||(en.off[k]=[0,0,0]);q[0]+=st.d[k][0];q[1]+=st.d[k][1];q[2]+=st.d[k][2]}dirtyFrom(o,o.nodes.indexOf(en));made++}
+  else if(st.k==='xform'){if(onto&&o===target)return;o.pos=st.pos.slice();o.rot=st.rot.slice();o.sc=st.sc.slice();made++}
+ }catch(e){skipped++}});
+ objs.forEach(o=>evaluate(o));sel=objs.indexOf(get(r.steps[0]&&r.steps[0].obj))>=0?objs.indexOf(get(r.steps[0].obj)):sel;all();commit();
+ toast('Replayed "'+r.name+'": '+made+' step(s)'+(skipped?', '+skipped+' skipped (they referred to points or faces this model does not have)':'')+'. Ctrl+Z undoes it.')}
+/* ---------- AI planner ---------- */
+const AI_CMDS=()=>CMDS.filter(c=>/^(Modeling|Component mode|Selection|Object)$/.test(c.g)&&!/^(Delete|Remove object|Rename|Group selected|Ungroup)/.test(c.l)).map(c=>c.l);
+function recForAI(r){return{name:r.name,label:r.label,steps:r.steps.map(s=>{const o={k:s.k,cmd:s.cmd||undefined};if(s.k==='start'||s.k==='add')Object.assign(o,{type:s.type,p:s.p,pos:s.pos,sc:s.sc});
+  if(s.k==='node')Object.assign(o,{type:s.type,p:s.p,sel:s.sel?{mode:s.sel.mode,count:s.sel.count,at:s.sel.at}:undefined});if(s.k==='move')Object.assign(o,{n:s.n,avg:s.avg,sel:s.sel?{mode:s.sel.mode,count:s.sel.count,at:s.sel.at}:undefined});if(s.k==='xform')Object.assign(o,{pos:s.pos,rot:s.rot,sc:s.sc});return o})}}
+function aiPrompt(req,label){const recs=mrecLib.filter(r=>r.label===label).slice(0,12).map(recForAI);let rj=JSON.stringify(recs);if(rj.length>60000)rj=rj.slice(0,60000)+'...(cut)';
+ const prims=Object.keys(GEN).filter(k=>k!=='Mesh').map(k=>k+' '+JSON.stringify(Object.fromEntries(Object.entries(GEN[k].p).map(([n,s])=>[n,[s[1],s[2]]]))));
+ return'You plan 3D modeling steps for NOVA 3D, a polygon modeler. Y is up; 1 unit is about 1 metre for architecture or about a head-height of 0.25 for a 1.8-unit character.\n'+
+ 'Reply with ONLY a JSON object {"summary":"one sentence","steps":[...]} and no other text. Each step is one of:\n'+
+ '{"add":"<Primitive>","params":{...},"pos":[x,y,z],"rot":[rx,ry,rz],"scale":[sx,sy,sz],"name":"..."}  creates and selects a new object. Primitives and their params [min,max]: '+prims.join('; ')+'\n'+
+ '{"pick":"<object name>"} selects an object made earlier.\n'+
+ '{"select":{"mode":"face"|"pt"|"edge"|"object","all":true}} or {"select":{"mode":"face","where":{"axis":"x"|"y"|"z","side":"max"|"min"|"middle","within":0.1},"add":false}}  selects the parts of the selected object whose centre lies within that fraction of the object size from its max side, min side or middle along the axis. Combine steps with "add":true to grow a selection.\n'+
+ '{"cmd":"<command name>","set":{"param":value}}  runs a NOVA command on the current selection; "set" changes the settings of the card the command created (for example Extrude: {"dist":0.5,"inset":0.1}). Commands: '+AI_CMDS().join(', ')+'\n'+
+ '{"move":[dx,dy,dz]} moves the selected parts (or the object in object mode) in world units; {"scale":[sx,sy,sz]} scales the selected parts around their centre.\n'+
+ 'Keep plans short (at most 40 steps) and use only the commands listed. Prefer a few primitives shaped with moves, scales, extrudes and edge loops.\n'+
+ (recs.length?'Here are recordings of how this user models "'+label+'" (k = step kind, cmd = command used, sel.at = where the selection was, 0..1 on x,y,z of the object). Follow their habits:\n'+rj+'\n':'There are no recordings for this label yet.\n')+
+ 'Request ('+label+'): '+req}
+async function aiCall(prompt){const key=(()=>{try{return localStorage.getItem('nova.aikey')||''}catch(_){return''}})();
+ if(!key&&window.claude&&claude.use){const sm=await claude.use('sample');if(sm){const r=await sm(prompt,{modelTier:'complex',cache:false});return r.text}}
+ if(!key)throw new Error('Enter your Anthropic API key in the AI settings first (it is kept only on this computer).');
+ let res;try{res=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
+  body:JSON.stringify({model:(localStorage.getItem('nova.aimodel')||'claude-sonnet-5-5'),max_tokens:8000,messages:[{role:'user',content:prompt}]})})}catch(_){throw new Error('could not reach the AI service (api.anthropic.com). Check the internet connection, or a firewall or antivirus blocking NOVA.')}
+ const j=await res.json().catch(()=>null);if(!res.ok)throw new Error((j&&j.error&&j.error.message)||('The AI service answered '+res.status));return(j.content||[]).map(c=>c.text||'').join('')}
+function parsePlan(t){const a=t.indexOf('{'),b=t.lastIndexOf('}');if(a<0||b<a)throw new Error('The AI did not return a plan');const p=JSON.parse(t.slice(a,b+1));if(!Array.isArray(p.steps))throw new Error('The plan has no steps');return p}
+let aiPlan=null;
+async function aiAsk(){const req=$('#aireq').value.trim(),label=$('#ailab').value;if(!req){toast('Describe what to build first');return}
+ const st=$('#aistat');st.textContent='Asking the AI...';$('#aiask').disabled=true;
+ try{const t=await aiCall(aiPrompt(req,label));aiPlan=parsePlan(t);st.textContent=(aiPlan.summary||'Plan ready')+' ('+aiPlan.steps.length+' steps). Review it below, then press Run plan.';$('#aiplan').value=JSON.stringify(aiPlan.steps,null,1);$('#airun').disabled=false}
+ catch(e){st.textContent='Could not get a plan: '+(e.message||e)}finally{$('#aiask').disabled=false}}
+/* plan runner */
+function planSelect(o,q){const en=ensureEdit(o);evaluate(o);const m=en.out,V=m.v,mode=q.mode||'face';
+ if(mode==='object'){setTool(null);return}if(!(editMode&&sub===mode))setTool(mode==='pt'?'pt':mode);if(!q.add){selPts.clear();selEdges.clear()}
+ const mn=[1e9,1e9,1e9],mx=[-1e9,-1e9,-1e9];new Set(m.f.flat()).forEach(i=>{for(let k=0;k<3;k++){mn[k]=Math.min(mn[k],V[i][k]);mx[k]=Math.max(mx[k],V[i][k])}});
+ const ok=c=>{if(q.all||!q.where)return true;const a='xyz'.indexOf(q.where.axis||'y'),s=(mx[a]-mn[a])||1,w=(q.where.within!==undefined?q.where.within:.1)*s+1e-6,side=q.where.side||'max';return side==='max'?c[a]>=mx[a]-w:side==='min'?c[a]<=mn[a]+w:Math.abs(c[a]-(mn[a]+mx[a])/2)<=w};
+ if(mode==='face')m.f.forEach((f,fi)=>{const c=[0,1,2].map(k=>f.reduce((a,j)=>a+V[j][k],0)/f.length);if(ok(c))selPts.add(fi)});
+ else if(mode==='pt')V.forEach((v,i)=>{if(en.rep[i]===i&&ok(v))selPts.add(i)});
+ else if(mode==='edge'){const seen=new Set();m.f.forEach(f=>f.forEach((a,k)=>{const ra=en.rep[a],rb=en.rep[f[(k+1)%f.length]];if(ra===rb)return;const kk=ek(ra,rb);if(seen.has(kk))return;seen.add(kk);if(ok(V[ra].map((x,j)=>(x+V[rb][j])/2))){selEdges.add(kk);selPts.add(ra);selPts.add(rb)}}))}}
+function planScale(o,s){const en=ensureEdit(o);evaluate(o);const V=en.out.v,R=[...(sub==='face'?facePts(en):selPts)];if(!R.length)return;const c=[0,1,2].map(k=>R.reduce((a,i)=>a+V[i][k],0)/R.length);
+ R.forEach(i=>{const q=en.off[i]||(en.off[i]=[0,0,0]);for(let k=0;k<3;k++)q[k]+=(V[i][k]-c[k])*((s[k]===undefined?1:s[k])-1)});dirtyFrom(o,o.nodes.indexOf(en))}
+function aiRun(){let plan;try{plan=JSON.parse($('#aiplan').value)}catch(e){toast('The plan text is not valid JSON: '+e.message);return}if(!Array.isArray(plan)){toast('The plan must be a list of steps');return}
+ const names=new Map();let done=0,errs=[];setTool(null);
+ plan.forEach((st,i)=>{try{
+  if(st.add){if(!GEN[st.add]||st.add==='Mesh')throw new Error('unknown primitive '+st.add);setTool(null);const o=addObj(st.add,0);Object.entries(st.params||{}).forEach(([k,v])=>{if(k in o.nodes[0].p)o.nodes[0].p[k]=+v});dirtyFrom(o,0);if(st.pos)o.pos=st.pos.map(Number);if(st.rot)o.rot=st.rot.map(Number);if(st.scale)o.sc=st.scale.map(Number);if(st.name){o.name=String(st.name).slice(0,40);names.set(st.name,o)}sel=objs.indexOf(o);osel.clear()}
+  else if(st.pick){const o=names.get(st.pick)||objs.find(x=>x.name===st.pick);if(!o)throw new Error('no object '+st.pick);setTool(null);sel=objs.indexOf(o);osel.clear()}
+  else if(st.select){const o=objs[sel];if(!o)throw new Error('nothing selected');planSelect(o,st.select)}
+  else if(st.cmd){const c=CMDS.find(x=>x.l===st.cmd);if(!c)throw new Error('unknown command '+st.cmd);const o=objs[sel],n0=o?o.nodes.length:0;c.f();if(st.set&&o){const nn=o.nodes.slice(Math.max(0,n0-1)).reverse().find(n=>n.type!=='Edit'&&TY[n.type]&&Object.keys(n.p).length);if(nn){Object.entries(st.set).forEach(([k,v])=>{if(k in nn.p)nn.p[k]=+v});keepFaceData(o,()=>dirtyFrom(o,o.nodes.indexOf(nn)))}}}
+  else if(st.move){const w=st.move.map(Number);if(editMode)movePts(w);else moveSelObjs(w)}
+  else if(st.scale){const o=objs[sel];if(editMode&&o)planScale(o,st.scale.map(Number));else if(o)o.sc=(o.sc||[1,1,1]).map((v,k)=>v*(+st.scale[k]||1))}
+  else throw new Error('unknown step');done++}catch(e){errs.push('step '+(i+1)+': '+(e.message||e))}});
+ objs.forEach(o=>evaluate(o));all();commit();$('#aistat').textContent='Ran '+done+' of '+plan.length+' steps.'+(errs.length?' Problems: '+errs.slice(0,4).join('; ')+'.':'')+' Ctrl+Z undoes the whole plan step by step.';}
+/* ---------- dialog ---------- */
+function mrecUI(){const el=document.getElementById('mrlib');if(!el)return;const b=$('#mrbtn');if(b){b.textContent=mrec?'■ Stop recording ('+mrec.steps.filter(s=>s.k!=='start').length+' steps)':'● Record';b.classList.toggle('on',!!mrec)}
+ el.innerHTML=mrecLib.length?mrecLib.map((r,i)=>'<div style="display:flex;gap:6px;align-items:center;padding:3px 0;border-bottom:1px solid var(--line)"><span style="flex:1;min-width:0"><b>'+r.name.replace(/</g,'&lt;')+'</b><br><span style="font-size:11.5px;opacity:.8">'+r.label.replace(/</g,'&lt;')+' &middot; '+r.steps.filter(s=>s.k!=='start').length+' steps &middot; '+new Date(r.date).toLocaleDateString()+'</span></span><button data-mr="replay" data-i="'+i+'" title="Rebuild it from scratch as new objects">Replay</button><button data-mr="onto" data-i="'+i+'" title="Run its steps on the selected object (works best on the same kind of starting object)">Apply</button><button data-mr="del" data-i="'+i+'" title="Delete this recording">✕</button></div>').join(''):'<div style="opacity:.75;font-size:12px">No recordings yet.</div>';
+ const ls=$('#ailab');if(ls){const cur=ls.value,labs=[...new Set([...MREC_LABELS,...mrecLib.map(r=>r.label)])];ls.innerHTML=labs.map(l=>'<option'+(l===cur?' selected':'')+'>'+l.replace(/</g,'&lt;')+'</option>').join('')}}
+function aiOpen(){const old=document.getElementById('aidlg');if(old){old.remove();return}const el=document.createElement('div');el.id='aidlg';
+ el.style.cssText='position:fixed;right:14px;top:120px;z-index:80;width:min(460px,calc(100vw - 28px));max-height:calc(100vh - 140px);overflow:auto;background:var(--panel,#d9dadc);color:var(--tx,#17181a);border:1px solid #8a8c90;border-radius:8px;box-shadow:0 6px 24px #0006;padding:10px 12px;font-size:12.5px';
+ const key=(()=>{try{return localStorage.getItem('nova.aikey')||''}catch(_){return''}})();
+ el.innerHTML='<div style="display:flex;align-items:center;gap:6px"><b style="font-size:14px;flex:1">AI Modeling (experimental)</b><button id="aiclose">Close</button></div>'+
+ '<div style="font-weight:700;margin:8px 0 3px">1. Record how you model</div><div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center"><select id="mrlab">'+MREC_LABELS.map(l=>'<option>'+l+'</option>').join('')+'</select><input id="mrcust" placeholder="or your own label" style="width:120px"><input id="mrname" placeholder="name (optional)" style="width:120px"><button id="mrbtn">● Record</button></div>'+
+ '<div style="opacity:.8;margin:3px 0">Select the object you start from (or start from nothing), press Record, model as usual, then Stop. Every new object, command card and point move is saved with what was selected.</div>'+
+ '<div style="font-weight:700;margin:8px 0 3px">2. Your recordings</div><div id="mrlib"></div><div style="display:flex;gap:4px;margin-top:4px"><button id="mrexp">Export library…</button><button id="mrimp">Import…</button><input id="mrfile" type="file" accept=".json" hidden></div>'+
+ '<div style="font-weight:700;margin:10px 0 3px">3. Ask AI to plan a model</div><div style="display:flex;gap:4px;align-items:center">Label <select id="ailab"></select></div><textarea id="aireq" rows="3" style="width:100%;box-sizing:border-box;margin-top:4px" placeholder="For example: a two-storey house with a pitched roof, four windows and a door"></textarea>'+
+ '<div style="display:flex;gap:4px;margin:4px 0"><button id="aiask" style="background:var(--acc,#2dc4ad);color:#fff">Plan with AI</button><button id="airun" disabled>Run plan</button></div><div id="aistat" style="opacity:.85;margin-bottom:4px"></div>'+
+ '<textarea id="aiplan" rows="7" spellcheck="false" style="width:100%;box-sizing:border-box;font:11px ui-monospace,Consolas,monospace" placeholder="The AI’s plan appears here. You can edit it before running."></textarea>'+
+ '<details style="margin-top:6px"><summary>AI settings</summary><div style="margin-top:4px">Anthropic API key (needed in the Windows app; kept only on this computer, never in your files): <input id="aikey" type="password" value="'+key.replace(/"/g,'&quot;')+'" style="width:100%;box-sizing:border-box" placeholder="sk-ant-..."></div><div style="margin-top:4px">Model <input id="aimodel" value="'+((()=>{try{return localStorage.getItem('nova.aimodel')||'claude-sonnet-5-5'}catch(_){return'claude-sonnet-5-5'}})())+'" style="width:180px"></div><div style="opacity:.8;margin-top:3px">Each plan is one request to the AI service and is billed to that key. In the NOVA web page on claude.ai no key is needed.</div></details>';
+ document.body.appendChild(el);mrecUI();
+ el.addEventListener('click',e=>{const t=e.target;if(t.id==='aiclose')el.remove();else if(t.id==='mrbtn'){if(mrec)mrecStop();else mrecStart()}else if(t.id==='aiask')aiAsk();else if(t.id==='airun')aiRun();
+  else if(t.id==='mrexp'){const b=new Blob([JSON.stringify({nova:'recordings',v:1,recs:mrecLib})],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='NOVA3D-recordings.json';document.body.appendChild(a);a.click();a.remove()}
+  else if(t.id==='mrimp')$('#mrfile').click();
+  else if(t.dataset&&t.dataset.mr){const r=mrecLib[+t.dataset.i];if(!r)return;if(t.dataset.mr==='del'){mrecLib.splice(+t.dataset.i,1);mrecSave();mrecUI()}else mrecReplay(r,t.dataset.mr==='onto')}});
+ el.addEventListener('change',e=>{const t=e.target;if(t.id==='aikey'){try{localStorage.setItem('nova.aikey',t.value.trim())}catch(_){}}else if(t.id==='aimodel'){try{localStorage.setItem('nova.aimodel',t.value.trim()||'claude-sonnet-5-5')}catch(_){}}
+  else if(t.id==='mrfile'&&t.files[0]){t.files[0].text().then(s=>{const j=JSON.parse(s),R=Array.isArray(j)?j:j.recs;if(!Array.isArray(R))throw 0;R.forEach(r=>{if(r&&Array.isArray(r.steps)&&!mrecLib.some(x=>x.id===r.id))mrecLib.push(r)});mrecSave();mrecUI();toast('Imported '+R.length+' recording(s)')}).catch(()=>toast('That file is not a NOVA recordings file'));t.value=''}});
+ el.addEventListener('keydown',e=>e.stopPropagation())}
+
 function recAsk(blob,name,ext,secs){const old=document.getElementById('recdlg');if(old)old.remove();const url=URL.createObjectURL(blob),el=document.createElement('div');el.id='recdlg';el.style.cssText='position:fixed;inset:0;z-index:85;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center';
  const mb=(blob.size/1048576).toFixed(1),m=Math.floor(secs/60),sc=String(secs%60).padStart(2,'0');
  el.innerHTML='<div style="background:var(--panel);color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:14px 16px;width:min(560px,calc(100vw - 24px));max-height:92vh;overflow:auto"><b style="font-size:15px">Recording finished</b><div style="opacity:.8;margin:2px 0 8px;font-size:12px">'+m+':'+sc+' &middot; '+mb+' MB &middot; '+(ext==='.mp4'?'MP4':'WebM')+'</div>'+
@@ -2716,10 +2840,10 @@ const SHELVES=[
  {n:'Navigating',items:[{gl:'Camera'},{c:'Front view',t:'Front'},{c:'Back view',t:'Back'},{c:'Left view',t:'Left'},{c:'Right view',t:'Right'},{c:'Top view',t:'Top'},{c:'Bottom view',t:'Bottom'},{c:'Zoom in'},{c:'Zoom out'},{c:'Reset camera',t:'Reset'},{sp:1},{gl:'Cameras'},{c:'Add camera',t:'Add Camera'},{c:'Look through camera',t:'Look Through'},{c:'Back to perspective view',t:'Persp. View'}]},
  {n:'Rigging',items:[{gl:'Skeleton'},{c:'Auto-rig biped',t:'Auto-Rig Biped'},{c:'Joint tool (click to place)',t:'Joint'},{c:'Delete joint'},{c:'Clear rig',t:'Clear Rig'},{sp:1},{gl:'Skin'},{c:'Bind skin to skeleton',t:'Bind skin'},{c:'Paint weights',t:'Paint Weights'},{c:'Smooth weights'},{c:'Reset weights to automatic',t:'Reset Weights'},{c:'Remove skin'},{sp:1},{gl:'Pose'},{c:'Reset pose'},{c:'Mirror pose L to R',t:'Mirror L → R'},{c:'Mirror pose R to L',t:'Mirror R → L'},{sp:1},{gl:'Animate'},{c:'Pose mode (IK)',t:'Pose (IK)'},{c:'Timeline'},{c:'Set key'},{c:'Play / stop animation',t:'Play'},{c:'Make cycle (mirror at halfway)',t:'Make Cycle'},{c:'Record animation (MP4)',t:'Record Animation'},{sp:1},{gl:'Face'},{c:'Set up mouth',t:'Mouth Setup'},{c:'Lip-sync from text',t:'Lip-Sync'}]},
  {n:'Sculpting',items:[{gl:'Brushes'},{c:'Clay (build up)',t:'Clay'},{c:'Grab (move)',t:'Move'},{c:'Smooth'},{c:'Crease'},{c:'Flatten'},{c:'Inflate'},{c:'Pinch'},{sp:1},{c:'Subtract (reverse brush)',t:'Subtract'},{c:'Symmetry (X mirror)',t:'Symmetry'},{sp:1},{gl:'Radius'},{c:'Smaller brush',t:'−'},{rng:'size'},{c:'Larger brush',t:'+'},{gl:'Intensity'},{rng:'str'},{gl:'Falloff'},{rng:'hard'},{gl:'Resolution'},{rng:'res'},{sp:1},{gl:'Detail'},{c:'Add detail (subdivide)',t:'Add detail'},{c:'Reset sculpt'},{c:'Freeze (delete history)',t:'Freeze',ic:'freeze'},{sp:1},{c:'Undo'},{c:'Redo'}]}
- ,{n:'Experimental and proprietary',rows:[{n:'Cut apart',items:[{c:'Separate and Cut',t:'Separate and Cut',ic:'sepc'},{sp:1},{c:'Affect front vertices',t:'Affect Front Vertices'}]}]}
+ ,{n:'Experimental and proprietary',rows:[{n:'Cut apart',items:[{c:'Separate and Cut',t:'Separate and Cut',ic:'sepc'},{sp:1},{c:'Affect front vertices',t:'Affect Front Vertices'},{sp:1},{gl:'AI'},{c:'AI Modeling',t:'AI Modeling…'},{c:'Record modeling',t:'Record Modeling'}]}]}
 ];
 /* one numbered tab per sub shelf, in order; the File row lives in the top bar and is not a tab */
-const TAB_INFO={'Primitives':'Add a cube, sphere, torus, trapezoid, teapot or tree','Transform and scene':'Select, move, rotate and scale; choose points, edges or faces; pivot and axis lock; undo, redo, save and load','Modeling tools':'Maya-style: Combine, Separate, Extract, Mirror, Smooth, Extrude, Bridge, Bevel, Merge, Collapse, Fill Hole, Multi-Cut, Insert Edge Loop, Target Weld, Free Draw, Soft Select','Draw':'Draw shapes straight into the scene','Rotoscope':'Load a reference image behind the model and place it','Coloring':'Paint faces and objects, and choose how the model is displayed','Render 2K':'Render a 2K image with the GPU or the ray tracer','Navigating':'Camera views, zoom and cameras','Rigging':'Auto-rig a biped skeleton with fingers and mouth, bind skin, pose with IK, animate and lip-sync on a timeline','Sculpting':'Sculpt brushes and their size, intensity and falloff','Experimental and proprietary':'Separate and Cut, and Affect Front Vertices'};
+const TAB_INFO={'Primitives':'Add a cube, sphere, torus, trapezoid, teapot or tree','Transform and scene':'Select, move, rotate and scale; choose points, edges or faces; pivot and axis lock; undo, redo, save and load','Modeling tools':'Maya-style: Combine, Separate, Extract, Mirror, Smooth, Extrude, Bridge, Bevel, Merge, Collapse, Fill Hole, Multi-Cut, Insert Edge Loop, Target Weld, Free Draw, Soft Select','Draw':'Draw shapes straight into the scene','Rotoscope':'Load a reference image behind the model and place it','Coloring':'Paint faces and objects, and choose how the model is displayed','Render 2K':'Render a 2K image with the GPU or the ray tracer','Navigating':'Camera views, zoom and cameras','Rigging':'Auto-rig a biped skeleton with fingers and mouth, bind skin, pose with IK, animate and lip-sync on a timeline','Sculpting':'Sculpt brushes and their size, intensity and falloff','Experimental and proprietary':'Separate and Cut, Affect Front Vertices, and AI Modeling: record how you model under a label and let an AI plan new models'};
 const TABS=[];SHELVES.forEach((S,si)=>{(S.rows||[{n:S.n}]).forEach(r=>{if(si===0&&r.n==='File')return;const multi=S.rows&&S.rows.length>1;TABS.push({si,row:S.rows?r.n:null,label:multi?r.n:S.n})})});
 /* tab order: Coloring is 4 and Rendering 5, straight after the modeling tabs */
 {const lead=['Primitives','Transform and scene','Modeling tools'],mv=TABS.filter(t=>/^Coloring|^Render/.test(t.label)),rest=TABS.filter(t=>!mv.includes(t));const a=rest.filter(t=>lead.includes(t.label)),b=rest.filter(t=>!lead.includes(t.label));TABS.length=0;TABS.push(...a,...mv,...b)}
