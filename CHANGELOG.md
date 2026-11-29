@@ -4,6 +4,10 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v194 — Add Vertex and Group Vertex Weld on the Modeling shelf
+- **Add Vertex** is back on the Modeling tools shelf (Tools group): click an edge to add a point on it.
+- The Group Weld button is now labelled **Group Vertex Weld** (it merges the selected points into one).
+
 ## v193 — Symmetry Object X/Y/Z works after deleting half and mirroring
 - Fixed: if the half you deleted was not cut exactly on the centre line (for example a box selection that took a column more or less), Mirror rebuilt the model around the cut instead of the object's centre, and **Symmetry: Object X** found no matching points while *View left/right* still worked. Choosing Object X, Y or Z now first moves the object's centre onto the model's own middle line (the model does not move on screen), exactly as View left/right already did, so both work.
 
