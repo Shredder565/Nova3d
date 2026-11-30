@@ -426,6 +426,15 @@ function weldApply(m,map,pos){if(m.v.length>=50000){const V=m.v.slice(),mm=new I
 /* Fill hole: every open border (a ring of edges that has polygons on one side only) becomes one new polygon. n.fl = points picked by the user: only the holes touching them are filled (none picked = all holes). */
 /* Shift: moves every point by the same amount (used to put the object's centre on its own middle line, so symmetry works after Mirror) */
 FOPS.Shift={p:{x:[0,-50,50,.001],y:[0,-50,50,.001],z:[0,-50,50,.001]},fn:(m,p)=>(p.x||p.y||p.z)?{v:m.v.map(v=>[v[0]+p.x,v[1]+p.y,v[2]+p.z]),f:m.f}:m};
+/* the open holes of a mesh: each is the loop of border edges around it (welded point numbers), as Fill Hole would fill them */
+const _holes=new WeakMap();
+function holeLoops(m){let r=_holes.get(m);if(r)return r;r=[];const rep=weldRep(m),R=i=>rep[i]>=0?rep[i]:i,has=new Set(),E=[];
+ m.f.forEach(f=>{const L=f.length;for(let k=0;k<L;k++){const a=R(f[k]),b=R(f[(k+1)%L]);if(a!==b)has.add(a+'_'+b)}});
+ m.f.forEach(f=>{const L=f.length;for(let k=0;k<L;k++){const a=R(f[k]),b=R(f[(k+1)%L]);if(a!==b&&!has.has(b+'_'+a))E.push([b,a])}});
+ const nx=new Map();E.forEach(([a,b])=>{if(!nx.has(a))nx.set(a,[]);nx.get(a).push(b)});const used=new Set();
+ E.forEach(([a0,b0])=>{const k0=a0+'_'+b0;if(used.has(k0))return;const loop=[a0];used.add(k0);let cur=b0,ok=false;
+  for(let g=0;g<100000;g++){if(cur===a0){ok=true;break}loop.push(cur);const nb=(nx.get(cur)||[]).filter(t=>!used.has(cur+'_'+t));if(!nb.length)break;const t=nb[0];used.add(cur+'_'+t);cur=t}
+  if(ok&&loop.length>=3&&new Set(loop).size===loop.length)r.push(loop)});_holes.set(m,r);return r}
 FOPS.FillHole={p:{},fn:(m,p,n)=>{const rep=weldRep(m),R=i=>rep[i]>=0?rep[i]:i,has=new Set(),E=[];
  m.f.forEach(f=>{const L=f.length;for(let k=0;k<L;k++){const a=R(f[k]),b=R(f[(k+1)%L]);if(a!==b)has.add(a+'_'+b)}});
  m.f.forEach(f=>{const L=f.length;for(let k=0;k<L;k++){const a=R(f[k]),b=R(f[(k+1)%L]);if(a!==b&&!has.has(b+'_'+a))E.push([b,a])}});
@@ -489,6 +498,30 @@ function smoothMesh(m,amount,sharp){const key=v=>Math.round(v[0]*1e5)+','+Math.r
  for(let it=0;it<n;it++){pass(.5);pass(-.53)}
  return m.v.map((v,i)=>map[i]>=0?A[map[i]].slice():v)}
 FOPS.Smooth={p:{amount:[.6,0,1,.05],sharp:[35,0,180,1]},fn:(m,p)=>{if(!m.f.length)return m;return{v:smoothMesh(m,Math.max(0,Math.min(1,p.amount)),p.sharp),f:m.f,src:m.f.map((_,i)=>i)}}};
+/* Relax: softens sharp edges by moving points only. No faces or lines are added, so edges stay straight; the corners just become gentler.
+   Each pass moves every free point toward the middle of its neighbours and then a little back (Taubin smoothing), so the model rounds off without shrinking.
+   Points on an open border (a hole, or the middle line of a half model) stay where they are. With a selection only the selected points move. */
+function relaxMesh(m,strength,fl){const key=v=>Math.round(v[0]*1e5)+','+Math.round(v[1]*1e5)+','+Math.round(v[2]*1e5),cid=new Map(),P=[],map=new Int32Array(m.v.length).fill(-1);
+ m.f.forEach(f=>f.forEach(i=>{if(map[i]>=0)return;const k=key(m.v[i]);let c=cid.get(k);if(c===undefined){c=P.length;P.push(m.v[i].slice());cid.set(k,c)}map[i]=c}));
+ const nb=P.map(()=>new Set()),E=new Map(),fixed=new Uint8Array(P.length),eK=(a,b)=>a<b?a*4194304+b:b*4194304+a;
+ m.f.forEach(f=>{const g=f.map(i=>map[i]);for(let k=0;k<g.length;k++){const a=g[k],b=g[(k+1)%g.length];if(a===b)continue;nb[a].add(b);nb[b].add(a);const q=eK(a,b);E.set(q,(E.get(q)||0)+1)}});
+ E.forEach((c,q)=>{if(c!==2){fixed[Math.floor(q/4194304)]=1;fixed[q%4194304]=1}});
+ if(fl&&fl.length){const mv=new Uint8Array(P.length);fl.forEach(i=>{if(i>=0&&i<map.length&&map[i]>=0)mv[map[i]]=1});for(let i=0;i<P.length;i++)if(!mv[i])fixed[i]=1}
+ const N=nb.map(s=>[...s]),n=Math.max(1,Math.round(Math.max(0,Math.min(1,strength))*24));let A=P,B=P.map(v=>v.slice());
+ const pass=k=>{for(let i=0;i<A.length;i++){const p=A[i],q=B[i],L=N[i];if(fixed[i]||!L.length){q[0]=p[0];q[1]=p[1];q[2]=p[2];continue}let x=0,y=0,z=0;for(let j=0;j<L.length;j++){const o=A[L[j]];x+=o[0];y+=o[1];z+=o[2]}const t=1/L.length;q[0]=p[0]+(x*t-p[0])*k;q[1]=p[1]+(y*t-p[1])*k;q[2]=p[2]+(z*t-p[2])*k}const t=A;A=B;B=t};
+ for(let it=0;it<n;it++){pass(.5);pass(-.53)}
+ return m.v.map((v,i)=>map[i]>=0?A[map[i]].slice():v)}
+FOPS.Relax={p:{strength:[.4,0,1,.05]},fn:(m,p,n)=>{if(!m.f.length||!(p.strength>0))return m;return{v:relaxMesh(m,p.strength,n.fl),f:m.f,src:m.f.map((_,i)=>i)}}};
+function relaxSharp(){const o=objs[sel];if(!o){toast('Select an object first');return}const m=evaluate(o);if(!m.f.length){toast('Nothing to relax');return}
+ if(m.f.reduce((a,f)=>a+f.length,0)>200000){toast('This model is very dense, so Relax would be slow. Select the part you want to relax first.');return}
+ const en=editNode(o),fl=editMode&&en&&en.rep?[...(sub==='face'?facePts(en):sub==='edge'&&selEdges.size?new Set([...selEdges].flatMap(k=>k.split('_').map(Number))):selPts)]:[];
+ /* pressing Relax again on the same part makes it stronger instead of piling up steps */
+ let last=null;for(let i=o.nodes.length-1;i>0;i--){const n=o.nodes[i];if(n.type==='Edit'&&!Object.keys(n.off).length)continue;last=n;break}
+ const same=last&&last.type==='Relax'&&JSON.stringify((last.fl||[]).slice().sort((a,b)=>a-b))===JSON.stringify(fl.slice().sort((a,b)=>a-b));
+ if(same&&last.p.strength<1){last.p.strength=Math.min(1,+(last.p.strength+.2).toFixed(2));dirtyFrom(o,o.nodes.indexOf(last))}
+ else{const nn=mk('Relax');nn.fl=fl.length?fl:null;placeNode(o,nn);dirtyFrom(o,o.nodes.indexOf(nn))}
+ all();
+ toast('Relaxed '+(fl.length?fl.length+' selected point'+(fl.length>1?'s':''):'the whole object')+': sharp edges softened by moving points, no lines added. Press Relax again for more, or set Strength in the Relax card. Borders stay put.')}
 /* Smooth (like Maya): Catmull-Clark subdivision, 1 division */
 function smoothObj(){const o=objs[sel];if(!o)return;const m=evaluate(o);if(!m.f.length){toast('Nothing to smooth');return}
  if(m.f.reduce((a,f)=>a+f.length,0)*4>2000000){toast('This model is already very dense ('+m.f.length.toLocaleString()+' polygons); smoothing it would make it too heavy.');return}
@@ -554,7 +587,7 @@ function addObj(type,x,ops=[]){const o={name:type+(++uid),pos:[x,0,0],rot:[0,0,0
 function dirtyFrom(o,i){for(let j=i;j<o.nodes.length;j++)o.nodes[j].dirty=true}
 const editNode=o=>{const n=o&&o.nodes[o.nodes.length-1];return n&&n.type==='Edit'?n:undefined};
 function ensureEdit(o){let n=editNode(o);if(!n){n=mk('Edit');o.nodes.push(n)}return n}
-function setTool(t){/* picking any tool ends the Cluster picker and lets go of a selected rotoscope, so they never catch clicks meant for the tool */if(typeof cpOn!=='undefined'&&cpOn&&!setTool.keepCp)cpOn=false;if(rotoEdit&&t!==null){rotoEdit=false}if(t==='ce'&&objs[sel]){const m=evaluate(objs[sel]);if(m&&m.f&&m.f.length>=HEAVY_MIN&&gpuOn&&GL&&!GL.lost){toast('This model has '+m.f.length.toLocaleString()+' polygons, which is too many for '+'Add loop edge'+' to stay responsive. Use Loop cut (Component mode) to add loops on a model this size.');return}}
+function setTool(t){if(typeof fhOn!=='undefined'&&fhOn&&t!==null)fhEnd();/* picking any tool ends the Cluster picker and lets go of a selected rotoscope, so they never catch clicks meant for the tool */if(typeof cpOn!=='undefined'&&cpOn&&!setTool.keepCp)cpOn=false;if(rotoEdit&&t!==null){rotoEdit=false}if(t==='ce'&&objs[sel]){const m=evaluate(objs[sel]);if(m&&m.f&&m.f.length>=HEAVY_MIN&&gpuOn&&GL&&!GL.lost){toast('This model has '+m.f.length.toLocaleString()+' polygons, which is too many for '+'Add loop edge'+' to stay responsive. Use Loop cut (Component mode) to add loops on a model this size.');return}}
  const same=t==='sepcut'?scOn:t==='ce'?ceOn:t==='karea'?knife&&kaOn:t==='odraw'?odOn&&!odFree:t==='fdraw'?odOn&&odFree:t==='draw'?drawOn:t==='knife'?knife&&!kaOn&&!scOn:t==='paint'?paintOn&&!wpOn:t==='wpaint'?wpOn:t==='joint'?jointOn:t==='sculpt'?sculptOn:(editMode&&sub===t);editMode=false;knife=false;kaOn=false;scOn=false;paintOn=false;wpOn=false;jointOn=false;sculptOn=false;kn=null;drawOn=false;dw=null;odOn=false;odFree=false;od=null;odCand=null;ceOn=false;ce=null;ceCand=null;selPts.clear();
  if(!same&&t){if(t==='ce')ceOn=true;else if(t==='odraw')odOn=true;else if(t==='fdraw'){odOn=true;odFree=true}else if(t==='draw')drawOn=true;else if(t==='knife')knife=true;else if(t==='karea'){knife=true;kaOn=true}else if(t==='sepcut'){knife=true;scOn=true}else if(t==='sculpt')sculptOn=true;else if(t==='joint')jointOn=true;else if(t==='paint')paintOn=true;else if(t==='wpaint'){paintOn=true;wpOn=true}else{editMode=true;sub=t;if(xf==='select')setXf('move')}}
  $('#tpt').classList.toggle('on',editMode&&sub==='pt');$('#tfc').classList.toggle('on',editMode&&sub==='face');$('#tkn').classList.toggle('on',knife);$('#tdg').classList.toggle('on',editMode&&sub==='edge');$('#tlp').classList.toggle('on',editMode&&sub==='loop');$('#tpn').classList.toggle('on',paintOn&&!wpOn);ringPrev=null;hoverK=null;if(typeof syncSelPanel==='function')syncSelPanel()}
@@ -608,7 +641,7 @@ let cv=$('#cv');let yaw=.6,pitch=-.35,dist=9,ortho=false,panX=0,panY=0;
 let glc=document.getElementById('glc');let GL=null,gpuOn=true,gpuName='';const GP={T:[],L:[]};
 /* two viewports: 0 = perspective (left), 1 = orthographic (right). The globals (yaw, pitch, dist, pan, tgt, cv, glc, GL, ortho and the draw.* caches) always describe the ACTIVE view; activate() swaps them. */
 const cvA=cv,glcA=glc,cvB=$('#cvB'),glcB=$('#glcB');
-const DK=['F','W','H','roto','polys','pts','allPts','edges','centers','zb','exm','gz','jts','camPts','hed'];
+const DK=['F','W','H','roto','fh','polys','pts','allPts','edges','centers','zb','exm','gz','jts','camPts','hed'];
 const VW=[{cv:cvA,glc:glcA,st:$('#stat'),vc:$('#vcube'),ortho:false,cam:null,cache:{},GL:undefined,vcH:-1},{cv:cvB,glc:glcB,st:$('#statB'),vc:$('#vcubeB'),ortho:true,cam:{yaw:0,pitch:0,dist:9,panX:0,panY:0,tgt:[0,0,0]},cache:{},GL:undefined,vcH:-1}];
 let curV=0,camHold=-1,soloV=-1;
 function setSolo(v){soloV=v;const e=$('#vps');e.classList.toggle('solo0',v===0);e.classList.toggle('solo1',v===1);draw();toast(v===0||v===1?'Only the '+vName(v).toLowerCase()+' window is shown. Press Space (or click its name) for both windows.':'Both windows shown.')}
@@ -800,6 +833,18 @@ function rotoLoad(file,plane){const url=URL.createObjectURL(file),im=new Image()
  im.onerror=()=>{URL.revokeObjectURL(url);toast('That file could not be read as an image.')};im.src=url}
 function rotoToggleEdit(){const s=ROTO[rotoPlane()];if(!s){toast('Load a rotoscope image first.');return}if(!rotoEdit&&!s.vis)s.vis=true;rotoEdit=!rotoEdit;rotoSync();draw();if(rotoEdit)toast('Drag the image to move it, drag a yellow corner to scale it. Zooming and rotating the scene never move it.')}
 function rotoVis(){const s=ROTO[rotoPlane()];if(!s)return;s.vis=!s.vis;if(!s.vis)rotoEdit=false;rotoSync();draw()}
+/* Scale rotoscope: makes every rotoscope image the same size as the one in the window you are working in, so the front and side views line up for modeling.
+   Two images that share an axis get the same extent and the same position along it (front and side share height, front and top share width, side and top share depth). */
+function rotoMatch(){const pl0=rotoPlane(),ref=ROTO[pl0];if(!ref){toast('Load a rotoscope image in this window first (Rotoscope tab), then Scale rotoscope.');return}
+ const AX=pl=>({u:RAX[pl].u.findIndex(v=>v),v:RAX[pl].v.findIndex(v=>v)}),ext=(r,pl,a)=>{const x=AX(pl);return x.u===a?{len:r.w,off:r.ox,k:'u'}:x.v===a?{len:r.w*r.ih/r.iw,off:r.oy,k:'v'}:null};
+ const seen=new Set([ref]);let n=0;
+ VW.forEach((w,i)=>{const R2=rotoOf(i);['front','side','top'].forEach(pl=>{const r=R2[pl];if(!r||seen.has(r))return;seen.add(r);
+  const a=[1,0,2].find(ax=>ext(ref,pl0,ax)&&ext(r,pl,ax));if(a===undefined)return;const E0=ext(ref,pl0,a),E1=ext(r,pl,a);if(!E0||!E1||!(E1.len>0))return;
+  const k=E0.len/E1.len;r.w=+(r.w*k).toFixed(4);const E2=ext(r,pl,a);if(E2.k==='u')r.ox=+E0.off.toFixed(4);else r.oy=+E0.off.toFixed(4);
+  /* the other direction keeps its centre where it was, scaled with the image */
+  if(E2.k==='u')r.oy=+(r.oy*k).toFixed(4);else r.ox=+(r.ox*k).toFixed(4);n++})});
+ rotoSync();all();
+ toast(n?'Scaled '+n+' other rotoscope image'+(n>1?'s':'')+' to match this window ('+RAX[pl0].n+'): same size and lined up, so front and side views match. Ctrl+Z does not undo this; use Size in the Rotoscope tab.':'No other rotoscope image to match. Load one in another view (or the other window) first.',8000)}
 function rotoRemove(){const pl=rotoPlane();if(!ROTO[pl])return;ROTO[pl]=false;rotoEdit=false;rotoSync();draw();if(typeof syncSelPanel==='function')syncSelPanel();toast('Rotoscope removed from this window only')}
 function rotoHit(x,y){const R=draw.roto,Q=R.Q,s=R.s;
  if(R.gz){const G=R.gz,mv=lock=>({k:'mv',x0:x,y0:y,ox:s.ox,oy:s.oy,pl:R.pl,s,lock});if(Math.abs(x-G.ps[0])<=9&&Math.abs(y-G.ps[1])<=9)return mv('free');
@@ -932,6 +977,11 @@ function draw(){
    const cx=p.pts.reduce((a,q)=>a+q[0],0)/p.pts.length,cy=p.pts.reduce((a,q)=>a+q[1],0)/p.pts.length;if(!vis(cx,cy,p.z))continue;
    g.globalAlpha=.55;g.fillStyle=softHeat(t);g.beginPath();p.pts.forEach((q,i)=>i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]));g.closePath();g.fill()}g.restore()}}
  $('#stat').textContent=`${polys.length+heavyN} polys · ${useGPU?'GPU':'CPU'} render · graph: ${stats.ran} node(s) evaluated, ${stats.hit} cached`+(draw.hed?' · Big model: '+'the shaded body is drawn by the graphics card; points, edges and faces are picked from what is on screen':'')+' · '+XF[xf]+(ortho?' · Orthographic':'')+(drag&&drag.zm?' · Zooming (middle mouse)':'')+(axisK===null?'':' on '+'XYZ'[axisK])+(sculptOn?' · Sculpt ('+sBrush+(sSub?', subtract':'')+(sSym?', X symmetry':'')+'): drag on the surface (Shift smooths, Ctrl reverses, [ ] change the radius, Alt+drag orbits)':jointOn?' · Joint tool: click empty space to add a joint under the selected one, click a joint to select it':paintOn?' · Paint: click or drag over faces (Shift erases, Ctrl+click picks the color)':kaOn&&knife?' · Knife Area: drag a straight line from edge to edge across the surface. Only the faces the line crosses are cut (nothing behind them), starting and stopping where the line does. Shift snaps the angle.':ceOn?' · Add loop edge: click a point, then another point on the same face to cut the face with a new edge between them. Edges keep chaining from the last point you clicked; right-click leaves the tool, Esc cancels the current start point.':odOn?' · '+(odFree?'Free Draw: drag on the object to draw a curve that follows its surface, with points placed exactly where you draw (no snapping)':'Object Draw: drag on the object to draw a curve that follows its surface (it snaps to points and edges)')+', click to add a corner, then right-click (or Enter) to cut it into the mesh. Backspace undoes the last stroke, Esc cancels, Alt+drag orbits':drawOn?' · World Draw on the '+(['YZ','XZ','XY'][dw?dw.k:dwPlane().k])+' plane: drag to draw a curve, click to add a corner, then right-click (or Enter) to close the shape. Backspace undoes the last stroke, Esc cancels, Alt+drag orbits':knife?' · Knife: drag a line across the object (Shift snaps the angle, Alt+drag orbits)':editMode?(sub==='loop'?' · Loop cut: hover an edge to preview the ring, click to insert it (tune cuts and position in the stack)':' · click or box-select '+(sub==='face'?'faces':sub==='edge'?'edges':'points')+' (Shift or Multi adds, Ctrl+A all, Esc clears, X/Y/Z lock an axis)'):'');stats={ran:0,hit:0};
+ if(fhOn&&objs[sel]){const o=objs[sel];let L=[];try{L=holeLoops(evaluate(o))}catch(_){}const m=evaluate(o);
+  draw.fh=L.map(loop=>({loop,pts:loop.map(i=>{const w=odW(o,m.v[i]),v=view(w[0],w[1],w[2]);return(!ortho&&v[2]+dist<.05)?null:scr(v)})}));
+  g.save();draw.fh.forEach((h,i)=>{const P=h.pts;if(P.some(q=>!q))return;g.beginPath();P.forEach((q,k)=>k?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]));g.closePath();
+   if(i===fhHov){g.fillStyle='rgba(255,224,102,.35)';g.fill()}g.strokeStyle=i===fhHov?'#ffe066':'#ff8a1f';g.lineWidth=i===fhHov?4:2.5;g.stroke()});g.restore();
+  $('#stat').textContent+=' · Fill Hole: click a hole to fill it ('+L.length+' open), Esc when done'}
  if(rotoEdit&&ortho&&draw.roto)$('#stat').textContent+=' · Rotoscope: drag the image to move it, drag a yellow corner to scale it';
  if(kn){g.setLineDash([6,4]);g.strokeStyle=acc;g.lineWidth=2;g.beginPath();g.moveTo(kn.x0,kn.y0);g.lineTo(kn.x1,kn.y1);g.stroke();g.setLineDash([]);for(const [x,y] of [[kn.x0,kn.y0],[kn.x1,kn.y1]]){g.beginPath();g.arc(x,y,4,0,TAU);g.fillStyle=acc;g.fill()}}
  if(drawOn)dwOverlay(g,acc,view,scr);
@@ -1024,6 +1074,8 @@ function colorSig(o){const m=evaluate(o);return sel+'|'+m.f.length+'|'+o.color+'
 /* keeps the Colors list current while you paint or change colors, without rebuilding the rest of the panels */
 function refreshColors(){const o=objs[sel],el=document.getElementById('clrs');if(!o||!el)return;const sg=colorSig(o);if(sg===colorRows.sig)return;colorRows.sig=sg;el.innerHTML=colorInner(o,colorRows.ind)+clusterInner(o,colorRows.ind)}
 let cpOn=false;
+document.addEventListener('keydown',e=>{if(fhOn&&e.key==='Escape'){fhEnd('Fill Hole finished')}});
+cv.addEventListener('pointermove',e=>{if(!fhOn||drag)return;const r=cv.getBoundingClientRect(),i=fhAt(e.clientX-r.left,e.clientY-r.top);if(i!==fhHov){fhHov=i;draw()}});
 document.addEventListener('keydown',e=>{if(cpOn&&e.key==='Escape'){cpOn=false;syncShelf();toast('Cluster picker off')}});
 /* Cluster picker (as in Softimage): click a face and every face of the same color on that object is selected */
 function cpPick(e){const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;let h=null;
@@ -1958,6 +2010,7 @@ const CMDS=[
  {g:'Modeling',l:'Symmetrize object',k:'Alt+Y',en:need,f:symmetrizeChanges},
  {g:'Modeling',l:'Smooth surface',k:'Alt+S',en:need,f:smoothObj},
  {g:'Modeling',l:'Relax surface',en:need,f:relaxObj},
+ {g:'Modeling',l:'Relax',en:need,f:relaxSharp},
  {g:'Modeling',l:'Mirror',k:'Ctrl+Alt+M',en:need,f:mirrorGeo},
  {g:'Modeling',l:'Mirror copy (separate object)',en:need,f:mirrorObj},
  {g:'Modeling',l:'Paint tool (click or drag faces)',k:'B',en:need,f:pick('paint'),on:()=>paintOn},
@@ -2023,6 +2076,7 @@ const CMDS=[
  {g:'Rotoscope',l:'Rotoscope: load image',f:()=>rotoOpen()},
  {g:'Rotoscope',l:'Rotoscope: move and scale',f:()=>rotoToggleEdit(),on:()=>rotoEdit,en:()=>!!ROTO[rotoPlane()]},
  {g:'Rotoscope',l:'Rotoscope: show or hide',f:()=>rotoVis(),on:()=>{const s=ROTO[rotoPlane()];return !!(s&&s.vis)},en:()=>!!ROTO[rotoPlane()]},
+ {g:'Rotoscope',l:'Rotoscope: scale to match',en:()=>!!ROTO[rotoPlane()],f:()=>rotoMatch()},
  {g:'Rotoscope',l:'Rotoscope: remove image',f:()=>rotoRemove(),en:()=>!!ROTO[rotoPlane()]},
  {g:'View',l:'Reset camera',k:'Home',f:()=>{VW[1].cam={yaw:0,pitch:0,dist:9,panX:0,panY:0,tgt:[0,0,0]};yaw=.6;pitch=-.35;dist=9;panX=0;panY=0;tgt=[0,0,0];camAct=-1;draw()}},
  {g:'View',l:'Front view',k:'Shift+Home',f:()=>viewTo(0,0)},
@@ -2958,8 +3012,8 @@ const SHELVES=[
  {n:'Basic Modeling Tools',rows:[
   {n:'Primitives',items:[{c:'Add cube',t:'Cube',ic:'cube'},{c:'Add sphere',t:'Sphere',ic:'sphere'},{c:'Add torus',t:'Torus',ic:'torus'},{c:'Add trapezoid',t:'Trapezoid',ic:'trap'},{c:'Add teapot',t:'Teapot',ic:'teapot'},{c:'Add tree',t:'Tree',ic:'tree'}]},
   {n:'Transform and scene',items:[{gl:'Tools'},{c:'Select'},{c:'Move',ic:'move'},{c:'Rotate',ic:'rotate'},{c:'Scale',ic:'scale'},{c:'Toggle grid',t:'Grid',ic:'grid'},{sp:1},{gl:'Component'},{c:'Object mode',t:'Object'},{c:'Points',ic:'points'},{c:'Edges',ic:'edges'},{c:'Faces',ic:'faces'},{c:'Clusters',t:'Clusters'},{c:'Symmetrize',t:'Symmetry'},{sp:1},{gl:'Pivot'},{c:'Center pivot',t:'Center Pivot'},{c:'Freeze (delete history)',t:'Freeze'},{c:'Center to object',t:'Center to Object'},{sp:1},{gl:'Axis lock'},{c:'Lock to X axis',t:'X',ic:'axX'},{c:'Lock to Y axis',t:'Y',ic:'axY'},{c:'Lock to Z axis',t:'Z',ic:'axZ'},{c:'World (free move)',t:'World',ic:'world'},{sp:1},{gl:'Scene'},{c:'Hide selected',t:'Hide'},{c:'Unhide all',t:'Unhide'},{c:'Remove object',t:'Remove object'},{c:'Clear selection',t:'Clear'},{c:'Undo'},{c:'Redo'},{c:'Save file',t:'Save'},{c:'Open file',t:'Load'}]},
-  {n:'Modeling tools',items:[{gl:'Mesh'},{c:'Combine'},{c:'Merge',t:'Merge'},{c:'Separate'},{c:'Extract'},{c:'Mirror'},{c:'Smooth surface',t:'Smooth'},{c:'Round (cube to sphere)',t:'Round'},{c:'Freeze (delete history)',t:'Freeze',ic:'freeze'},{sp:1},{gl:'Components'},{c:'Extrude faces',t:'Extrude'},{c:'Bridge'},{c:'Bevel faces or edges',t:'Bevel'},{c:'Merge points',t:'Merge Points'},{c:'Merge to center',t:'Merge To Center'},{c:'Collapse'},{c:'Duplicate face',t:'Duplicate Face'},{c:'Fill hole',t:'Fill Hole'},{sp:1},{gl:'Tools'},{c:'Multi-Cut'},{c:'Knife Area',t:'Knife Area',ic:'karea'},{c:'Add vertex',t:'Add Vertex',ic:'points'},{c:'Group weld',t:'Group Vertex Weld',ic:'bullseye'},{c:'Insert edge loop',t:'Insert Edge Loop'},{c:'Target weld',t:'Target Weld'},{c:'Free Draw',t:'Free Draw',ic:'fdraw'},{sp:1},{gl:'Soft select'},{c:'Soft select',t:'Soft Select',ic:'soft'},{soft:'mode'},{soft:'curve'},{soft:'r'}]},
-  {n:'Rotoscope',items:[{c:'Rotoscope: load image',t:'Load image…'},{c:'Rotoscope: move and scale',t:'Move / Scale'},{c:'Rotoscope: show or hide',t:'Visible'},{c:'Rotoscope: remove image',t:'Remove'},{roto:'op'},{roto:'size'},{roto:'x'},{roto:'y'},{rname:1}]},
+  {n:'Modeling tools',items:[{gl:'Mesh'},{c:'Combine'},{c:'Merge',t:'Merge'},{c:'Separate'},{c:'Extract'},{c:'Mirror'},{c:'Smooth surface',t:'Smooth'},{c:'Relax',t:'Relax'},{c:'Round (cube to sphere)',t:'Round'},{c:'Freeze (delete history)',t:'Freeze',ic:'freeze'},{sp:1},{gl:'Components'},{c:'Extrude faces',t:'Extrude'},{c:'Bridge'},{c:'Bevel faces or edges',t:'Bevel'},{c:'Merge points',t:'Merge Points'},{c:'Merge to center',t:'Merge To Center'},{c:'Collapse'},{c:'Duplicate face',t:'Duplicate Face'},{c:'Fill hole',t:'Fill Hole'},{sp:1},{gl:'Tools'},{c:'Multi-Cut'},{c:'Knife Area',t:'Knife Area',ic:'karea'},{c:'Add vertex',t:'Add Vertex',ic:'points'},{c:'Group weld',t:'Group Vertex Weld',ic:'bullseye'},{c:'Insert edge loop',t:'Insert Edge Loop'},{c:'Target weld',t:'Target Weld'},{c:'Free Draw',t:'Free Draw',ic:'fdraw'},{sp:1},{gl:'Soft select'},{c:'Soft select',t:'Soft Select',ic:'soft'},{soft:'mode'},{soft:'curve'},{soft:'r'}]},
+  {n:'Rotoscope',items:[{c:'Rotoscope: load image',t:'Load image…'},{c:'Rotoscope: move and scale',t:'Move / Scale'},{c:'Rotoscope: show or hide',t:'Visible'},{c:'Rotoscope: remove image',t:'Remove'},{c:'Rotoscope: scale to match',t:'Scale rotoscope'},{roto:'op'},{roto:'size'},{roto:'x'},{roto:'y'},{rname:1}]},
   {n:'File',items:[{c:'New file',t:'New File'},{c:'Open file',t:'Open File'},{c:'Save file',t:'Save'},{c:'Save file as',t:'Save As'},{fname:1},{c:'Export file',t:'Export File'},{c:'Create new model',t:'Create New Model'},{sp:1},{c:'Record video (MP4)',t:'Record',id:'rec'},{sp:1},{symsel:1},{sp:1},{c:'Object wireframe',t:'Wireframe'},{c:'Object shaded',t:'Shaded'},{c:'Object wireframe + shaded',t:'Wireframe + Shaded'},{vp:'op'}]}]},
  {n:'Coloring and Rendering',rows:[
   {n:'Coloring',items:[{gl:'Paint'},{c:'Paint tool (click or drag faces)',t:'Paint'},{c:'Paint selected faces',t:'Paint selected'},{c:'Clear face paint',t:'Clear paint'},{c:'Clusters',t:'Clusters'},{c:'Cluster picker',t:'Cluster picker'},{sp:1},{gl:'Brush'},{brush:1},{c:'Add color',t:'Add color'},{sw:'brush'},{sp:1},{gl:'Object'},{objc:1},{sw:'obj'},{sp:1},{gl:'Display'},{c:'Shaded'},{c:'Shaded + wire'},{c:'Wire'}]},
@@ -3265,10 +3319,22 @@ function makeCluster(){const o=objs[sel];if(!o){toast('Select an object first');
 function selectCluster(ci,add){const o=objs[sel],c=o&&o.cl&&o.cl[ci];if(!c)return;if(!(editMode&&sub==='face'))setTool('face');if(!add)selPts.clear();const nf=evaluate(o).f.length;c.f.forEach(i=>{if(i<nf)selPts.add(i)});camSel=-1;all();toast(c.name+': '+c.f.length+' polygon(s) selected')}
 document.addEventListener('click',e=>{const x=e.target.closest&&e.target.closest('[data-cld]');if(x){e.stopPropagation();const o=objs[sel];if(o&&o.cl){o.cl.splice(+x.dataset.cld,1);all();commit()}return}const r=e.target.closest&&e.target.closest('[data-cl]');if(r)selectCluster(+r.dataset.cl,e.shiftKey||e.ctrlKey||e.metaKey)});
 document.addEventListener('dblclick',e=>{const r=e.target.closest&&e.target.closest('[data-cl]');if(!r)return;const o=objs[sel],c=o&&o.cl&&o.cl[+r.dataset.cl];if(!c)return;const nm=prompt('Cluster name',c.name);if(nm&&nm.trim()){c.name=nm.trim().slice(0,40);all();commit()}});
-function fillHole(){const o=objs[sel];if(!o){toast('Select an object first');return}const en=editNode(o),m=evaluate(o);
+/* Fill Hole picker: every open hole is outlined in the viewport (orange; the one under the mouse turns yellow); click a hole to fill just that one. Stays on so you can fill several; Esc, right-click or Fill Hole again ends it. */
+let fhOn=false,fhHov=-1;
+function fhEnd(msg){if(!fhOn)return;fhOn=false;fhHov=-1;draw.fh=null;cv.style.cursor='';if(msg)toast(msg);draw()}
+function fhAt(x,y){const H=draw.fh;if(!H)return -1;let bi=-1,bd=14;
+ H.forEach((h,i)=>{const P=h.pts;for(let k=0;k<P.length;k++){const a=P[k],b=P[(k+1)%P.length];if(!a||!b)continue;const dx=b[0]-a[0],dy=b[1]-a[1],L2=dx*dx+dy*dy||1,t=Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/L2)),d=Math.hypot(x-a[0]-dx*t,y-a[1]-dy*t);if(d<bd){bd=d;bi=i}}});
+ if(bi<0)H.forEach((h,i)=>{if(bi<0&&h.pts.every(Boolean)&&inPoly(x,y,h.pts))bi=i});return bi}
+function fhPick(e){const r=cv.getBoundingClientRect(),i=fhAt(e.clientX-r.left,e.clientY-r.top);if(i<0){toast('Click on (or inside) an orange hole outline to fill it. Esc or right-click when done.');return}
+ const o=objs[sel],h=draw.fh[i],nn=mk('FillHole');nn.fl=h.loop.slice();const m=evaluate(o),test=TY.FillHole.fn(m,nn.p,nn);if(test.f.length<=m.f.length){toast('That hole could not be filled.');return}
+ placeNode(o,nn);dirtyFrom(o,o.nodes.indexOf(nn));fhHov=-1;all();commit();const left=holeLoops(evaluate(o)).length;
+ if(!left)fhEnd('Hole filled. No open holes left.');else toast('Hole filled. '+left+' hole'+(left>1?'s':'')+' left: click another, or Esc when done.')}
+function fillHole(){const o=objs[sel];if(!o){toast('Select an object first');return}if(fhOn){fhEnd('Fill Hole finished');return}const en=editNode(o),m=evaluate(o);
  const fl=editMode&&en&&en.rep?[...(sub==='face'?facePts(en):sub==='edge'&&selEdges.size?new Set([...selEdges].flatMap(k=>k.split('_').map(Number))):selPts)]:[];
+ if(!fl.length){const n=holeLoops(m).length;if(!n){toast('This model has no open holes to fill.');return}if(paintOn||knife||odOn||sculptOn||jointOn||wpOn||drawOn||ceOn||cpOn)setTool(null);fhOn=true;fhHov=-1;cv.style.cursor='pointer';draw();
+  toast('Fill Hole: '+n+' open hole'+(n>1?'s are':' is')+' outlined in orange. Click the hole'+(n>1?'s':'')+' you want filled. Esc or right-click when done.');return}
  const nn=mk('FillHole');nn.fl=fl.length?fl:null;const test=TY.FillHole.fn(m,nn.p,nn),added=test.f.length-m.f.length;
- if(added<=0){toast(fl.length?'No open hole touches the selection. Select points or edges on the rim of a hole (or select nothing to fill every hole).':'This model has no open holes to fill.');return}
+ if(added<=0){toast('No open hole touches the selection. Select points or edges on the rim of a hole, or select nothing and click the holes you want.');return}
  keepFaceData(o,()=>{placeNode(o,nn);dirtyFrom(o,o.nodes.indexOf(nn))});selPts.clear();selEdges.clear();ringPrev=null;all();commit();
  toast('Filled '+added+' hole'+(added>1?'s':'')+' with new polygons. Ctrl+Z undoes it; delete the FillHole card to remove them.')}
 function hideSel(){const o=objs[sel];
@@ -3742,6 +3808,7 @@ if(e.button===2){if(e.altKey){drag.zm=true;e.preventDefault();return}drag.rc=tru
  if(ortho&&rotoEdit&&!paintOn&&!wpOn&&!sculptOn&&e.button===0&&draw.roto&&draw.roto.s.vis){const h=rotoHit(e.clientX-r0.left,e.clientY-r0.top);if(h){drag.ro=h;return}}
  if(drawOn&&e.button===0&&!e.altKey){dwDown(e);return}
  if(ceOn&&e.button===0&&!e.altKey){ceDown(e);return}
+ if(fhOn&&e.button===0&&!e.altKey){fhPick(e);return}
  if(cpOn&&!paintOn&&e.button===0&&!e.altKey){cpPick(e);return}
  if(odOn&&e.button===0&&!e.altKey){odDown(e);return}
  if(scOn&&e.button===0&&!e.altKey){const x=e.clientX-r0.left,y=e.clientY-r0.top;box={x0:x,y0:y,x1:x,y1:y,sc:true};drag.sbx=true;draw();return}
@@ -3887,7 +3954,7 @@ cv.addEventListener('dblclick',e=>{if(editMode&&(sub==='pt'||sub==='face')&&objs
 let rcD=null;
 cv.addEventListener('pointerdown',e=>{rcD={x:e.clientX,y:e.clientY,m:0}});
 cv.addEventListener('pointermove',e=>{if(rcD)rcD.m=Math.max(rcD.m,Math.hypot(e.clientX-rcD.x,e.clientY-rcD.y))});
-cv.addEventListener('contextmenu',e=>{e.preventDefault();if(rcD&&rcD.m>5)return;if(rigFit){fitUndo();return}if(scOn){setTool(null);all();toast('Separate and Cut off');return}if(ceOn){setTool(null);all();toast('Add loop edge off');return}if(kaOn&&knife){setTool(null);all();toast('Knife Area off');return}if(drawOn){dwClose();return}if(odOn){odClose();return}showCtx(e.clientX,e.clientY)});
+cv.addEventListener('contextmenu',e=>{e.preventDefault();if(rcD&&rcD.m>5)return;if(fhOn){fhEnd('Fill Hole finished');return}if(rigFit){fitUndo();return}if(scOn){setTool(null);all();toast('Separate and Cut off');return}if(ceOn){setTool(null);all();toast('Add loop edge off');return}if(kaOn&&knife){setTool(null);all();toast('Knife Area off');return}if(drawOn){dwClose();return}if(odOn){odClose();return}showCtx(e.clientX,e.clientY)});
 cv.addEventListener('pointermove',e=>{if(ceOn){ceHover(e);return}if(odOn&&!(drag&&drag.od)){odHover(e);return}if(!drawOn||!dw||!dw.pts.length||(drag&&drag.dw))return;const r=cv.getBoundingClientRect();dw.hov={x:e.clientX-r.left,y:e.clientY-r.top,v:curV};draw()});
 $('#ctx').addEventListener('click',e=>{const t=e.target.closest('[data-ci],[data-cs]');if(!t)return;
  if(t.dataset.cs){const o=objs[sel];hideCtx();if(o){o.color=t.dataset.cs;all()}return}

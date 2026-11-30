@@ -4,6 +4,11 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v213 — Choose which holes to fill, Relax, Scale rotoscope
+- **Fill Hole** with nothing selected now opens a picker: every open hole is outlined in orange (yellow under the mouse). Click the holes you want filled, one at a time. Esc, right-click or Fill Hole again ends it. With points or edges selected on a hole's rim, it still fills just those holes.
+- **Relax** (Modeling tools, next to Smooth): softens sharp edges by moving points only. No lines or faces are added, so edges stay straight while corners get gentler. It doesn't shrink the model. Open borders, like the middle line of a half model, stay in place, so mirroring still lines up. With points or faces selected, only those relax. Press it again for more, or set Strength in the Relax card.
+- **Scale rotoscope** (Rotoscope tab): makes every rotoscope image the same size as the one in the window you're working in, lined up on the shared direction (front and side share height). Your front and side views match exactly.
+
 ## v212 — Renders show the whole model
 - Fixed: Render 2K (GPU) and Ray trace (CPU) put the floor at a fixed height (1.3 below the center). Models that reach lower than that were cut off by the floor: in perspective only the part above the floor showed, and from straight on the floor appeared as a grey band across the model. The floor now sits just under the lowest point of the scene, so the model stands on it with its shadow, and it grows with big scenes.
 
