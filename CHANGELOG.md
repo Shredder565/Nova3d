@@ -4,6 +4,14 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v211 — Paint rebuilt: colors follow their faces
+- Face colors are now tracked automatically. Every face carries an identity through the whole modeling history. Whenever a tool adds, removes, splits or reorders faces, colors (plus hidden faces, clusters and shells) move to where each face went. No tool has to remember to do it any more, so a newly added tool can't scramble colors.
+- Split faces: when a face is cut (Loop cut, Insert edge loop, Add loop edge, Add vertex, Knife, Subdivide), every piece starts with the original color, and each piece then keeps its own color if you repaint it.
+- Extrude, Bevel, Subdivide and Delete edges/points now report where their faces came from, so their colors are exact too.
+- Undo and redo restore colors exactly.
+- No preset colors anywhere: only the colors you add with Add color.
+- Tested: 60–150 random steps of Loop cut, Add vertex, Add loop edge, Group weld, Delete, point moves, painting and undo with every face painted a different color. 0 faces changed color wrongly; the previous version got 7–58 wrong on the same sequences.
+
 ## v210 — Paint always paints
 - Fixed: the Paint tool did nothing when the Cluster picker was still on, or when the rotoscope was still selected (clicks went to the picker or moved the image instead). Choosing Paint, or any other tool, now turns the Cluster picker off and lets go of the rotoscope. While painting, clicks always go to the paint.
 

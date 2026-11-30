@@ -245,21 +245,21 @@ function regionSign(m,fl){let nx=0,ny=0,nz=0,cx=0,cy=0,cz=0,cn=0;
   const qv=[t0[1]*e1[2]-t0[2]*e1[1],t0[2]*e1[0]-t0[0]*e1[2],t0[0]*e1[1]-t0[1]*e1[0]],v=(d[0]*qv[0]+d[1]*qv[1]+d[2]*qv[2])*id;if(v<0||u+v>1)continue;const t=(e2[0]*qv[0]+e2[1]*qv[1]+e2[2]*qv[2])*id;if(t>1e-9)hits++}});
  return hits%2===1?-1:1}
 function extrude1(m,p0,fl,node){const q=prep(m,fl);if(!q.S.size)return m;const FLx=faceFlips(m);let fc=0;fl.forEach(i=>{if(m.f[i])fc+=FLx[i]?1:-1});const sg=fc>0?-1:1;if(node)node.sg=sg;const p={...p0};
-  const V=m.v.slice(),top={},F=[],W=[],moved=new Set(),D=Math.max(1,Math.min(8,Math.round(p.divisions||1))),ring=[];
+  const V=m.v.slice(),top={},F=[],W=[],Ws=[],moved=new Set(),D=Math.max(1,Math.min(8,Math.round(p.divisions||1))),ring=[];
   q.bnd.forEach(c=>{const P=m.v[c],nn=q.nrm(c),d=q.ds(c);top[c]=V.length;V.push([P[0]+nn[0]*p.dist+d[0]*p.inset,P[1]+nn[1]*p.dist+d[1]*p.inset,P[2]+nn[2]*p.dist+d[2]*p.inset])});
   for(let k=1;k<D;k++){ring[k]={};q.bnd.forEach(c=>{const P=m.v[c],T=V[top[c]];ring[k][c]=V.length;V.push([P[0]+(T[0]-P[0])*k/D,P[1]+(T[1]-P[1])*k/D,P[2]+(T[2]-P[2])*k/D])})}
   m.f.forEach((f,fi)=>{if(!q.S.has(fi)){F.push(f);return}
    F.push(f.map(i=>{const c=q.canon[i];if(top[c]!==undefined)return top[c];if(!moved.has(i)){moved.add(i);V[i]=V[i].slice();const nn=q.nrm(c);V[i][0]+=nn[0]*p.dist;V[i][1]+=nn[1]*p.dist;V[i][2]+=nn[2]*p.dist}return i}));
    f.forEach((a,k)=>{const b=f[(k+1)%f.length],ca=q.canon[a],cb=q.canon[b];if(ca===cb)return;const r=q.ec.get(ca<cb?ca+'_'+cb:cb+'_'+ca);if(r[0]===1){
-    for(let j=0;j<D;j++){const lA=j===0?a:ring[j][ca],lB=j===0?b:ring[j][cb],uA=j===D-1?top[ca]:ring[j+1][ca],uB=j===D-1?top[cb]:ring[j+1][cb];W.push([lA,lB,uB,uA])}}})});
-  return{v:V,f:F.concat(W)}}
+    for(let j=0;j<D;j++){const lA=j===0?a:ring[j][ca],lB=j===0?b:ring[j][cb],uA=j===D-1?top[ca]:ring[j+1][ca],uB=j===D-1?top[cb]:ring[j+1][cb];W.push([lA,lB,uB,uA]);Ws.push(fi)}}})});
+  return{v:V,f:F.concat(W),src:m.f.map((_,i)=>i).concat(Ws)}}
 const FOPS={
  /* Extrude: pushes the selected faces out along their normals and builds walls on the boundary. Divisions splits the walls into rings; Keep faces together off extrudes every face on its own. */
  Extrude:{p:{dist:[.3,-5,5,.01],inset:[0,0,.8,.01],divisions:[1,1,8,1],together:[1,0,1,1]},fn:(m,p,n)=>{const fl=(n.fl||[]).filter(i=>m.f[i]);
   if(p.together<.5&&fl.length>1){let cur=m;fl.forEach((fi,k)=>{cur=extrude1(cur,p,[fi],k?null:n)});return cur}return extrude1(m,p,fl,n)}},
  /* Bevel: chamfers the edges where the selection meets the rest of the mesh (width), and can raise or lower the selected region (depth) */
  Bevel:{p:{width:[.12,0,.6,.01],depth:[0,-.5,.5,.01],segs:[1,1,8,1],round:[1,0,1,.01]},fn:(m,p,n)=>{const q=prep(m,n.fl||[]);if(!q.S.size)return m;
-  const V=m.v.slice(),sI={},nI={},mid={},F=[],W=[],moved=new Set();
+  const V=m.v.slice(),sI={},nI={},mid={},F=[],W=[],Ws=[],moved=new Set();
   q.bnd.forEach(c=>{const P=m.v[c],nn=q.nrm(c),ds=q.ds(c),dn=q.dn(c);
    sI[c]=V.length;V.push([P[0]+ds[0]*p.width+nn[0]*p.depth,P[1]+ds[1]*p.width+nn[1]*p.depth,P[2]+ds[2]*p.width+nn[2]*p.depth]);
    nI[c]=V.length;V.push([P[0]+dn[0]*p.width,P[1]+dn[1]*p.width,P[2]+dn[2]*p.width]);
@@ -269,8 +269,8 @@ const FOPS={
   m.f.forEach((f,fi)=>{const s=q.S.has(fi),M=s?sI:nI;
    if(!s){let hit=false;for(let k=0;k<f.length;k++)if(bm[q.canon[f[k]]]){hit=true;break}if(!hit){F.push(f);return}}
    F.push(f.map(i=>{const c=q.canon[i];if(M[c]!==undefined)return M[c];if(s&&!moved.has(i)){moved.add(i);V[i]=V[i].slice();const nn=q.nrm(c);V[i][0]+=nn[0]*p.depth;V[i][1]+=nn[1]*p.depth;V[i][2]+=nn[2]*p.depth}return i}));
-   if(s)f.forEach((a,k)=>{const b=f[(k+1)%f.length],ca=q.canon[a],cb=q.canon[b];if(ca===cb)return;const r=q.ec.get(ca<cb?ca+'_'+cb:cb+'_'+ca);if(r[0]===1){const A=[sI[ca],...mid[ca],nI[ca]],B=[sI[cb],...mid[cb],nI[cb]];for(let i=0;i<A.length-1;i++)W.push([A[i],B[i],B[i+1],A[i+1]])}})});
-  return{v:V,f:F.concat(W)}}}
+   if(s)f.forEach((a,k)=>{const b=f[(k+1)%f.length],ca=q.canon[a],cb=q.canon[b];if(ca===cb)return;const r=q.ec.get(ca<cb?ca+'_'+cb:cb+'_'+ca);if(r[0]===1){const A=[sI[ca],...mid[ca],nI[ca]],B=[sI[cb],...mid[cb],nI[cb]];for(let i=0;i<A.length-1;i++){W.push([A[i],B[i],B[i+1],A[i+1]]);Ws.push(fi)}}})});
+  return{v:V,f:F.concat(W),src:m.f.map((_,i)=>i).concat(Ws)}}}
 };
 /* ---- edge rings and loop cuts ---- */
 const ek=(a,b)=>a<b?a+'_'+b:b+'_'+a;
@@ -391,9 +391,9 @@ function cleanVerts(m,list){const c=canonOf(m),F=m.f.map(f=>f.slice());let done=
   if(nb.size!==2||hit.some(fi=>F[fi].filter(x=>c[x]!==cv).length<3)){kept++;return}
   hit.forEach(fi=>{F[fi]=F[fi].filter(x=>c[x]!==cv)});done++});
  return{f:F,map:F.map((_,i)=>i),done,kept}}
-FOPS.CleanVerts={p:{},fn:(m,p,n)=>({v:m.v,f:cleanVerts(m,n.fl||[]).f})};
-FOPS.DissolveEdges={p:{},fn:(m,p,n)=>({v:m.v,f:dissolveEdges(m,n.fl||[]).f})};
-FOPS.DissolveVerts={p:{},fn:(m,p,n)=>({v:m.v,f:dissolveVerts(m,n.fl||[]).f})};
+FOPS.CleanVerts={p:{},fn:(m,p,n)=>{const r=cleanVerts(m,n.fl||[]);return{v:m.v,f:r.f,src:r.map}}};
+FOPS.DissolveEdges={p:{},fn:(m,p,n)=>{const r=dissolveEdges(m,n.fl||[]);return{v:m.v,f:r.f,src:r.map}}};
+FOPS.DissolveVerts={p:{},fn:(m,p,n)=>{const r=dissolveVerts(m,n.fl||[]);return{v:m.v,f:r.f,src:r.map}}};
 /* Mirror Geometry: adds a reflected copy of the whole mesh on one side of a plane. The plane sits on the mesh's bounding-box edge (or at a chosen offset); optionally the border points are merged so the halves become one surface. */
 /* Mirror, like Maya's Mesh > Mirror: copies the mesh across a plane and keeps both halves in one object.
    position: 0 = bounding box (the plane touches the side of the object, so the copy sits right next to it), 1 = object (the object's own centre plane), 2 = world (the scene's centre plane).
@@ -444,8 +444,8 @@ FOPS.TargetWeld={p:{},fn:(m,p,n)=>{const f=n.fl||[];if(f.length<2)return m;const
 /* Subdivide: splits every face into quads (edge midpoints and a face centre). Original vertices keep their indices. */
 FOPS.Subdivide={p:{},fn:m=>{const V=m.v.map(v=>v.slice()),F=[],mp=new Map();
  const mid=(a,b)=>{const k=a<b?a+'_'+b:b+'_'+a;let i=mp.get(k);if(i===undefined){const A=m.v[a],B=m.v[b];i=V.length;V.push([(A[0]+B[0])/2,(A[1]+B[1])/2,(A[2]+B[2])/2]);mp.set(k,i)}return i};
- m.f.forEach(f=>{const n=f.length,ms=f.map((a,k)=>mid(a,f[(k+1)%n])),c=[0,0,0];f.forEach(i=>{c[0]+=m.v[i][0];c[1]+=m.v[i][1];c[2]+=m.v[i][2]});const ci=V.length;V.push([c[0]/n,c[1]/n,c[2]/n]);
-  f.forEach((a,k)=>F.push([a,ms[k],ci,ms[(k+n-1)%n]]))});return{v:V,f:F}}};
+ const src=[];m.f.forEach((f,fi)=>{const n=f.length,ms=f.map((a,k)=>mid(a,f[(k+1)%n])),c=[0,0,0];f.forEach(i=>{c[0]+=m.v[i][0];c[1]+=m.v[i][1];c[2]+=m.v[i][2]});const ci=V.length;V.push([c[0]/n,c[1]/n,c[2]/n]);
+  f.forEach((a,k)=>{F.push([a,ms[k],ci,ms[(k+n-1)%n]]);src.push(fi)})});return{v:V,f:F,src}}};
 /* Mesh Smooth, like Maya's Mesh > Smooth: Catmull-Clark subdivision. Every face is split into quads (one per corner) and every point is moved toward the average of its neighbours, so a box becomes a rounded, pillow-like shape and each division makes it rounder and 4x denser.
    divisions 1-4. continuity 1 = fully smooth, 0 = just split (shape kept), in between blends. keepBorder 1 = open edges stay put (Maya's "Keep border"). Coincident points (the seams of the primitives) are treated as one point, so the surface does not tear. */
 function catmullClark(m,cont,keepB){const nv=m.v.length,rep=weldRep(m),R=new Int32Array(nv).fill(-1),P=[];
@@ -559,12 +559,49 @@ function setTool(t){/* picking any tool ends the Cluster picker and lets go of a
  if(!same&&t){if(t==='ce')ceOn=true;else if(t==='odraw')odOn=true;else if(t==='fdraw'){odOn=true;odFree=true}else if(t==='draw')drawOn=true;else if(t==='knife')knife=true;else if(t==='karea'){knife=true;kaOn=true}else if(t==='sepcut'){knife=true;scOn=true}else if(t==='sculpt')sculptOn=true;else if(t==='joint')jointOn=true;else if(t==='paint')paintOn=true;else if(t==='wpaint'){paintOn=true;wpOn=true}else{editMode=true;sub=t;if(xf==='select')setXf('move')}}
  $('#tpt').classList.toggle('on',editMode&&sub==='pt');$('#tfc').classList.toggle('on',editMode&&sub==='face');$('#tkn').classList.toggle('on',knife);$('#tdg').classList.toggle('on',editMode&&sub==='edge');$('#tlp').classList.toggle('on',editMode&&sub==='loop');$('#tpn').classList.toggle('on',paintOn&&!wpOn);ringPrev=null;hoverK=null;if(typeof syncSelPanel==='function')syncSelPanel()}
 /* lazy evaluation: a node recomputes only if it or anything upstream changed */
+/* ---- Face tracking: colors (and hidden faces, clusters, shells) belong to faces, not to face numbers.
+   Every face gets an id that follows it through the history: base faces are numbered per base node, an operator that reports
+   where its faces came from (src) passes the id on (a split face gives the id to both halves), an operator that keeps the face
+   count keeps the ids, and any other change is matched by identical points or, for new faces, by the old face they share most
+   points with. Whenever the finished mesh of an object changes shape, its face data is moved from the old face numbers to the
+   new ones by these ids, so no tool has to remember to do it. Faces that still cannot be traced take the data of the nearest
+   old face. Undo, redo and loading start fresh from the saved data, which always matches its own mesh. */
+let NUID=0;const nuid=n=>n._u||(n._u=++NUID),_fids=new WeakMap();
+/* ids stay unique: when one face becomes several, the first piece keeps the id and the others get id.1, id.2 ... (a new piece with no old match takes the colour of the id it came from) */
+function uniqIds(a){const seen=new Map();return a.map(id=>{const c=seen.get(id)||0;seen.set(id,c+1);return c?id+'.'+c:id})}
+function deriveIds(prev,pids,out,n){const nf=out.f.length,src=out.src,u=nuid(n);
+ if(src&&src.length===nf)return uniqIds(src.map((s,k)=>s>=0&&s<pids.length?pids[s]:'u'+u+':'+k));
+ if(nf===prev.f.length)return pids;
+ const key=f=>f.slice().sort((a,b)=>a-b).join(','),K=new Map(),vf=new Map();
+ prev.f.forEach((f,i)=>{const k=key(f);if(!K.has(k))K.set(k,i);for(const v of f){let a=vf.get(v);if(!a)vf.set(v,a=[]);a.push(i)}});
+ return uniqIds(out.f.map((f,k)=>{const e=K.get(key(f));if(e!==undefined)return pids[e];const cnt=new Map();let best=-1,bc=1;for(const v of f)for(const i of(vf.get(v)||[])){const c=(cnt.get(i)||0)+1;cnt.set(i,c);if(c>bc){bc=c;best=i}}return best>=0?pids[best]:'u'+u+':'+k}))}
+function faceIds(o){let ids=null,prev=null;
+ for(const n of o.nodes){const out=n.out;if(!out)continue;
+  if(!ids){let c=_fids.get(out);if(!c||c.base!==n){c={base:n,ids:out.f.map((_,k)=>'b'+nuid(n)+':'+k)};_fids.set(out,c)}ids=c.ids;prev=out;continue}
+  if(out===prev)continue;let c=_fids.get(out);if(!c||c.inp!==prev||c.pids!==ids){c={inp:prev,pids:ids,ids:deriveIds(prev,ids,out,n)};_fids.set(out,c)}ids=c.ids;prev=out}
+ return ids||[]}
+function trackFaces(o,m){if(!o||!Array.isArray(o.nodes)||o.fc===undefined||!m||!m.f)return;const F=o._fin;
+ if(F&&F.m===m)return;if(F&&F.m.f===m.f){F.m=m;return}
+ const has=x=>x&&Object.keys(x).length>0;if(m.f.length>400000||!(has(o.fc)||has(o.hf)||has(o.sh)||(o.cl&&o.cl.some(c=>c.f&&c.f.length)))){o._fin=null;return}
+ let ids;try{ids=faceIds(o)}catch(e){console.warn('NOVA: face tracking failed',e);o._fin=null;return}
+ if(!F||F.ids.length!==F.m.f.length){o._fin={m,ids};return}
+ const nf=m.f.length,map=new Int32Array(nf).fill(-1),oi=new Map();F.ids.forEach((id,i)=>{if(!oi.has(id))oi.set(id,i)});let miss=0,same=nf===F.ids.length;
+ for(let k=0;k<nf;k++){let id=ids[k],i=oi.get(id);while(i===undefined&&id.lastIndexOf('.')>0){id=id.slice(0,id.lastIndexOf('.'));i=oi.get(id)}if(i!==undefined)map[k]=i;else miss++;if(map[k]!==k)same=false}
+ if(miss){const om=F.m;
+  const C=(mm,f)=>{let x=0,y=0,z=0;for(const i of f){const p=mm.v[i];x+=p[0];y+=p[1];z+=p[2]}return[x/f.length,y/f.length,z/f.length]};
+  const pk=(mm,f)=>f.map(i=>mm.v[i].map(v=>Math.round(v*1e4)).join(',')).sort().join('|'),PK=new Map();om.f.forEach((f,i)=>{const k=pk(om,f);if(!PK.has(k))PK.set(k,i)});
+  let OC=null;for(let k=0;k<nf;k++){if(map[k]>=0)continue;const e=PK.get(pk(m,m.f[k]));if(e!==undefined){map[k]=e;continue}
+   if(!OC)OC=om.f.map(f=>C(om,f));const c=C(m,m.f[k]);let bi=-1,bd=1e30;for(let i=0;i<OC.length;i++){const q=OC[i],d=(q[0]-c[0])**2+(q[1]-c[1])**2+(q[2]-c[2])**2;if(d<bd){bd=d;bi=i}}map[k]=bi}}
+ if(!same){const fc={},hf={},sh={},cl=(o.cl||[]).map(c=>new Set(c.f));const cf=cl.map(()=>[]);
+  for(let k=0;k<nf;k++){const i=map[k];if(i<0)continue;if(o.fc&&o.fc[i])fc[k]=o.fc[i];if(o.hf&&o.hf[i])hf[k]=1;if(o.sh&&o.sh[i]!==undefined)sh[k]=o.sh[i];cl.forEach((S,ci)=>{if(S.has(i))cf[ci].push(k)})}
+  o.fc=fc;o.hf=hf;if(o.sh)o.sh=sh;(o.cl||[]).forEach((c,ci)=>{c.f=cf[ci]})}
+ o._fin={m,ids}}
 function evaluate(o){let cur=null;
  o.nodes.forEach((n,i)=>{
   n.owner=o;if(n.dirty||!n.out){try{n.out=(i===0)?TY[n.type].fn(n.p,n):(n.on?TY[n.type].fn(cur,n.p,n):cur);n.err=false}catch(x){if(i===0||!cur)throw x;console.warn('NOVA: step '+i+' ('+n.type+') skipped:',x);n.out=cur;n.err=true}n.dirty=false;stats.ran++}
   else stats.hit++;
   cur=n.out});
- return cur}
+ trackFaces(o,cur);return cur}
 /* ---------- viewport (software rasteriser on 2D canvas) ---------- */
 let cv=$('#cv');let yaw=.6,pitch=-.35,dist=9,ortho=false,panX=0,panY=0;
 /* ---- GPU rendering: faces, wire edges and the grid are drawn by the graphics card through WebGL (hardware depth test). The CPU still builds the geometry, handles picking and draws the on-screen helpers. ---- */
@@ -1084,7 +1121,7 @@ function placeNode(o,nn){const L=o.nodes.length-1,last=o.nodes[L];if(last.type==
 /* Face colours, clusters and hidden faces are stored per face of the finished model. faceBase traces every finished face back through the nodes to the face it came from, so when a node is added, removed, switched off or changed, each face keeps the colour (and cluster) of the face it came from. */
 function faceBase(o){let prev=null,map=null;o.nodes.forEach((n,ni)=>{const out=n.out;if(!out)return;if(ni===0||!map){map=out.f.map((_,k)=>'b'+k);prev=out;return}
   if(out===prev)return;if(out.src&&out.src.length===out.f.length)map=out.src.map(s=>map[s]!==undefined?map[s]:'n'+ni+':'+s);else if(out.f.length!==prev.f.length)map=out.f.map((_,k)=>'n'+ni+':'+k);prev=out});return map||[]}
-function keepFaceData(o,change){const has=x=>x&&Object.keys(x).length;if(!(has(o.fc)||has(o.hf)||has(o.sh)||(o.cl&&o.cl.length))){change();return}
+function keepFaceData(o,change){change();return;const has=x=>x&&Object.keys(x).length;if(!(has(o.fc)||has(o.hf)||has(o.sh)||(o.cl&&o.cl.length))){change();return}
  let m0;try{m0=evaluate(o)}catch(_){change();return}if(m0.f.length>400000){change();return}const B0=faceBase(o),col={},hid={},shl={},cl=(o.cl||[]).map(()=>new Set());for(const k in o.sh||{}){const b=B0[k];if(b!==undefined&&shl[b]===undefined)shl[b]=o.sh[k]}
  for(const k in o.fc||{}){const b=B0[k];if(b!==undefined&&col[b]===undefined)col[b]=o.fc[k]}for(const k in o.hf||{}){const b=B0[k];if(b!==undefined)hid[b]=1}
  (o.cl||[]).forEach((c,ci)=>c.f.forEach(k=>{const b=B0[k];if(b!==undefined)cl[ci].add(b)}));
@@ -1171,7 +1208,7 @@ function sepCut(b){const o=objs[sel];box=null;if(!o){draw();return}
   L.forEach(q=>{const c=o.fc&&o.fc[q.src];if(c)C[F.length]=c;F.push(q.f.map(ref))});return{V,F,C}};
  const A=big?buildBig(outP,true):build(outP),B=big?buildBig(inP,rawIn):build(inP),gA=mk('Mesh'),gB=mk('Mesh');gA.mesh={v:A.V,f:A.F};gB.mesh={v:B.V,f:B.F};gA.dirty=true;gB.dirty=true;
  const part={name:(o.name||'Object')+'_part',pos:o.pos.slice(),rot:o.rot.slice(),sc:sc.slice(),hue:o.hue||0,color:o.color,fc:B.C,nodes:[gB],g:0};/* its own free-standing object: not in the original's group, so moving one never moves the other */
- o.nodes=[gA];o.fc=A.C;const at=objs.indexOf(o);objs.splice(at+1,0,part);sel=at+1;osel.clear();selPts.clear();selEdges.clear();ringPrev=null;setTool(null);all();
+ o.nodes=[gA];o.fc=A.C;o._fin=null;const at=objs.indexOf(o);objs.splice(at+1,0,part);sel=at+1;osel.clear();selPts.clear();selEdges.clear();ringPrev=null;setTool(null);all();
  toast('Separated '+B.F.length+' faces into "'+part.name+'". It is selected and ready to edit; "'+(o.name||'Object')+'" keeps the rest ('+A.F.length+' faces). Ctrl+Z undoes it.')}
 /* ---- World Draw: draw an outline on a world plane (drag draws a curve, a click adds a corner), right-click or Enter closes it into one flat polygon face ---- */
 /* the plane is the world plane (XY, XZ or YZ) that faces the camera most squarely, through the point the camera looks at */
@@ -1869,7 +1906,7 @@ function deleteEdges(){const o=objs[sel];if(!inEd()||!selEdges.size)return;const
  [...selEdges].forEach(k=>{const[a,b]=k.split('_').map(Number);add(a,b);if(symEdit)symSubsets().forEach(ss=>{const ma=mirPt(a,ss),mb=mirPt(b,ss);if(ma!==undefined&&mb!==undefined)add(ma,mb)})});
  const m=evaluate(o),r=dissolveEdges(m,list);
  if(!r.done){toast('Nothing deleted: those edges could not be removed.');return}
- remapColors(o,r.map);const nn=mk('DissolveEdges');nn.fl=list;placeNode(o,nn);selPts.clear();selEdges.clear();ringPrev=null;
+ const nn=mk('DissolveEdges');nn.fl=list;placeNode(o,nn);selPts.clear();selEdges.clear();ringPrev=null;
  toast('Deleted '+r.done+' edge'+(r.done>1?'s':'')+(r.gone?(r.gone===r.done?' (on the border, so the polygon holding '+(r.done>1?'each':'it')+' was removed)':' ('+r.gone+' on the border, so the polygon holding '+(r.gone>1?'each':'it')+' was removed; the rest joined the polygons beside them)'):' (the polygons beside '+(r.done>1?'each':'it')+' were joined)')+'. Ctrl+Z brings '+(r.done>1?'them':'it')+' back.');all()}
 function deletePoints(){const o=objs[sel];if(!inEd()||!selPts.size)return;const list=[],seen=new Set(),add=a=>{if(a===undefined||seen.has(a))return;seen.add(a);list.push(a)};
  [...selPts].forEach(a=>{add(a);if(symEdit)symSubsets().forEach(ss=>add(mirPt(a,ss)))});
@@ -2093,7 +2130,7 @@ const MREG=new Map(),MID=new WeakMap();let mseq=0;const BIGM=20000;
 function meshTok(m){let id=MID.get(m);if(!id){id=++mseq;MID.set(m,id)}MREG.set(id,m);return {$M:id}}
 function meshMem(){let t=0;MREG.forEach(m=>{t+=(m.v.length+m.f.length)*50});return t}
 function pruneMeshes(){if(!MREG.size&&!WREG.size)return;const um=new Set(),uw=new Set(),sc=x=>{const re=/"\$([MW])":(\d+)/g;let r;while((r=re.exec(x)))(r[1]==='M'?um:uw).add(+r[2])};undoSt.forEach(sc);redoSt.forEach(sc);sc(lastSnap);if(curFile&&curFile.saved)sc(curFile.saved);[...MREG.keys()].forEach(k=>{if(!um.has(k))MREG.delete(k)});[...WREG.keys()].forEach(k=>{if(!uw.has(k))WREG.delete(k)})}
-function snap(full){return JSON.stringify({v:1,rig:rig.joints,rigm:rig.meta,anim:anim&&Object.keys(anim.keys).length?anim:undefined,groups:groups,cams:cams,objs:objs.map(o=>({g:o.g||0,hid:!!o.hid,name:o.name,pos:o.pos,rot:o.rot,sc:o.sc||[1,1,1],color:o.color,fc:o.fc,hf:o.hf&&Object.keys(o.hf).length?o.hf:undefined,cl:o.cl&&o.cl.length?o.cl:undefined,sh:o.sh&&Object.keys(o.sh).length?o.sh:undefined,cnm:o.cnm&&Object.keys(o.cnm).length?o.cnm:undefined,dm:o.dm,op:o.op,
+function snap(full){objs.forEach(o=>{try{evaluate(o)}catch(_){}});return JSON.stringify({v:1,rig:rig.joints,rigm:rig.meta,anim:anim&&Object.keys(anim.keys).length?anim:undefined,groups:groups,cams:cams,objs:objs.map(o=>({g:o.g||0,hid:!!o.hid,name:o.name,pos:o.pos,rot:o.rot,sc:o.sc||[1,1,1],color:o.color,fc:o.fc,hf:o.hf&&Object.keys(o.hf).length?o.hf:undefined,cl:o.cl&&o.cl.length?o.cl:undefined,sh:o.sh&&Object.keys(o.sh).length?o.sh:undefined,cnm:o.cnm&&Object.keys(o.cnm).length?o.cnm:undefined,dm:o.dm,op:o.op,
  nodes:o.nodes.filter(n=>!(n.type==='Edit'&&!Object.keys(n.off).length)).map(n=>({type:n.type,on:n.on,p:n.p,off:n.off,fl:n.fl,edge:n.edge||null,mesh:n.mesh?(full||n.mesh.v.length+n.mesh.f.length<BIGM?n.mesh:meshTok(n.mesh)):null,path:n.path||null,pairs:n.pairs||null,t:n.t!=null?n.t:undefined,sw:n.type==='Skin'&&n.sw&&!n.sw.auto?(full?swPack(n.sw):swTok(n.sw)):undefined}))}))})}
 function restore(s){const sc=JSON.parse(s);if(!sc||!Array.isArray(sc.objs))throw new Error('bad scene');
  const next=sc.objs.map(o=>({g:o.g||0,hid:!!o.hid,name:o.name||'Object',pos:o.pos||[0,0,0],rot:o.rot||[0,0,0],sc:o.sc||[1,1,1],hue:0,color:o.color||'#3aa393',fc:o.fc||{},hf:o.hf||{},sh:o.sh&&typeof o.sh==='object'?o.sh:undefined,cl:Array.isArray(o.cl)?o.cl.map(c=>({name:String(c.name||'Cluster'),f:(c.f||[]).filter(Number.isInteger)})):[],cnm:o.cnm||{},dm:o.dm,op:o.op,
@@ -2306,7 +2343,7 @@ function useSavedShape(text){const B=[];let cur=null,base=1,nv=0;for(const l of 
   if(!b.F.length||b.F.some(f=>f.some(i=>!(i>=0&&i<b.V.length))))return;
   const W=worldMeshes().find(w=>w.name===b.name);let same=W&&W.F.length===b.F.length&&W.V.length===b.V.length;
   if(same)for(let i=0;i<W.V.length&&same;i++){const a=W.V[i],c=b.V[i];if(Math.abs(a[0]-c[0])+Math.abs(a[1]-c[1])+Math.abs(a[2]-c[2])>1e-3)same=false}
-  if(same)return;const g=mk('Mesh');g.mesh={v:b.V,f:b.F};o.nodes=[g];o.pos=[0,0,0];o.rot=[0,0,0];o.sc=[1,1,1];n++});return n}
+  if(same)return;const g=mk('Mesh');g.mesh={v:b.V,f:b.F};o.nodes=[g];o._fin=null;o.pos=[0,0,0];o.rot=[0,0,0];o.sc=[1,1,1];n++});return n}
 /* the o/v/f lines of a saved scene file: the finished shape of each visible object, in world space */
 function objBlocks(text){const B=[];let cur=null,base=1,nv=0;for(const l of text.split('\n')){const c=l[0];
   if(c==='o'&&l[1]===' '){if(cur)base+=nv;cur={name:l.slice(2).trim(),V:[],F:[]};B.push(cur);nv=0}
@@ -3560,7 +3597,7 @@ function freezeObj(){const o=objs[sel];if(!o)return;const m=evaluate(o),M=mulM(r
  const mv=m.v,F=new Array(m.f.length);
  for(let j=0;j<m.f.length;j++){const f=m.f[j],n=f.length,g=new Array(n);for(let k=0;k<n;k++){const i=f[k];let r=map[i];if(r<0){const v=mv[i],a=v[0],b=v[1],c=v[2];r=map[i]=V.length;V.push([r5(M[0][0]*a+M[0][1]*b+M[0][2]*c+o.pos[0]),r5(M[1][0]*a+M[1][1]*b+M[1][2]*c+o.pos[1]),r5(M[2][0]*a+M[2][1]*b+M[2][2]*c+o.pos[2])])}g[k]=r}F[j]=g}
  const g=mk('Mesh');g.mesh={v:V,f:F};
- o.nodes=[g];o.pos=[0,0,0];o.rot=[0,0,0];o.sc=[1,1,1];selPts.clear();selEdges.clear();ringPrev=null;all();toast('Frozen: history deleted and transforms reset. Ctrl+Z undoes it.')}
+ o.nodes=[g];o._fin=null;o.pos=[0,0,0];o.rot=[0,0,0];o.sc=[1,1,1];selPts.clear();selEdges.clear();ringPrev=null;all();toast('Frozen: history deleted and transforms reset. Ctrl+Z undoes it.')}
 /* ---- sculpting, Nomad style: a 3D brush sphere on the surface, dabs placed along the stroke, falloff, symmetry and subtract. Strokes are stored as point offsets in the Edit operator, so they stay undoable and saved. ---- */
 function sc(b){return()=>{if(sculptOn&&sBrush===b)setTool(null);else{sBrush=b;if(!sculptOn)setTool('sculpt')}all()}}
 const scrPt=v=>{const d=ortho?dist:v[2]+dist;return[draw.W/2+panX+draw.F*v[0]/d,draw.H/2+panY-draw.F*v[1]/d]};
@@ -3654,7 +3691,6 @@ cv.addEventListener('pointerleave',()=>{if((sculptOn||wpOn)&&!drag){sPos=null;if
 /* Add detail bakes the sculpt so far, then splits every face into four so you can keep building finer shapes */
 function addDetail(quiet){const o=objs[sel];if(!o)return;const m=evaluate(o),total=m.f.reduce((s,f)=>s+f.length,0);
  if(total>20000){toast('Already very dense. More detail would make it slow.');return}
- const nf={};let k=0;m.f.forEach((f,fi)=>{const c=o.fc&&o.fc[fi];for(let j=0;j<f.length;j++){if(c)nf[k]=c;k++}});o.fc=nf;
  const last=o.nodes[o.nodes.length-1];if(last.type==='Edit'&&!Object.keys(last.off).length)o.nodes.pop();o.nodes.push(mk('Subdivide'));
  selPts.clear();selEdges.clear();ringPrev=null;all();if(quiet!==true)toast('Detail added: '+total+' faces')}
 /* ---- groups: several objects collected under one tab in the explorer ---- */
