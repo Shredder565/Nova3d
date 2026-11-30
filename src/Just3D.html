@@ -571,7 +571,7 @@ let cv=$('#cv');let yaw=.6,pitch=-.35,dist=9,ortho=false,panX=0,panY=0;
 let glc=document.getElementById('glc');let GL=null,gpuOn=true,gpuName='';const GP={T:[],L:[]};
 /* two viewports: 0 = perspective (left), 1 = orthographic (right). The globals (yaw, pitch, dist, pan, tgt, cv, glc, GL, ortho and the draw.* caches) always describe the ACTIVE view; activate() swaps them. */
 const cvA=cv,glcA=glc,cvB=$('#cvB'),glcB=$('#glcB');
-const DK=['F','W','H','polys','pts','allPts','edges','centers','zb','exm','gz','jts','camPts','hed'];
+const DK=['F','W','H','roto','polys','pts','allPts','edges','centers','zb','exm','gz','jts','camPts','hed'];
 const VW=[{cv:cvA,glc:glcA,st:$('#stat'),vc:$('#vcube'),ortho:false,cam:null,cache:{},GL:undefined,vcH:-1},{cv:cvB,glc:glcB,st:$('#statB'),vc:$('#vcubeB'),ortho:true,cam:{yaw:0,pitch:0,dist:9,panX:0,panY:0,tgt:[0,0,0]},cache:{},GL:undefined,vcH:-1}];
 let curV=0,camHold=-1,soloV=-1;
 function setSolo(v){soloV=v;const e=$('#vps');e.classList.toggle('solo0',v===0);e.classList.toggle('solo1',v===1);draw();toast(v===0||v===1?'Only the '+vName(v).toLowerCase()+' window is shown. Press Space (or click its name) for both windows.':'Both windows shown.')}

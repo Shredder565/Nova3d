@@ -4,6 +4,9 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v205 — Rotoscope gizmo moves the image
+- Fixed: with two windows open, the rotoscope gizmo and image didn't respond to dragging. Both windows shared one record of where the image sat on screen, so clicks were checked against the other window's position. Each window now keeps its own, and the arrows, the yellow square and the corners work in either window.
+
 ## v204 — Move gizmo on the rotoscope
 - A selected rotoscope (Select > Rotoscope) now shows a move gizmo like the polygon Move tool. Drag an arrow to move the image only along that direction (X/Y in Front, Z/Y in Side, X/Z in Top). Drag the yellow square to move it freely. The yellow corners still scale it.
 - The object's own gizmo is hidden while the rotoscope is selected, so the two can't be mixed up.
