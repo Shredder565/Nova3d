@@ -4,6 +4,9 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v207 — Paint selected uses your brush color
+- Fixed: Paint selected always painted red. It read a separate color box in the face panel that reset to red whenever the panel redrew. It now uses the brush color from the Coloring tab, and the panel's color box always matches the brush color (changing either changes both).
+
 ## v206 — Scenes always open
 - If a file's step-by-step history can't be rebuilt for any reason, NOVA now opens the finished shape saved in the file (colors and rotoscope included, history flattened) instead of refusing it.
 - A problem with the rotoscope or with the first redraw no longer stops a file from opening.
