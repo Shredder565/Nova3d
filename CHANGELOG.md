@@ -4,6 +4,9 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v209 — Colors stay put when welding
+- Fixed: Group weld, Merge to center, Collapse, Weld and Target weld could shift face colors. When a weld removed a few collapsed faces, every face after them was renumbered but kept the old numbers' colors, so skin, mask and plastron colors slid onto the wrong faces. These tools (and Delete) now carry each face's color, hidden state and cluster along with it.
+
 ## v208 — No preset colors
 - All preset color swatches are removed: brush, object, the object panel and the right-click menu. Every swatch row now shows only the colors you add with **Add color** (Coloring tab), and they're kept between sessions. Right-click any of your colors to remove it. Until you add one, the brush row says how.
 - Tested undo and redo on 16 modeling commands with painted faces: colors come back exactly at every step.

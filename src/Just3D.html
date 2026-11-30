@@ -350,7 +350,7 @@ FOPS.AddVertex={p:{},fn:(m,p,n)=>{if(!n.edge||!(n.t>0&&n.t<1))return m;const[a,b
  const t=n.t,nv=m.v.length,V=m.v.concat([[A[0]+(B[0]-A[0])*t,A[1]+(B[1]-A[1])*t,A[2]+(B[2]-A[2])*t]]),F=m.f.map(f=>{const L=f.length;for(let k=0;k<L;k++){const u=c[f[k]],w=c[f[(k+1)%L]];if((u===cx&&w===cy)||(u===cy&&w===cx)){const g=f.slice(0,k+1);g.push(nv);return g.concat(f.slice(k+1))}}return f});
  return{v:V,f:F,src:m.f.map((_,i)=>i)}}};
 /* Delete: removes the selected faces and nothing else. Vertex numbers stay the same so point edits made later still line up. */
-FOPS.Delete={p:{},fn:(m,p,n)=>{const d=new Set(n.fl||[]);return{v:m.v,f:m.f.filter((_,i)=>!d.has(i))}}};
+FOPS.Delete={p:{},fn:(m,p,n)=>{const d=new Set(n.fl||[]),F=[],src=[];m.f.forEach((f,i)=>{if(!d.has(i)){F.push(f);src.push(i)}});return{v:m.v,f:F,src}}};
 /* Dissolve edges / points: removing an edge joins the two polygons on either side of it into one; removing a point joins every polygon around it into one. Only what was selected goes: every other point, edge and polygon stays, and vertex numbers don't change. dissolveEdges / dissolveVerts also return, for each resulting polygon, the old polygon whose colour it keeps. */
 function dissolveEdges(m,list){const c=canonOf(m),W=m.f.map((f,i)=>({p:f.slice(),src:i}));let done=0,gone=0;
  for(let q=0;q+1<list.length;q+=2){const cx=c[list[q]],cy=c[list[q+1]];if(cx===undefined||cy===undefined||cx<0||cy<0||cx===cy)continue;
@@ -419,10 +419,10 @@ function weldGroups(m,idx){if(m.v.length>=50000){const kf=v=>{const x=Math.round
  const key=v=>Math.round(v[0]*1e5)+'_'+Math.round(v[1]*1e5)+'_'+Math.round(v[2]*1e5),K=new Map();m.v.forEach((v,i)=>{const k=key(v);(K.get(k)||K.set(k,[]).get(k)).push(i)});
  const seen=new Set(),G=[];idx.forEach(i=>{if(!m.v[i])return;const k=key(m.v[i]);if(seen.has(k))return;seen.add(k);G.push(K.get(k))});return G}
 function weldApply(m,map,pos){if(m.v.length>=50000){const V=m.v.slice(),mm=new Int32Array(m.v.length).fill(-1),F=[];pos.forEach((q,i)=>{V[i]=q});map.forEach((a,v)=>{mm[v]=a});
-  for(let j=0;j<m.f.length;j++){const f=m.f[j];let hit=false;for(let k=0;k<f.length;k++)if(mm[f[k]]>=0){hit=true;break}if(!hit){F.push(f);continue}
-   const g=f.map(i=>mm[i]>=0?mm[i]:i),h=g.filter((i,k)=>i!==g[(k+1)%g.length]);if(h.length>=3&&new Set(h).size>=3)F.push(h)}return{v:V,f:F}}
+  const src=[];for(let j=0;j<m.f.length;j++){const f=m.f[j];let hit=false;for(let k=0;k<f.length;k++)if(mm[f[k]]>=0){hit=true;break}if(!hit){F.push(f);src.push(j);continue}
+   const g=f.map(i=>mm[i]>=0?mm[i]:i),h=g.filter((i,k)=>i!==g[(k+1)%g.length]);if(h.length>=3&&new Set(h).size>=3){F.push(h);src.push(j)}}return{v:V,f:F,src}}
  const V=m.v.map(v=>v.slice());pos.forEach((q,i)=>{V[i]=q});const F=[];
- m.f.forEach(f=>{const g=f.map(i=>map.has(i)?map.get(i):i),h=g.filter((i,k)=>i!==g[(k+1)%g.length]);if(h.length>=3&&new Set(h).size>=3)F.push(h)});return{v:V,f:F}}
+ const src=[];m.f.forEach((f,j)=>{const g=f.map(i=>map.has(i)?map.get(i):i),h=g.filter((i,k)=>i!==g[(k+1)%g.length]);if(h.length>=3&&new Set(h).size>=3){F.push(h);src.push(j)}});return{v:V,f:F,src}}
 /* Fill hole: every open border (a ring of edges that has polygons on one side only) becomes one new polygon. n.fl = points picked by the user: only the holes touching them are filled (none picked = all holes). */
 /* Shift: moves every point by the same amount (used to put the object's centre on its own middle line, so symmetry works after Mirror) */
 FOPS.Shift={p:{x:[0,-50,50,.001],y:[0,-50,50,.001],z:[0,-50,50,.001]},fn:(m,p)=>(p.x||p.y||p.z)?{v:m.v.map(v=>[v[0]+p.x,v[1]+p.y,v[2]+p.z]),f:m.f}:m};
@@ -1797,13 +1797,13 @@ function bridgeSel(){const o=objs[sel];if(!o||!editMode||sub!=='face'||selPts.si
  if(m.f[fl[0]].length!==m.f[fl[1]].length){toast('The two faces have a different number of corners ('+m.f[fl[0]].length+' and '+m.f[fl[1]].length+'), so they cannot be bridged');return}
  const nn=mk('Bridge');nn.fl=fl;keepFaceData(o,()=>{placeNode(o,nn);dirtyFrom(o,o.nodes.indexOf(nn))});selPts.clear();all();commit();toast('Bridged the two faces with a tube of new faces. Add divisions in the Bridge card for more loops along it.')}
 function deleteFaces(){const o=objs[sel];if(!o||sub!=='face'||!selPts.size)return;const nf=evaluate(o).f.length,d=symFaces(o,new Set([...selPts].filter(i=>i<nf)));if(!d.size)return;
- const fc={};let k=0;for(let i=0;i<nf;i++){if(d.has(i))continue;if(o.fc&&o.fc[i])fc[k]=o.fc[i];k++}o.fc=fc;
- const nn=mk('Delete'),L=o.nodes.length-1;nn.fl=[...d];placeNode(o,nn);
+ const nn=mk('Delete');nn.fl=[...d];keepFaceData(o,()=>{placeNode(o,nn);dirtyFrom(o,o.nodes.indexOf(nn))});
  selPts.clear();toast('Deleted '+d.size+' face(s). Ctrl+Z brings them back.');all()}
 let tw=false,twSrc=null;
+function dirtyAll(o){o.nodes.forEach(n=>{n.dirty=true})}
 function addNode(name,fl){const o=objs[sel],nn=mk(name),L=o.nodes.length-1;nn.fl=fl;placeNode(o,nn);return nn}
 function weldSel(){const o=objs[sel];if(!inEd()||sub!=='pt'||selPts.size<2){toast('Select two or more points first (Points mode), then Weld');return}
- const n=selPts.size,P0=[...selPts],MS=mirSets(P0);addNode('Weld',P0);MS.forEach(mp=>addNode('Weld',mp));const m=evaluate(o);selPts.clear();toast('Welded '+n+' points to their center. Use the Weld card in the properties panel to set a distance.');all()}
+ const n=selPts.size,P0=[...selPts],MS=mirSets(P0);keepFaceData(o,()=>{addNode('Weld',P0);MS.forEach(mp=>addNode('Weld',mp))});const m=evaluate(o);selPts.clear();toast('Welded '+n+' points to their center. Use the Weld card in the properties panel to set a distance.');all()}
 /* Group weld: whatever is selected (points, edges or faces) is merged into one single point at the centre of the group; faces and edges that collapse are removed */
 /* the matching points on every mirrored side (left/right, and front/back with Symmetrize on), for a weld to be repeated there */
 function mirSets(pts){if(!symEdit||pts.length<2)return[];const seen=new Set([pts.slice().sort((a,b)=>a-b).join(',')]),out=[];
@@ -1811,10 +1811,10 @@ function mirSets(pts){if(!symEdit||pts.length<2)return[];const seen=new Set([pts
 function groupWeld(){const o=objs[sel],en=o&&editNode(o);if(!o||!inEd()||!en){toast('Select points, edges or faces first, then Group weld');return}
  const pts=[...(sub==='face'?facePts(en):selPts)];if(pts.length<2){toast(sub==='face'?'Select one or more faces first, then Group weld':'Select two or more points (or edges) first, then Group weld');return}
  const MS=mirSets(pts);
- addNode('Weld',pts);MS.forEach(mp=>addNode('Weld',mp));evaluate(o);selPts.clear();if(typeof selEdges!=='undefined')selEdges.clear();
+ keepFaceData(o,()=>{addNode('Weld',pts);MS.forEach(mp=>addNode('Weld',mp))});evaluate(o);selPts.clear();if(typeof selEdges!=='undefined')selEdges.clear();
  toast('Group weld: merged '+pts.length+' points into one. Ctrl+Z undoes it.');all()}
 function targetWeldTool(){if(!objs[sel])return;tw=!tw;twSrc=null;if(tw){if(!(editMode&&sub==='pt'))setTool('pt');selPts.clear();toast('Target Weld: click a point, then click the point to weld it onto. Dragging one point onto another works too. Esc to finish.')}else toast('Target Weld off');all()}
-function twDo(a,b){if(a===b)return;const ma=mirPt(a),mb=mirPt(b);addNode('TargetWeld',[a,b]);if(symEdit&&ma!==undefined&&mb!==undefined&&ma!==mb&&!(ma===a&&mb===b)&&!(ma===b&&mb===a))addNode('TargetWeld',[ma,mb]);selPts.clear();twSrc=null;toast('Welded point onto target');all()}
+function twDo(a,b){if(a===b)return;const o=objs[sel],ma=mirPt(a),mb=mirPt(b);keepFaceData(o,()=>{addNode('TargetWeld',[a,b]);if(symEdit&&ma!==undefined&&mb!==undefined&&ma!==mb&&!(ma===a&&mb===b)&&!(ma===b&&mb===a))addNode('TargetWeld',[ma,mb])});selPts.clear();twSrc=null;toast('Welded point onto target');all()}
 function loopSelected(){const o=objs[sel],m=symEdit?baseMesh(o):null,done=new Set();
  const bigM=(editNode(o)&&editNode(o).out&&editNode(o).out.f.length>=HEAVY_MIN),cap=bigM?2:8;if(bigM&&selEdges.size>cap)toast('Big model: cut the first '+cap+' of the '+selEdges.size+' selected edges so it stays quick. Select more and cut again.');
   [...selEdges].slice(0,cap).forEach(k=>{const[a,b]=k.split('_').map(Number);
