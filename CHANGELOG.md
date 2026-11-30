@@ -4,6 +4,9 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v203 — Rotoscope never shows mirrored
+- A rotoscope picture now always reads the right way round. Viewed from the opposite side (Left instead of Right, Back instead of Front, Bottom instead of Top), it used to show mirrored, so a character facing right in the image faced left in the other window. It now looks the same in every window.
+
 ## v202 — Select the rotoscope; each window has its own rotoscope
 - Select panel (right side): new **Rotoscope** button under Object. Click it, then drag the rotoscope image in an orthographic window to move it anywhere. Drag a yellow corner to scale it. Click Rotoscope or Object again to finish.
 - Each viewport window now has its own rotoscope. A new image still appears in both orthographic windows, but **Remove image** only removes it from the window you're working in. Saved files remember which window shows which image.

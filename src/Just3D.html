@@ -740,6 +740,8 @@ let rotoEdit=false,rotoLast='';
 /* the plane the orthographic view is looking at */
 function rotoPlaneOf(c){const q=Math.PI/2;if(Math.abs(c.pitch)>Math.PI/4)return'top';return Math.abs(Math.round(c.yaw/q))%2===0?'front':'side'}
 function rotoPlane(){if(VW[curV].ortho)return rotoPlaneOf({yaw,pitch});const k=VW.findIndex((w,i)=>w.ortho&&i!==curV&&w.cam);return k<0?'front':rotoPlaneOf(VW[k].cam)}
+/* the rotoscope picture is always shown the right way round: seen from the other side (Left instead of Right, Back instead of Front, Bottom instead of Top) it is flipped back, never mirrored */
+function rotoUnmirror(Q){let q=Q;if(q[1][0]<q[0][0])q=[q[1],q[0],q[3],q[2]];if(q[3][1]<q[0][1])q=[q[3],q[2],q[1],q[0]];return q}
 function rotoQuad(s,pl){const A=RAX[pl],hw=s.w/2,hh=s.w*s.ih/s.iw/2,P=(a,b)=>{const x=s.ox+a*hw,y=s.oy+b*hh;return[A.u[0]*x+A.v[0]*y,A.u[1]*x+A.v[1]*y,A.u[2]*x+A.v[2]*y]};return[P(-1,1),P(1,1),P(1,-1),P(-1,-1)]}
 function rotoVal(k){const s=ROTO[rotoPlane()];return k==='op'?(s?Math.round(s.op*100):60):k==='size'?(s?s.w:6):k==='x'?(s?s.ox:0):(s?s.oy:0)}
 function rotoLabel(){const pl=rotoPlane(),s=ROTO[pl];return RAX[pl].n+': '+(s?s.name+(s.vis?'':' (hidden)'):'no image')}
@@ -829,7 +831,7 @@ function draw(){
  /* rotoscope image: a plane fixed in world space, so it follows every zoom and pan with the model; drawn first, behind everything */
  GP.I=[];if(!ortho){draw.roto=null;
   /* the perspective view shows every rotoscope plane too, drawn first and without depth, so the model is always in front of them */
-  for(const pl of ['front','side','top']){const rs=ROTO[pl];if(!rs||!rs.vis)continue;const C=rotoQuad(rs,pl),N=12,pt=[];let ok=true;
+  for(const pl of ['front','side','top']){const rs=ROTO[pl];if(!rs||!rs.vis)continue;let C=rotoQuad(rs,pl);{const S=C.map(w=>{const v=view(w[0],w[1],w[2]);return v[2]+dist<.05?null:scr(v)});if(S.every(Boolean)){const U=rotoUnmirror(S);C=U.map(u=>C[S.indexOf(u)])}}const N=12,pt=[];let ok=true;
    for(let j=0;j<=N&&ok;j++)for(let i=0;i<=N;i++){const a=i/N,b=j/N,w=[0,1,2].map(k=>(C[0][k]*(1-a)+C[1][k]*a)*(1-b)+(C[3][k]*(1-a)+C[2][k]*a)*b),v=view(w[0],w[1],w[2]);if(v[2]+dist<.05){ok=false;break}pt.push(scr(v))}
    if(!ok)continue;const tri=[];
    for(let j=0;j<N;j++)for(let i=0;i<N;i++){const k=j*(N+1)+i,A=pt[k],B=pt[k+1],C2=pt[k+N+2],D=pt[k+N+1],u0=i/N,u1=(i+1)/N,v0=j/N,v1=(j+1)/N;
@@ -840,7 +842,7 @@ function draw(){
      g.save();g.beginPath();g.moveTo(P0[0],P0[1]);g.lineTo(P1[0],P1[1]);g.lineTo(P2[0],P2[1]);g.closePath();g.clip();g.transform(a,b,c,d,P0[0]-a*u0-c*v0,P0[1]-b*u0-d*v0);g.drawImage(rs.img,0,0,rs.iw,rs.ih);g.restore()}g.restore()}}}
  if(ortho){draw.roto=null;const pl=rotoPlane();if(pl!==rotoLast){rotoLast=pl;rotoSync()}const rs=ROTO[pl];
   if(rs){const Q=rotoQuad(rs,pl).map(w=>scr(view(w[0],w[1],w[2])));draw.roto={pl,Q,s:rs};
-   if(rs.vis&&Math.abs((Q[1][0]-Q[0][0])*(Q[3][1]-Q[0][1])-(Q[1][1]-Q[0][1])*(Q[3][0]-Q[0][0]))>1){
+   if(rs.vis&&Math.abs((Q[1][0]-Q[0][0])*(Q[3][1]-Q[0][1])-(Q[1][1]-Q[0][1])*(Q[3][0]-Q[0][0]))>1){const Q=rotoUnmirror(draw.roto.Q);
     if(useGPU)GP.I.push({s:rs,Q});else{g.save();g.globalAlpha=rs.op;g.transform((Q[1][0]-Q[0][0])/rs.iw,(Q[1][1]-Q[0][1])/rs.iw,(Q[3][0]-Q[0][0])/rs.ih,(Q[3][1]-Q[0][1])/rs.ih,Q[0][0],Q[0][1]);g.drawImage(rs.img,0,0,rs.iw,rs.ih);g.restore()}}}}
  g.strokeStyle=gridc;g.lineWidth=1;g.beginPath();
  if(gridOn)for(let i=-6;i<=6;i++)for(const [a,b,c,d] of [[i,-6,i,6],[-6,i,6,i]]){
