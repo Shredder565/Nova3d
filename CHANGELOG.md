@@ -4,6 +4,11 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v206 — Scenes always open
+- If a file's step-by-step history can't be rebuilt for any reason, NOVA now opens the finished shape saved in the file (colors and rotoscope included, history flattened) instead of refusing it.
+- A problem with the rotoscope or with the first redraw no longer stops a file from opening.
+- If a file still can't be opened, the message now says what failed instead of just "not a valid scene".
+
 ## v205 — Rotoscope gizmo moves the image
 - Fixed: with two windows open, the rotoscope gizmo and image didn't respond to dragging. Both windows shared one record of where the image sat on screen, so clicks were checked against the other window's position. Each window now keeps its own, and the arrows, the yellow square and the corners work in either window.
 

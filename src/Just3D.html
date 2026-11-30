@@ -2106,7 +2106,7 @@ function updateFname(){const e=document.getElementById('fname'),n=curFile.name||
  document.title=n+(dirty?' *':'')+' - NOVA 3D'}
 function undo(){commit();if(!undoSt.length){toast('Nothing to undo');return}redoSt.push(lastSnap);redoSel.push(selState());lastSnap=undoSt.pop();const st=undoSel.pop();drawHold=true;try{restore(lastSnap);applySel(st)}finally{drawHold=false}draw()}
 function redo(){commit();if(!redoSt.length){toast('Nothing to redo');return}undoSt.push(lastSnap);undoSel.push(selState());lastSnap=redoSt.pop();const st=redoSel.pop();drawHold=true;try{restore(lastSnap);applySel(st)}finally{drawHold=false}draw()}
-function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(toast.h);toast.h=setTimeout(()=>{t.hidden=true},2600)}
+function toast(m,ms){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(toast.h);toast.h=setTimeout(()=>{t.hidden=true},ms||(m.length>120?7000:2600))}
 function openScene(){$('#dtx').value=snap(true);$('#dlg').hidden=false;$('#ddl').hidden=true;
  try{claude.use('downloads').then(d=>{$('#ddl').hidden=!d}).catch(()=>{})}catch(_){}}
 /* ---- files: New clears the scene (undoable), Save writes the scene as .json, Export writes geometry as .obj (default), .stl or .ply ---- */
@@ -2307,7 +2307,26 @@ function useSavedShape(text){const B=[];let cur=null,base=1,nv=0;for(const l of 
   const W=worldMeshes().find(w=>w.name===b.name);let same=W&&W.F.length===b.F.length&&W.V.length===b.V.length;
   if(same)for(let i=0;i<W.V.length&&same;i++){const a=W.V[i],c=b.V[i];if(Math.abs(a[0]-c[0])+Math.abs(a[1]-c[1])+Math.abs(a[2]-c[2])>1e-3)same=false}
   if(same)return;const g=mk('Mesh');g.mesh={v:b.V,f:b.F};o.nodes=[g];o.pos=[0,0,0];o.rot=[0,0,0];o.sc=[1,1,1];n++});return n}
-function loadScene(s){try{const mk0=s.indexOf('#PROTOXSI '),full=s;if(mk0>=0)s=s.slice(mk0+10,s.indexOf('\n',mk0)<0?undefined:s.indexOf('\n',mk0));else if(/^\s*(v|f|o)\s/m.test(s)&&!/^\s*\{/.test(s)){importObj(s);commit();$('#dlg').hidden=true;toast('OBJ imported');return true}restore(s);const fixed=recoverAddT(full),kept=fixed?useSavedShape(full):0;rotoUnpack(full);commit();$('#dlg').hidden=true;toast(kept?'Scene loaded. This file was saved by an older NOVA whose Add Vertex steps could not be replayed, so '+kept+' object'+(kept>1?'s were':' was')+' loaded as the finished shape you saved (history flattened).':fixed?'Scene loaded (repaired '+fixed+' added point'+(fixed>1?'s':'')+')':'Scene loaded');return true}catch(_){toast('That text is not a valid scene');return false}}
+/* the o/v/f lines of a saved scene file: the finished shape of each visible object, in world space */
+function objBlocks(text){const B=[];let cur=null,base=1,nv=0;for(const l of text.split('\n')){const c=l[0];
+  if(c==='o'&&l[1]===' '){if(cur)base+=nv;cur={name:l.slice(2).trim(),V:[],F:[]};B.push(cur);nv=0}
+  else if(c==='v'&&l[1]===' '&&cur){const q=l.split(/\s+/);cur.V.push([+q[1],+q[2],+q[3]]);nv++}
+  else if(c==='f'&&l[1]===' '&&cur){cur.F.push(l.slice(2).trim().split(/\s+/).map(x=>parseInt(x,10)-base))}}
+ return B.filter(b=>b.F.length&&b.F.every(f=>f.every(i=>i>=0&&i<b.V.length)))}
+/* last resort when the history in a file cannot be rebuilt: every visible object is loaded as the finished shape saved with it (history flattened); if that still fails, the rig, animation and cameras are left out too */
+function restoreFlat(s,full){let sc;try{sc=JSON.parse(s)}catch(_){return 0}if(!sc||!Array.isArray(sc.objs))return 0;const B=objBlocks(full);if(!B.length)return 0;let n=0;const used=new Set();
+ sc.objs.forEach(o=>{if(o.hid)return;const nm=String(o.name||'Object').replace(/\s+/g,'_'),b=B.find(x=>x.name===nm&&!used.has(x));if(!b)return;used.add(b);o.nodes=[{type:'Mesh',on:true,p:{},mesh:{v:b.V,f:b.F}}];o.pos=[0,0,0];o.rot=[0,0,0];o.sc=[1,1,1];n++});
+ if(!n)return 0;sc.objs=sc.objs.filter(o=>!o.hid||o.nodes);
+ try{restore(JSON.stringify(sc));return n}catch(e){console.warn('NOVA: flat load failed, trying without rig/animation/cameras',e)}
+ sc.rig=[];sc.rigm=null;sc.anim=undefined;sc.cams=[];sc.objs=sc.objs.filter(o=>o.nodes&&o.nodes.length===1&&o.nodes[0].type==='Mesh');restore(JSON.stringify(sc));return n}
+function loadScene(s){const full=s;let stage='reading the file';try{const mk0=s.indexOf('#PROTOXSI ');if(mk0>=0)s=s.slice(mk0+10,s.indexOf('\n',mk0)<0?undefined:s.indexOf('\n',mk0));else if(/^\s*(v|f|o)\s/m.test(s)&&!/^\s*\{/.test(s)){importObj(s);commit();$('#dlg').hidden=true;toast('OBJ imported');return true}
+ stage='rebuilding the model';let flat=0;try{restore(s)}catch(e1){console.warn('NOVA: history could not be rebuilt, loading the saved shape instead',e1);flat=mk0>=0?restoreFlat(s,full):0;if(!flat)throw e1}
+ let fixed=0,kept=0;if(!flat){try{fixed=recoverAddT(full);kept=fixed?useSavedShape(full):0}catch(e){console.warn('NOVA: repair step failed',e)}}
+ try{rotoUnpack(full)}catch(e){console.warn('NOVA: rotoscope could not be loaded',e)}
+ stage='showing the model';try{commit()}catch(e){console.warn('NOVA: first draw failed',e);try{all()}catch(_){}}
+ $('#dlg').hidden=true;
+ toast(flat?'Scene loaded as the finished shape you saved ('+flat+' object'+(flat>1?'s':'')+'): its step-by-step history could not be rebuilt, so it was flattened.':kept?'Scene loaded. This file was saved by an older NOVA whose Add Vertex steps could not be replayed, so '+kept+' object'+(kept>1?'s were':' was')+' loaded as the finished shape you saved (history flattened).':fixed?'Scene loaded (repaired '+fixed+' added point'+(fixed>1?'s':'')+')':'Scene loaded');return true}
+ catch(e){console.error('NOVA: could not open scene',e);toast('Could not open this scene (while '+stage+': '+((e&&e.message)||e)+'). Please send me this file.',12000);return false}}
 /* ---- projection toggle and view cube ---- */
 const VC=[{n:'Front',c:[0,0,-1],u:[1,0,0],v:[0,1,0],y:0,p:0},{n:'Back',c:[0,0,1],u:[-1,0,0],v:[0,1,0],y:Math.PI,p:0},
  {n:'Right',c:[1,0,0],u:[0,0,1],v:[0,1,0],y:Math.PI/2,p:0},{n:'Left',c:[-1,0,0],u:[0,0,1],v:[0,1,0],y:-Math.PI/2,p:0},
