@@ -4,6 +4,9 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v212 — Renders show the whole model
+- Fixed: Render 2K (GPU) and Ray trace (CPU) put the floor at a fixed height (1.3 below the center). Models that reach lower than that were cut off by the floor: in perspective only the part above the floor showed, and from straight on the floor appeared as a grey band across the model. The floor now sits just under the lowest point of the scene, so the model stands on it with its shadow, and it grows with big scenes.
+
 ## v211 — Paint rebuilt: colors follow their faces
 - Face colors are now tracked automatically. Every face carries an identity through the whole modeling history. Whenever a tool adds, removes, splits or reorders faces, colors (plus hidden faces, clusters and shells) move to where each face went. No tool has to remember to do it any more, so a newly added tool can't scramble colors.
 - Split faces: when a face is cut (Loop cut, Insert edge loop, Add loop edge, Add vertex, Knife, Subdivide), every piece starts with the original color, and each piece then keeps its own color if you repaint it.

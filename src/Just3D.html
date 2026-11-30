@@ -3462,11 +3462,12 @@ function saveRender(){const c=document.getElementById('rndC');if(!rLast){toast('
  c.toBlob(b=>{if(!b){toast('Could not make the image');return}const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='render_'+rLast.w+'x'+rLast.h+'.png';a.style.display='none';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);toast('Saved '+a.download+' (check your downloads folder)')},'image/png')}
 function showRender(){if(!rLast){toast('Nothing rendered yet');return}document.getElementById('rnd').hidden=false}
 /* ---- GPU render: hardware depth, 4x MSAA, soft shadow map, key + fill + rim light, ground plane ---- */
+function floorY(sc){return sc&&sc.mn&&isFinite(sc.mn[1])&&sc.tris&&sc.tris.length?sc.mn[1]-.002:-1.3}
 function renderGPU(){if(rJob&&rJob.stop)rJob.stop();const t0=performance.now(),[W,H]=rSize(),cv2=document.createElement('canvas');cv2.width=W;cv2.height=H;
  const gl=cv2.getContext('webgl2',{antialias:true,alpha:false,preserveDrawingBuffer:true,powerPreference:'high-performance'});if(!gl){toast('This browser has no WebGL 2. Try Ray Trace (CPU).');return}
  const sc=gatherTris(),cam=renderCam(),vp=camMatrix(cam,W/H),n3=sc.tris.length/21,verts=new Float32Array(n3*3*9);
  for(let i=0;i<n3;i++)for(let j=0;j<3;j++){const o=i*21,d=(i*3+j)*9;verts[d]=sc.tris[o+j*3];verts[d+1]=sc.tris[o+j*3+1];verts[d+2]=sc.tris[o+j*3+2];verts[d+3]=sc.tris[o+9+j*3];verts[d+4]=sc.tris[o+9+j*3+1];verts[d+5]=sc.tris[o+9+j*3+2];verts[d+6]=sc.tris[o+18];verts[d+7]=sc.tris[o+19];verts[d+8]=sc.tris[o+20]}
- const GY=-1.3,R=40,gc=[.42,.42,.44],ground=new Float32Array([-R,GY,-R,0,1,0,...gc, R,GY,-R,0,1,0,...gc, R,GY,R,0,1,0,...gc, -R,GY,-R,0,1,0,...gc, R,GY,R,0,1,0,...gc, -R,GY,R,0,1,0,...gc]);
+ /* the floor sits just under the lowest point of the scene, so a model that reaches below it is never cut off */const GY=floorY(sc),R=Math.max(40,(sc.mx[0]-sc.mn[0]+sc.mx[2]-sc.mn[2])*6),gc=[.42,.42,.44],ground=new Float32Array([-R,GY,-R,0,1,0,...gc, R,GY,-R,0,1,0,...gc, R,GY,R,0,1,0,...gc, -R,GY,-R,0,1,0,...gc, R,GY,R,0,1,0,...gc, -R,GY,R,0,1,0,...gc]);
  const cen=[0,1,2].map(k=>(sc.mn[k]+sc.mx[k])/2),rad=Math.max(.5,Math.hypot(sc.mx[0]-sc.mn[0],sc.mx[1]-sc.mn[1],sc.mx[2]-sc.mn[2])/2)*1.05,Ld=(()=>{const v=[.45,.85,.55],l=Math.hypot(...v);return v.map(x=>x/l)})();
  const lvp=m4.mul(m4.ortho(-rad,rad,-rad,rad,.1,rad*5),m4.look([cen[0]+Ld[0]*rad*2.5,cen[1]+Ld[1]*rad*2.5,cen[2]+Ld[2]*rad*2.5],cen,[0,1,0]));
  const mk2=(t,src)=>{const o=gl.createShader(t);gl.shaderSource(o,src);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(o));return o},prog=(vs,fs)=>{const p=gl.createProgram();gl.attachShader(p,mk2(gl.VERTEX_SHADER,vs));gl.attachShader(p,mk2(gl.FRAGMENT_SHADER,fs));gl.bindAttribLocation(p,0,'p');gl.bindAttribLocation(p,1,'n');gl.bindAttribLocation(p,2,'c');gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error('link');return p};
@@ -3525,7 +3526,7 @@ function rtWorker(){
       var qx=ty*e1z-tz*e1y,qy=tz*e1x-tx*e1z,qz=tx*e1y-ty*e1x,v=(dx*qx+dy*qy+dz*qz)*id;if(v<0||u+v>1)continue;var t=(e2x*qx+e2y*qy+e2z*qz)*id;if(t>1e-4&&t<best){best=t;hid=j;hu=u;hv=v;if(any)return best}}}
     else{stk[sp++]=BL[n];stk[sp++]=n+1}}
    return hid>=0?best:-1}
-  var W=d.W,H=d.H,cam=d.cam,GY=-1.3,GR=90,seed=(d.wi*7919+13)|0;function rnd(){seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;return(seed>>>0)/4294967296}
+  var W=d.W,H=d.H,cam=d.cam,GY=(typeof d.gy==='number'?d.gy:-1.3),GR=90,seed=(d.wi*7919+13)|0;function rnd(){seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;return(seed>>>0)/4294967296}
   var SUN=[.45,.85,.55],sl=Math.hypot(SUN[0],SUN[1],SUN[2]);SUN=[SUN[0]/sl,SUN[1]/sl,SUN[2]/sl];
   function sky(dy){var t=Math.max(0,dy),h=Math.pow(t,.45);if(dy<0){return[.80,.85,.92]}return[.88*(1-h)+.30*h,.92*(1-h)+.52*h,1.0*(1-h)+.95*h]}
   var rows=[];for(i=d.wi;i<H;i+=d.nw)rows.push(i);var acc=new Float32Array(rows.length*W*3),out=new Uint8ClampedArray(rows.length*W*4);
@@ -3571,7 +3572,7 @@ function renderRT(){if(rJob&&rJob.stop)rJob.stop();const [W,H]=rSize(),spp=rRes?
   w.onmessage=e=>{const d=e.data;if(d.rows){prog[d.wi]=d.pass;const buf=new Uint8ClampedArray(d.data),n=d.rows.length;for(let r=0;r<n;r++)g.putImageData(new ImageData(buf.subarray(r*W*4,(r+1)*W*4),W,1),0,d.rows[r]);
     stat.textContent='Sample '+Math.min(...prog)+' of '+spp+' · '+((performance.now()-t0)/1000).toFixed(0)+' s · '+nw+' threads · '+(sc.tris.length/21).toLocaleString()+' triangles'}
    if(d.done){fin[d.wi]=true;if(fin.every(Boolean)){stop();rndDone('Done in '+((performance.now()-t0)/1000).toFixed(1)+' s · '+spp+' samples per pixel · '+nw+' threads')}}};
-  w.postMessage({tris:sc.tris.slice(),W,H,cam,spp,wi,nw})}}catch(err){stop();toast('Ray tracing could not start. Using the GPU render instead.');renderGPU()}}
+  w.postMessage({tris:sc.tris.slice(),W,H,cam,spp,wi,nw,gy:floorY(sc)})}}catch(err){stop();toast('Ray tracing could not start. Using the GPU render instead.');renderGPU()}}
 
 /* Center to object: pans the camera so the selected point, face or object sits in the middle of the viewport (no change to the model) */
 function centerToSel(){const o=objs[sel];if(!o){toast('Select an object first');return}
