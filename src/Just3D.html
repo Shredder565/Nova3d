@@ -765,13 +765,15 @@ function rotoToggleEdit(){const s=ROTO[rotoPlane()];if(!s){toast('Load a rotosco
 function rotoVis(){const s=ROTO[rotoPlane()];if(!s)return;s.vis=!s.vis;if(!s.vis)rotoEdit=false;rotoSync();draw()}
 function rotoRemove(){const pl=rotoPlane();if(!ROTO[pl])return;ROTO[pl]=false;rotoEdit=false;rotoSync();draw();if(typeof syncSelPanel==='function')syncSelPanel();toast('Rotoscope removed from this window only')}
 function rotoHit(x,y){const R=draw.roto,Q=R.Q,s=R.s;
+ if(R.gz){const G=R.gz,mv=lock=>({k:'mv',x0:x,y0:y,ox:s.ox,oy:s.oy,pl:R.pl,s,lock});if(Math.abs(x-G.ps[0])<=9&&Math.abs(y-G.ps[1])<=9)return mv('free');
+  for(const a of G.ax){const dx=a.tip[0]-G.ps[0],dy=a.tip[1]-G.ps[1],L2=dx*dx+dy*dy||1,t=Math.max(0,Math.min(1.2,((x-G.ps[0])*dx+(y-G.ps[1])*dy)/L2));if(t>.12&&Math.hypot(x-(G.ps[0]+dx*t),y-(G.ps[1]+dy*t))<8)return mv(a.nm)}}
  for(let i=0;i<4;i++)if(Math.hypot(Q[i][0]-x,Q[i][1]-y)<12){const c=[(Q[0][0]+Q[2][0])/2,(Q[0][1]+Q[2][1])/2];return{k:'sc',c,d0:Math.hypot(x-c[0],y-c[1])||1,w0:s.w,s}}
  if(inPoly(x,y,Q))return{k:'mv',x0:x,y0:y,ox:s.ox,oy:s.oy,pl:R.pl,s};return null}
 function rotoDrag(e){const h=drag.ro,r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
  if(h.k==='sc')h.s.w=Math.max(.2,Math.min(80,+(h.w0*Math.hypot(x-h.c[0],y-h.c[1])/h.d0).toFixed(3)));
  else{const A=RAX[h.pl],cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch),k=draw.F/dist,
    ax=v=>{const x1=v[0]*cy+v[2]*sy,z1=-v[0]*sy+v[2]*cy,y1=v[1]*cp-z1*sp;return[x1*k,-y1*k]},su=ax(A.u),sv=ax(A.v),det=su[0]*sv[1]-su[1]*sv[0];
-  if(Math.abs(det)<1e-6)return;const dx=x-h.x0,dy=y-h.y0;h.s.ox=+(h.ox+(dx*sv[1]-sv[0]*dy)/det).toFixed(3);h.s.oy=+(h.oy+(su[0]*dy-su[1]*dx)/det).toFixed(3)}
+  if(Math.abs(det)<1e-6)return;const dx=x-h.x0,dy=y-h.y0;h.s.ox=+(h.ox+(dx*sv[1]-sv[0]*dy)/det).toFixed(3);h.s.oy=+(h.oy+(su[0]*dy-su[1]*dx)/det).toFixed(3);if(h.lock==='u')h.s.oy=h.oy;else if(h.lock==='v')h.s.ox=h.ox}
  rotoSync();draw()}
 document.addEventListener('input',e=>{const t=e.target,k=t&&t.dataset&&t.dataset.roto;if(!k)return;const s=ROTO[rotoPlane()],v=parseFloat(t.value);if(!s||!isFinite(v))return;
  if(k==='op')s.op=Math.max(.05,Math.min(1,v/100));else if(k==='size')s.w=Math.max(.2,v);else if(k==='x')s.ox=v;else s.oy=v;draw()});
@@ -872,7 +874,15 @@ function draw(){
   else if(m===0){g.strokeStyle=g.fillStyle;g.lineWidth=.5;g.stroke()}
   if(editMode&&sub==='face'&&p.oi===sel&&selPts.has(p.fi)){g.globalAlpha=.6*al;g.fillStyle=acc;g.fill()}g.globalAlpha=1}
  if(useGPU)gpuFlush(W,H,dpr);
- if(ortho&&rotoEdit&&draw.roto&&draw.roto.s.vis){const Q=draw.roto.Q;g.save();g.strokeStyle='#f2b01e';g.fillStyle='#f2b01e';g.lineWidth=2;g.setLineDash([6,4]);g.beginPath();Q.forEach((q,i)=>i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]));g.closePath();g.stroke();g.setLineDash([]);Q.forEach(q=>g.fillRect(q[0]-5,q[1]-5,10,10));g.restore()}
+ if(ortho&&rotoEdit&&draw.roto&&draw.roto.s.vis){const Q=draw.roto.Q;g.save();g.strokeStyle='#f2b01e';g.fillStyle='#f2b01e';g.lineWidth=2;g.setLineDash([6,4]);g.beginPath();Q.forEach((q,i)=>i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]));g.closePath();g.stroke();g.setLineDash([]);Q.forEach(q=>g.fillRect(q[0]-5,q[1]-5,10,10));g.restore();
+  /* Move gizmo on the rotoscope, like the polygon Move tool: an arrow per direction of the picture's plane (coloured by world axis), the yellow square moves it freely */
+  {const R0=draw.roto,s0=R0.s,A=RAX[R0.pl],cw=[0,1,2].map(k=>A.u[k]*s0.ox+A.v[k]*s0.oy),ps=scr(view(cw[0],cw[1],cw[2])),cols=['#e5484d','#3fb950','#4c8dff'],lk=drag&&drag.ro&&drag.ro.k==='mv'?drag.ro.lock:null;
+   const ax=[['u',A.u],['v',A.v]].map(([nm,e])=>{const t=scr(view(cw[0]+e[0],cw[1]+e[1],cw[2]+e[2])),dx=t[0]-ps[0],dy=t[1]-ps[1],l=Math.hypot(dx,dy)||1,k=e.findIndex(v=>v);return{nm,k,tip:[ps[0]+dx/l*70,ps[1]+dy/l*70]}});
+   R0.gz={ps,ax};g.save();
+   ax.forEach(a=>{g.strokeStyle=cols[a.k];g.fillStyle=cols[a.k];g.lineWidth=lk===a.nm?4.5:2.5;g.beginPath();g.moveTo(ps[0],ps[1]);g.lineTo(a.tip[0],a.tip[1]);g.stroke();
+    const an=Math.atan2(a.tip[1]-ps[1],a.tip[0]-ps[0]),tx=a.tip[0],ty=a.tip[1];g.beginPath();g.moveTo(tx+Math.cos(an)*11,ty+Math.sin(an)*11);g.lineTo(tx+Math.cos(an+2.5)*8,ty+Math.sin(an+2.5)*8);g.lineTo(tx+Math.cos(an-2.5)*8,ty+Math.sin(an-2.5)*8);g.closePath();g.fill();
+    const dx=a.tip[0]-ps[0],dy=a.tip[1]-ps[1],dl=Math.hypot(dx,dy)||1;g.font='bold 12px system-ui,sans-serif';g.textAlign='center';g.textBaseline='middle';g.lineWidth=3;g.strokeStyle='rgba(0,0,0,.75)';g.strokeText('XYZ'[a.k],a.tip[0]+dx/dl*14,a.tip[1]+dy/dl*14);g.fillText('XYZ'[a.k],a.tip[0]+dx/dl*14,a.tip[1]+dy/dl*14)});
+   g.fillStyle='#ffe066';g.fillRect(ps[0]-6,ps[1]-6,12,12);g.strokeStyle=lk==='free'?'#fff':'#5a4a00';g.lineWidth=1;g.strokeRect(ps[0]-6,ps[1]-6,12,12);g.restore()}}
  draw.polys=polys;draw.pts=[];draw.allPts=[];draw.hed=null;const so=objs[sel],en=editMode&&sub==='pt'&&editNode(so),Ms=so&&mulM(rotMat(so.rot),diag(so.sc||[1,1,1])),hedE=hedO&&hedO.oi===sel?hedO:null;if(hedE)draw.hed={P:hedE.P,m:hedE.m,o:so};
  if(en&&en.out&&en.rep){const big=hedE&&hedE.m===en.out;
   if(big)hugePts(hedE.P,en.rep,W,H);
@@ -918,7 +928,7 @@ function draw(){
     g.beginPath();g.arc(c0[0],c0[1],4,0,TAU);g.fill();g.font='12px system-ui,sans-serif';g.fillText('Extrude '+exNode.p.dist.toFixed(2),tip[0]+10,tip[1]-8);
     draw.exm={x0:c0[0],y0:c0[1],x1:tip[0],y1:tip[1],ux,uy,pxu}}}}
  draw.gz=null;
- if(!recOn&&!knife&&!drawOn&&!odOn&&!ceOn&&!paintOn&&!jointOn&&!sculptOn&&(xe()==='move'||xe()==='rot'||xe()==='scale')&&objs[sel]){const o=objs[sel],Mo=mulM(rotMat(o.rot),diag(o.sc||[1,1,1]));let pl=null;
+ if(!rotoEdit&&!recOn&&!knife&&!drawOn&&!odOn&&!ceOn&&!paintOn&&!jointOn&&!sculptOn&&(xe()==='move'||xe()==='rot'||xe()==='scale')&&objs[sel]){const o=objs[sel],Mo=mulM(rotMat(o.rot),diag(o.sc||[1,1,1]));let pl=null;
   if(editMode){const en=editNode(o),reps=en&&en.out&&en.rep?[...(sub==='face'?facePts(en):selPts)]:[];
    if(reps.length){pl=[0,0,0];reps.forEach(i=>{const P=en.out.v[i];pl[0]+=P[0];pl[1]+=P[1];pl[2]+=P[2]});pl=pl.map(v=>v/reps.length)}}
   else pl=[0,0,0];
