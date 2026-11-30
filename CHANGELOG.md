@@ -4,6 +4,10 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v202 — Select the rotoscope; each window has its own rotoscope
+- Select panel (right side): new **Rotoscope** button under Object. Click it, then drag the rotoscope image in an orthographic window to move it anywhere. Drag a yellow corner to scale it. Click Rotoscope or Object again to finish.
+- Each viewport window now has its own rotoscope. A new image still appears in both orthographic windows, but **Remove image** only removes it from the window you're working in. Saved files remember which window shows which image.
+
 ## v201 — Cluster picker, Add color, flat ortho view cube
 - Coloring tab: new **Cluster picker** (as in Softimage). Turn it on, click any face, and every face of that color on the object is selected. Shift+click adds another color. Click the button again or press Esc to turn it off.
 - Coloring tab: new **Add color** button. It adds the current brush color to the swatches and keeps it the next time you open NOVA. Right-click a color you added to remove it.
