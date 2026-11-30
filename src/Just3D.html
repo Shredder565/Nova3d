@@ -554,7 +554,7 @@ function addObj(type,x,ops=[]){const o={name:type+(++uid),pos:[x,0,0],rot:[0,0,0
 function dirtyFrom(o,i){for(let j=i;j<o.nodes.length;j++)o.nodes[j].dirty=true}
 const editNode=o=>{const n=o&&o.nodes[o.nodes.length-1];return n&&n.type==='Edit'?n:undefined};
 function ensureEdit(o){let n=editNode(o);if(!n){n=mk('Edit');o.nodes.push(n)}return n}
-function setTool(t){if(t==='ce'&&objs[sel]){const m=evaluate(objs[sel]);if(m&&m.f&&m.f.length>=HEAVY_MIN&&gpuOn&&GL&&!GL.lost){toast('This model has '+m.f.length.toLocaleString()+' polygons, which is too many for '+'Add loop edge'+' to stay responsive. Use Loop cut (Component mode) to add loops on a model this size.');return}}
+function setTool(t){/* picking any tool ends the Cluster picker and lets go of a selected rotoscope, so they never catch clicks meant for the tool */if(typeof cpOn!=='undefined'&&cpOn&&!setTool.keepCp)cpOn=false;if(rotoEdit&&t!==null){rotoEdit=false}if(t==='ce'&&objs[sel]){const m=evaluate(objs[sel]);if(m&&m.f&&m.f.length>=HEAVY_MIN&&gpuOn&&GL&&!GL.lost){toast('This model has '+m.f.length.toLocaleString()+' polygons, which is too many for '+'Add loop edge'+' to stay responsive. Use Loop cut (Component mode) to add loops on a model this size.');return}}
  const same=t==='sepcut'?scOn:t==='ce'?ceOn:t==='karea'?knife&&kaOn:t==='odraw'?odOn&&!odFree:t==='fdraw'?odOn&&odFree:t==='draw'?drawOn:t==='knife'?knife&&!kaOn&&!scOn:t==='paint'?paintOn&&!wpOn:t==='wpaint'?wpOn:t==='joint'?jointOn:t==='sculpt'?sculptOn:(editMode&&sub===t);editMode=false;knife=false;kaOn=false;scOn=false;paintOn=false;wpOn=false;jointOn=false;sculptOn=false;kn=null;drawOn=false;dw=null;odOn=false;odFree=false;od=null;odCand=null;ceOn=false;ce=null;ceCand=null;selPts.clear();
  if(!same&&t){if(t==='ce')ceOn=true;else if(t==='odraw')odOn=true;else if(t==='fdraw'){odOn=true;odFree=true}else if(t==='draw')drawOn=true;else if(t==='knife')knife=true;else if(t==='karea'){knife=true;kaOn=true}else if(t==='sepcut'){knife=true;scOn=true}else if(t==='sculpt')sculptOn=true;else if(t==='joint')jointOn=true;else if(t==='paint')paintOn=true;else if(t==='wpaint'){paintOn=true;wpOn=true}else{editMode=true;sub=t;if(xf==='select')setXf('move')}}
  $('#tpt').classList.toggle('on',editMode&&sub==='pt');$('#tfc').classList.toggle('on',editMode&&sub==='face');$('#tkn').classList.toggle('on',knife);$('#tdg').classList.toggle('on',editMode&&sub==='edge');$('#tlp').classList.toggle('on',editMode&&sub==='loop');$('#tpn').classList.toggle('on',paintOn&&!wpOn);ringPrev=null;hoverK=null;if(typeof syncSelPanel==='function')syncSelPanel()}
@@ -993,7 +993,7 @@ function cpPick(e){const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.cli
  if(draw.hed){const q=hugeFaceAt(x,y);if(q)h={oi:sel,fi:q.fi}}
  if(!h&&draw.polys)for(let k=draw.polys.length-1;k>=0&&!h;k--){const p=draw.polys[k];if(inPoly(x,y,p.pts))h=p}
  if(!h){if(!e.shiftKey){selPts.clear();all()}return}const o=objs[h.oi];if(!o)return;if(sel!==h.oi){sel=h.oi;if(!e.shiftKey)selPts.clear()}
- selectColor(((o.fc&&o.fc[h.fi])||o.color||'#888888').toLowerCase(),e.shiftKey)}
+ setTool.keepCp=true;try{selectColor(((o.fc&&o.fc[h.fi])||o.color||'#888888').toLowerCase(),e.shiftKey)}finally{setTool.keepCp=false}}
 function selectColor(c,add){const o=objs[sel];if(!o)return;const fs=colorGroups(o).get(c);if(!fs)return;
  if(!(editMode&&sub==='face'))setTool('face');if(!add)selPts.clear();fs.forEach(i=>selPts.add(i));camSel=-1;all();toast(fs.length+' face(s) of '+c+' selected')}
 document.addEventListener('click',e=>{const r=e.target.closest&&e.target.closest('[data-cc]');if(r)selectColor(r.dataset.cc,e.shiftKey||e.ctrlKey||e.metaKey)});
@@ -3702,10 +3702,10 @@ cv.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,moved:0};cv.
 if(e.button===2){if(e.altKey){drag.zm=true;e.preventDefault();return}drag.rc=true;return}
  if(e.button===1){e.preventDefault();if(e.altKey){drag.pan=true;return}drag.zm=true;return}
  if(e.button===0&&e.altKey){drag.orb=true;return}
- if(ortho&&rotoEdit&&e.button===0&&draw.roto&&draw.roto.s.vis){const h=rotoHit(e.clientX-r0.left,e.clientY-r0.top);if(h){drag.ro=h;return}}
+ if(ortho&&rotoEdit&&!paintOn&&!wpOn&&!sculptOn&&e.button===0&&draw.roto&&draw.roto.s.vis){const h=rotoHit(e.clientX-r0.left,e.clientY-r0.top);if(h){drag.ro=h;return}}
  if(drawOn&&e.button===0&&!e.altKey){dwDown(e);return}
  if(ceOn&&e.button===0&&!e.altKey){ceDown(e);return}
- if(cpOn&&e.button===0&&!e.altKey){cpPick(e);return}
+ if(cpOn&&!paintOn&&e.button===0&&!e.altKey){cpPick(e);return}
  if(odOn&&e.button===0&&!e.altKey){odDown(e);return}
  if(scOn&&e.button===0&&!e.altKey){const x=e.clientX-r0.left,y=e.clientY-r0.top;box={x0:x,y0:y,x1:x,y1:y,sc:true};drag.sbx=true;draw();return}
  if(knife&&e.button===0&&!e.altKey){kn={x0:e.clientX-r0.left,y0:e.clientY-r0.top,x1:e.clientX-r0.left,y1:e.clientY-r0.top};drag.kn=true;return}

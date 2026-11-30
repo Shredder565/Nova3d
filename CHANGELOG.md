@@ -4,6 +4,9 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v210 — Paint always paints
+- Fixed: the Paint tool did nothing when the Cluster picker was still on, or when the rotoscope was still selected (clicks went to the picker or moved the image instead). Choosing Paint, or any other tool, now turns the Cluster picker off and lets go of the rotoscope. While painting, clicks always go to the paint.
+
 ## v209 — Colors stay put when welding
 - Fixed: Group weld, Merge to center, Collapse, Weld and Target weld could shift face colors. When a weld removed a few collapsed faces, every face after them was renumbered but kept the old numbers' colors, so skin, mask and plastron colors slid onto the wrong faces. These tools (and Delete) now carry each face's color, hidden state and cluster along with it.
 
