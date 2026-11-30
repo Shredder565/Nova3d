@@ -64,6 +64,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 #fileBar .sb,#fileBar .sb[style*="--gc"]{background:none!important;border:0!important;box-shadow:none!important;padding:4px 9px;border-radius:4px;color:var(--tx);font-weight:500}
 #fileBar .sb:hover:not(:disabled){background:rgba(0,0,0,.09)!important;text-decoration:underline}
 #fileBar .sb.on{color:#0b7d6d;font-weight:700;text-decoration:underline}
+.sb.rwb.on{background:#0b7d6d!important;color:#fff!important;border-color:#075a4f!important;font-weight:700}
 #fileBar .symsel{font-size:12px;color:var(--tx);white-space:nowrap}#fileBar .symsel select{margin-left:4px;padding:2px 4px;background:#4f6f8f;color:#fff;border:1px solid #2e4a66;border-radius:3px}
 #fileBar .fname,#shelfTabs .fname{border:0!important;background:none!important;padding:3px 6px}
 /* narrow left shelf (170px): everything fits its width */
@@ -813,9 +814,16 @@ function rotoPlane(){if(VW[curV].ortho)return rotoPlaneOf({yaw,pitch});const k=V
 /* the rotoscope picture is always shown the right way round: seen from the other side (Left instead of Right, Back instead of Front, Bottom instead of Top) it is flipped back, never mirrored */
 function rotoUnmirror(Q){let q=Q;if(q[1][0]<q[0][0])q=[q[1],q[0],q[3],q[2]];if(q[3][1]<q[0][1])q=[q[3],q[2],q[1],q[0]];return q}
 function rotoQuad(s,pl){const A=RAX[pl],hw=s.w/2,hh=s.w*s.ih/s.iw/2,P=(a,b)=>{const x=s.ox+a*hw,y=s.oy+b*hh;return[A.u[0]*x+A.v[0]*y,A.u[1]*x+A.v[1]*y,A.u[2]*x+A.v[2]*y]};return[P(-1,1),P(1,1),P(1,-1),P(-1,-1)]}
-function rotoVal(k){const s=ROTO[rotoPlane()];return k==='op'?(s?Math.round(s.op*100):60):k==='size'?(s?s.w:6):k==='x'?(s?s.ox:0):(s?s.oy:0)}
-function rotoLabel(){const pl=rotoPlane(),s=ROTO[pl];return RAX[pl].n+': '+(s?s.name+(s.vis?'':' (hidden)'):'no image')}
-function rotoSync(){const s=ROTO[rotoPlane()];['op','size','x','y'].forEach(k=>document.querySelectorAll('[data-roto="'+k+'"]').forEach(e=>{e.value=rotoVal(k);e.disabled=!s}));
+/* Which window the Rotoscope tab works on: 0 = window 1 (left), 1 = window 2 (right). Every rotoscope button and slider acts on that window's image. */
+let rotoWin=0;
+function rotoPlaneW(k){if(k===curV)return rotoPlane();const w=VW[k];if(w.ortho&&w.cam)return rotoPlaneOf(w.cam);const j=VW.findIndex((x,i)=>i!==k&&x.ortho);return j<0?'front':(j===curV?rotoPlaneOf({yaw,pitch}):rotoPlaneOf(VW[j].cam))}
+function rotoTgt(k){k=k===undefined?rotoWin:k;const pl=rotoPlaneW(k);return{k,pl,s:rotoOf(k)[pl]||null}}
+function rotoInWin(fn,k){k=k===undefined?rotoWin:k;const k0=curV;if(k!==k0)activate(k);try{return fn()}finally{if(curV!==k0)activate(k0);draw()}}
+function rotoWinPick(k){rotoWin=k;document.querySelectorAll('[data-rwin]').forEach(b=>b.classList.toggle('on',+b.dataset.rwin===k));rotoSync()}
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-rwin]');if(b){rotoWinPick(+b.dataset.rwin)}});
+function rotoVal(k){const s=rotoTgt().s;return k==='op'?(s?Math.round(s.op*100):60):k==='size'?(s?s.w:6):k==='x'?(s?s.ox:0):(s?s.oy:0)}
+function rotoLabel(){const T=rotoTgt(),pl=T.pl,s=T.s;return RAX[pl].n+': '+(s?s.name+(s.vis?'':' (hidden)'):'no image')}
+function rotoSync(){const s=rotoTgt().s;document.querySelectorAll('[data-rwin]').forEach(b=>b.classList.toggle('on',+b.dataset.rwin===rotoWin));['op','size','x','y'].forEach(k=>document.querySelectorAll('[data-roto="'+k+'"]').forEach(e=>{e.value=rotoVal(k);e.disabled=!s}));
  document.querySelectorAll('[data-rname]').forEach(e=>{e.textContent=rotoLabel()});syncShelf()}
 const rotoFile=document.createElement('input');rotoFile.type='file';rotoFile.accept='image/*';rotoFile.hidden=true;document.body.appendChild(rotoFile);
 rotoFile.addEventListener('change',()=>{const f=rotoFile.files&&rotoFile.files[0];rotoFile.value='';if(f)rotoLoad(f)});
@@ -824,27 +832,27 @@ async function rotoOpen(){
  try{if(window.showOpenFilePicker){const[h]=await showOpenFilePicker({id:'just3d-rotoscope',multiple:false,types:[{description:'Images',accept:{'image/*':['.png','.jpg','.jpeg','.gif','.webp','.bmp']}}]});rotoLoad(await h.getFile());return}}
  catch(err){if(err&&err.name==='AbortError')return}
  rotoFile.click()}
-function rotoLoad(file,plane){const url=URL.createObjectURL(file),im=new Image();
- im.onload=()=>{URL.revokeObjectURL(url);const k=Math.min(1,2048/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.naturalWidth*k));c.height=Math.max(1,Math.round(im.naturalHeight*k));c.getContext('2d').drawImage(im,0,0,c.width,c.height);
+function rotoLoad(file,plane){const url=URL.createObjectURL(file),im=new Image(),wk=rotoWin;
+ im.onload=()=>rotoInWin(()=>{URL.revokeObjectURL(url);const k=Math.min(1,2048/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.naturalWidth*k));c.height=Math.max(1,Math.round(im.naturalHeight*k));c.getContext('2d').drawImage(im,0,0,c.width,c.height);
   const pl=plane||rotoPlane(),old=ROTO[pl],asp=c.height/c.width;
   const nr={img:c,iw:c.width,ih:c.height,name:file.name,w:old?old.w:+(asp>1?6/asp:6).toFixed(2),ox:old?old.ox:0,oy:old?old.oy:0,op:old?old.op:.6,vis:true};ROTO[pl]=nr;
   VW.forEach((w,i)=>{if(i===curV)return;const R2=rotoOf(i);if(R2[pl]==null||(old&&R2[pl]===old))R2[pl]=nr});
-  rotoSync();draw();toast('Rotoscope image set for the '+RAX[pl].n+' view (it always sits behind the model). Use Move / Scale to place it.')};
+  rotoSync();draw();toast('Rotoscope image set for the '+RAX[pl].n+' view (it always sits behind the model). Use Move / Scale to place it.')},wk);
  im.onerror=()=>{URL.revokeObjectURL(url);toast('That file could not be read as an image.')};im.src=url}
 function rotoToggleEdit(){const s=ROTO[rotoPlane()];if(!s){toast('Load a rotoscope image first.');return}if(!rotoEdit&&!s.vis)s.vis=true;rotoEdit=!rotoEdit;rotoSync();draw();if(rotoEdit)toast('Drag the image to move it, drag a yellow corner to scale it. Zooming and rotating the scene never move it.')}
 function rotoVis(){const s=ROTO[rotoPlane()];if(!s)return;s.vis=!s.vis;if(!s.vis)rotoEdit=false;rotoSync();draw()}
 /* Scale rotoscope: makes every rotoscope image the same size as the one in the window you are working in, so the front and side views line up for modeling.
    Two images that share an axis get the same extent and the same position along it (front and side share height, front and top share width, side and top share depth). */
-function rotoMatch(){const pl0=rotoPlane(),ref=ROTO[pl0];if(!ref){toast('Load a rotoscope image in this window first (Rotoscope tab), then Scale rotoscope.');return}
+function rotoMatch(){const T=rotoTgt(),oth=VW.findIndex((w,i)=>i!==T.k),O=oth<0?null:rotoTgt(oth),W=k=>'Window '+(k+1);
+ if(!T.s){toast(W(T.k)+' has no rotoscope image. Load one first, or pick the other window above.');return}
+ if(!O||!O.s){toast(W(oth)+' has no rotoscope image to match. Load one there first.');return}
+ if(O.s===T.s){toast('Both windows show the same image, so it is already the same size.');return}
  const AX=pl=>({u:RAX[pl].u.findIndex(v=>v),v:RAX[pl].v.findIndex(v=>v)}),ext=(r,pl,a)=>{const x=AX(pl);return x.u===a?{len:r.w,off:r.ox,k:'u'}:x.v===a?{len:r.w*r.ih/r.iw,off:r.oy,k:'v'}:null};
- const seen=new Set([ref]);let n=0;
- VW.forEach((w,i)=>{const R2=rotoOf(i);['front','side','top'].forEach(pl=>{const r=R2[pl];if(!r||seen.has(r))return;seen.add(r);
-  const a=[1,0,2].find(ax=>ext(ref,pl0,ax)&&ext(r,pl,ax));if(a===undefined)return;const E0=ext(ref,pl0,a),E1=ext(r,pl,a);if(!E0||!E1||!(E1.len>0))return;
-  const k=E0.len/E1.len;r.w=+(r.w*k).toFixed(4);const E2=ext(r,pl,a);if(E2.k==='u')r.ox=+E0.off.toFixed(4);else r.oy=+E0.off.toFixed(4);
-  /* the other direction keeps its centre where it was, scaled with the image */
-  if(E2.k==='u')r.oy=+(r.oy*k).toFixed(4);else r.ox=+(r.ox*k).toFixed(4);n++})});
- rotoSync();all();
- toast(n?'Scaled '+n+' other rotoscope image'+(n>1?'s':'')+' to match this window ('+RAX[pl0].n+'): same size and lined up, so front and side views match. Ctrl+Z does not undo this; use Size in the Rotoscope tab.':'No other rotoscope image to match. Load one in another view (or the other window) first.',8000)}
+ /* the direction both views share: height for front and side, width for front and top, depth for side and top; the same view in both windows shares height */
+ const a=[1,0,2].find(ax=>ext(O.s,O.pl,ax)&&ext(T.s,T.pl,ax));if(a===undefined){toast('These two views share no direction to match.');return}
+ const E0=ext(O.s,O.pl,a),E1=ext(T.s,T.pl,a);if(!(E1.len>0)){return}const k=E0.len/E1.len,r=T.s;
+ r.w=+(r.w*k).toFixed(4);if(E1.k==='u'){r.ox=+E0.off.toFixed(4);r.oy=+(r.oy*k).toFixed(4)}else{r.oy=+E0.off.toFixed(4);r.ox=+(r.ox*k).toFixed(4)}
+ rotoSync();all();toast(W(T.k)+' rotoscope ('+RAX[T.pl].n+') scaled to match '+W(oth)+' ('+RAX[O.pl].n+'): same '+['width','height','depth'][a]+' and lined up.',7000)}
 function rotoRemove(){const pl=rotoPlane();if(!ROTO[pl])return;ROTO[pl]=false;rotoEdit=false;rotoSync();draw();if(typeof syncSelPanel==='function')syncSelPanel();toast('Rotoscope removed from this window only')}
 function rotoHit(x,y){const R=draw.roto,Q=R.Q,s=R.s;
  if(R.gz){const G=R.gz,mv=lock=>({k:'mv',x0:x,y0:y,ox:s.ox,oy:s.oy,pl:R.pl,s,lock});if(Math.abs(x-G.ps[0])<=9&&Math.abs(y-G.ps[1])<=9)return mv('free');
@@ -857,7 +865,7 @@ function rotoDrag(e){const h=drag.ro,r=cv.getBoundingClientRect(),x=e.clientX-r.
    ax=v=>{const x1=v[0]*cy+v[2]*sy,z1=-v[0]*sy+v[2]*cy,y1=v[1]*cp-z1*sp;return[x1*k,-y1*k]},su=ax(A.u),sv=ax(A.v),det=su[0]*sv[1]-su[1]*sv[0];
   if(Math.abs(det)<1e-6)return;const dx=x-h.x0,dy=y-h.y0;h.s.ox=+(h.ox+(dx*sv[1]-sv[0]*dy)/det).toFixed(3);h.s.oy=+(h.oy+(su[0]*dy-su[1]*dx)/det).toFixed(3);if(h.lock==='u')h.s.oy=h.oy;else if(h.lock==='v')h.s.ox=h.ox}
  rotoSync();draw()}
-document.addEventListener('input',e=>{const t=e.target,k=t&&t.dataset&&t.dataset.roto;if(!k)return;const s=ROTO[rotoPlane()],v=parseFloat(t.value);if(!s||!isFinite(v))return;
+document.addEventListener('input',e=>{const t=e.target,k=t&&t.dataset&&t.dataset.roto;if(!k)return;const s=rotoTgt().s,v=parseFloat(t.value);if(!s||!isFinite(v))return;
  if(k==='op')s.op=Math.max(.05,Math.min(1,v/100));else if(k==='size')s.w=Math.max(.2,v);else if(k==='x')s.ox=v;else s.oy=v;draw()});
 /* textured quad drawn by the graphics card before the model */
 function gpuImgs(gl,W,H){try{
@@ -2074,10 +2082,10 @@ const CMDS=[
  {g:'View',l:'Orthographic view',f:()=>setSolo(soloV===1?-1:1),on:()=>soloV===1},
  {g:'View',l:'Keyboard shortcuts',k:'Shift+?',f:()=>showTip()},
  {g:'Rotoscope',l:'Rotoscope: load image',f:()=>rotoOpen()},
- {g:'Rotoscope',l:'Rotoscope: move and scale',f:()=>rotoToggleEdit(),on:()=>rotoEdit,en:()=>!!ROTO[rotoPlane()]},
- {g:'Rotoscope',l:'Rotoscope: show or hide',f:()=>rotoVis(),on:()=>{const s=ROTO[rotoPlane()];return !!(s&&s.vis)},en:()=>!!ROTO[rotoPlane()]},
- {g:'Rotoscope',l:'Rotoscope: scale to match',en:()=>!!ROTO[rotoPlane()],f:()=>rotoMatch()},
- {g:'Rotoscope',l:'Rotoscope: remove image',f:()=>rotoRemove(),en:()=>!!ROTO[rotoPlane()]},
+ {g:'Rotoscope',l:'Rotoscope: move and scale',f:()=>rotoInWin(()=>rotoToggleEdit()),on:()=>rotoEdit,en:()=>!!rotoTgt().s},
+ {g:'Rotoscope',l:'Rotoscope: show or hide',f:()=>rotoInWin(()=>rotoVis()),on:()=>{const s=rotoTgt().s;return !!(s&&s.vis)},en:()=>!!rotoTgt().s},
+ {g:'Rotoscope',l:'Rotoscope: scale to match',en:()=>!!rotoTgt().s,f:()=>rotoMatch()},
+ {g:'Rotoscope',l:'Rotoscope: remove image',f:()=>rotoInWin(()=>rotoRemove()),en:()=>!!rotoTgt().s},
  {g:'View',l:'Reset camera',k:'Home',f:()=>{VW[1].cam={yaw:0,pitch:0,dist:9,panX:0,panY:0,tgt:[0,0,0]};yaw=.6;pitch=-.35;dist=9;panX=0;panY=0;tgt=[0,0,0];camAct=-1;draw()}},
  {g:'View',l:'Front view',k:'Shift+Home',f:()=>viewTo(0,0)},
  {g:'View',l:'Back view',k:'Shift+End',f:()=>viewTo(Math.PI,0)},
@@ -3013,7 +3021,7 @@ const SHELVES=[
   {n:'Primitives',items:[{c:'Add cube',t:'Cube',ic:'cube'},{c:'Add sphere',t:'Sphere',ic:'sphere'},{c:'Add torus',t:'Torus',ic:'torus'},{c:'Add trapezoid',t:'Trapezoid',ic:'trap'},{c:'Add teapot',t:'Teapot',ic:'teapot'},{c:'Add tree',t:'Tree',ic:'tree'}]},
   {n:'Transform and scene',items:[{gl:'Tools'},{c:'Select'},{c:'Move',ic:'move'},{c:'Rotate',ic:'rotate'},{c:'Scale',ic:'scale'},{c:'Toggle grid',t:'Grid',ic:'grid'},{sp:1},{gl:'Component'},{c:'Object mode',t:'Object'},{c:'Points',ic:'points'},{c:'Edges',ic:'edges'},{c:'Faces',ic:'faces'},{c:'Clusters',t:'Clusters'},{c:'Symmetrize',t:'Symmetry'},{sp:1},{gl:'Pivot'},{c:'Center pivot',t:'Center Pivot'},{c:'Freeze (delete history)',t:'Freeze'},{c:'Center to object',t:'Center to Object'},{sp:1},{gl:'Axis lock'},{c:'Lock to X axis',t:'X',ic:'axX'},{c:'Lock to Y axis',t:'Y',ic:'axY'},{c:'Lock to Z axis',t:'Z',ic:'axZ'},{c:'World (free move)',t:'World',ic:'world'},{sp:1},{gl:'Scene'},{c:'Hide selected',t:'Hide'},{c:'Unhide all',t:'Unhide'},{c:'Remove object',t:'Remove object'},{c:'Clear selection',t:'Clear'},{c:'Undo'},{c:'Redo'},{c:'Save file',t:'Save'},{c:'Open file',t:'Load'}]},
   {n:'Modeling tools',items:[{gl:'Mesh'},{c:'Combine'},{c:'Merge',t:'Merge'},{c:'Separate'},{c:'Extract'},{c:'Mirror'},{c:'Smooth surface',t:'Smooth'},{c:'Relax',t:'Relax'},{c:'Round (cube to sphere)',t:'Round'},{c:'Freeze (delete history)',t:'Freeze',ic:'freeze'},{sp:1},{gl:'Components'},{c:'Extrude faces',t:'Extrude'},{c:'Bridge'},{c:'Bevel faces or edges',t:'Bevel'},{c:'Merge points',t:'Merge Points'},{c:'Merge to center',t:'Merge To Center'},{c:'Collapse'},{c:'Duplicate face',t:'Duplicate Face'},{c:'Fill hole',t:'Fill Hole'},{sp:1},{gl:'Tools'},{c:'Multi-Cut'},{c:'Knife Area',t:'Knife Area',ic:'karea'},{c:'Add vertex',t:'Add Vertex',ic:'points'},{c:'Group weld',t:'Group Vertex Weld',ic:'bullseye'},{c:'Insert edge loop',t:'Insert Edge Loop'},{c:'Target weld',t:'Target Weld'},{c:'Free Draw',t:'Free Draw',ic:'fdraw'},{sp:1},{gl:'Soft select'},{c:'Soft select',t:'Soft Select',ic:'soft'},{soft:'mode'},{soft:'curve'},{soft:'r'}]},
-  {n:'Rotoscope',items:[{c:'Rotoscope: load image',t:'Load image…'},{c:'Rotoscope: move and scale',t:'Move / Scale'},{c:'Rotoscope: show or hide',t:'Visible'},{c:'Rotoscope: remove image',t:'Remove'},{c:'Rotoscope: scale to match',t:'Scale rotoscope'},{roto:'op'},{roto:'size'},{roto:'x'},{roto:'y'},{rname:1}]},
+  {n:'Rotoscope',items:[{rwin:1},{c:'Rotoscope: load image',t:'Load image…'},{c:'Rotoscope: move and scale',t:'Move / Scale'},{c:'Rotoscope: show or hide',t:'Visible'},{c:'Rotoscope: remove image',t:'Remove'},{c:'Rotoscope: scale to match',t:'Scale rotoscope'},{roto:'op'},{roto:'size'},{roto:'x'},{roto:'y'},{rname:1}]},
   {n:'File',items:[{c:'New file',t:'New File'},{c:'Open file',t:'Open File'},{c:'Save file',t:'Save'},{c:'Save file as',t:'Save As'},{fname:1},{c:'Export file',t:'Export File'},{c:'Create new model',t:'Create New Model'},{sp:1},{c:'Record video (MP4)',t:'Record',id:'rec'},{sp:1},{symsel:1},{sp:1},{c:'Object wireframe',t:'Wireframe'},{c:'Object shaded',t:'Shaded'},{c:'Object wireframe + shaded',t:'Wireframe + Shaded'},{vp:'op'}]}]},
  {n:'Coloring and Rendering',rows:[
   {n:'Coloring',items:[{gl:'Paint'},{c:'Paint tool (click or drag faces)',t:'Paint'},{c:'Paint selected faces',t:'Paint selected'},{c:'Clear face paint',t:'Clear paint'},{c:'Clusters',t:'Clusters'},{c:'Cluster picker',t:'Cluster picker'},{sp:1},{gl:'Brush'},{brush:1},{c:'Add color',t:'Add color'},{sw:'brush'},{sp:1},{gl:'Object'},{objc:1},{sw:'obj'},{sp:1},{gl:'Display'},{c:'Shaded'},{c:'Shaded + wire'},{c:'Wire'}]},
@@ -3095,6 +3103,7 @@ function renderShelf(){const S=SHELVES[shelfIdx];
    if(it.rng)return'<input type="range" id="s_'+it.rng+'" min="'+(it.rng==='size'?10:it.rng==='hard'?0:5)+'" max="'+(it.rng==='size'?200:it.rng==='hard'?90:100)+'" step="1" value="'+(it.rng==='size'?sSize:it.rng==='hard'?Math.round(sHard*100):Math.round(sStr*100))+'" style="width:90px" aria-label="Brush '+it.rng+'" title="Brush '+it.rng+'">';
    if(it.roto){const M={op:[5,100,1,'opacity'],size:[.5,40,.1,'size'],x:[-20,20,.05,'left and right position'],y:[-20,20,.05,'up and down position']}[it.roto],LB={op:'Opacity',size:'Size',x:'Left / right',y:'Up / down'}[it.roto];return'<label class="rs"><span>'+LB+'</span><input type="range" data-roto="'+it.roto+'" min="'+M[0]+'" max="'+M[1]+'" step="'+M[2]+'" value="'+rotoVal(it.roto)+'"'+(ROTO[rotoPlane()]?'':' disabled')+' aria-label="Rotoscope '+M[3]+'" title="Rotoscope '+M[3]+'"></label>'}
    if(it.vp)return'<label class="rs"><span>Opacity</span><input type="range" data-vp="op" min="5" max="100" step="1" value="'+vpOp()+'"'+(objs[sel]?'':' disabled')+' aria-label="Opacity of the selected object" title="Opacity of the selected object (100 = solid)"></label>';
+   if(it.rwin)return'<div class="rwrow" style="display:flex;gap:4px;align-items:center;grid-column:1/-1;flex-wrap:wrap"><span style="font-size:11px;opacity:.75">Modify:</span><button class="sb rwb'+(rotoWin===0?' on':'')+'" data-rwin="0" title="Rotoscope buttons and sliders change the image in window 1 (left)">Window 1</button><button class="sb rwb'+(rotoWin===1?' on':'')+'" data-rwin="1" title="Rotoscope buttons and sliders change the image in window 2 (right)">Window 2</button></div>';
    if(it.rname)return'<span class="gl rn" data-rname="1">'+rotoLabel()+'</span>';
    if(it.brush)return'<input type="color" id="s_brush" aria-label="Brush color" title="Brush color">';
    if(it.objc)return'<input type="color" id="s_obj" aria-label="Object color" title="Object color">';

@@ -4,6 +4,10 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v214 — Choose which window's rotoscope to change
+- Rotoscope tab: new **Modify: Window 1 / Window 2** choice (window 1 is the left window, window 2 the right). Load image, Move / Scale, Visible, Remove, Scale rotoscope and the Opacity, Size and position sliders all act on the chosen window's image. Before, they acted on whichever window you last clicked in.
+- **Scale rotoscope** now resizes the chosen window's image to match the other window's: same height for front and side views, lined up. Fixed: it used to use the last-clicked window as the reference, so choosing it from window 1 could leave window 2 unchanged.
+
 ## v213 — Choose which holes to fill, Relax, Scale rotoscope
 - **Fill Hole** with nothing selected now opens a picker: every open hole is outlined in orange (yellow under the mouse). Click the holes you want filled, one at a time. Esc, right-click or Fill Hole again ends it. With points or edges selected on a hole's rim, it still fills just those holes.
 - **Relax** (Modeling tools, next to Smooth): softens sharp edges by moving points only. No lines or faces are added, so edges stay straight while corners get gentler. It doesn't shrink the model. Open borders, like the middle line of a half model, stay in place, so mirroring still lines up. With points or faces selected, only those relax. Press it again for more, or set Strength in the Relax card.
