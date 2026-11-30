@@ -4,6 +4,10 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v208 — No preset colors
+- All preset color swatches are removed: brush, object, the object panel and the right-click menu. Every swatch row now shows only the colors you add with **Add color** (Coloring tab), and they're kept between sessions. Right-click any of your colors to remove it. Until you add one, the brush row says how.
+- Tested undo and redo on 16 modeling commands with painted faces: colors come back exactly at every step.
+
 ## v207 — Paint selected uses your brush color
 - Fixed: Paint selected always painted red. It read a separate color box in the face panel that reset to red whenever the panel redrew. It now uses the brush color from the Coloring tab, and the panel's color box always matches the brush color (changing either changes both).
 

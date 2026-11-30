@@ -1015,7 +1015,7 @@ function panels(){
  const nodes=`<div class="sec">Current change</div>${nodeH[cur]}`+(past.length?`<div class="sec">Past changes (${past.length}): click one to open it</div>`+past.map(i=>`<details class="pc" data-pc="${i}" ${openPC.has(o.nodes[i])?'open':''}><summary>${i+1}. ${o.nodes[i].type}${o.nodes[i].on?'':' (off)'}</summary>${nodeH[i]}</details>`).join(''):'');
  $('#props').innerHTML=`<div class="sec" style="margin-top:0">History</div>${nodes}
   <div class="add"><select id="opsel">${Object.keys(OPS).map(k=>`<option>${k}</option>`).join('')}</select><button id="opadd">Add operator</button></div><div class="sec">Object</div><input class="nm" data-nm="1" value="${o.name}" aria-label="Object name">
-  <div class="row" style="align-items:center"><input type="color" data-col="1" value="${o.color}" aria-label="Object color" style="width:34px;height:26px;padding:0;border:1px solid var(--line);background:none">${SW.map(c=>`<button data-sw="${c}" aria-label="Set color ${c}" style="background:${c};width:22px;height:22px;padding:0"></button>`).join('')}</div>
+  <div class="row" style="align-items:center"><input type="color" data-col="1" value="${o.color}" aria-label="Object color" style="width:34px;height:26px;padding:0;border:1px solid var(--line);background:none">${(BR||[]).map(c=>`<button data-sw="${c}" aria-label="Set color ${c}" style="background:${c};width:22px;height:22px;padding:0"></button>`).join('')}</div>
   <label>Position X<input type="range" data-pos="0" min="-6" max="6" step=".1" value="${o.pos[0]}"><output>${o.pos[0]}</output></label>
   <label>Position Y<input type="range" data-pos="1" min="-3" max="3" step=".1" value="${o.pos[1]}"><output>${o.pos[1]}</output></label>
   <label>Position Z<input type="range" data-pos="2" min="-6" max="6" step=".1" value="${o.pos[2]}"><output>${o.pos[2]}</output></label>
@@ -2909,13 +2909,14 @@ function jawFlap(){if(!hasMouth()){toast('Set up the mouth first');return}if(!an
 function audioStart(){if(!animAudio||!audCtx)return;try{audCtx.resume();const s=audCtx.createBufferSource();s.buffer=animAudio.buf;s.connect(audCtx.destination);if(recSt&&recSt.aud)s.connect(recSt.aud);s.start(0,Math.min(animAudio.dur-.01,anim.frame/anim.fps));animAudio.src=s}catch(_){}}
 function audioStop(){if(animAudio&&animAudio.src){try{animAudio.src.stop()}catch(_){}animAudio.src=null}}
 /* ---- shelves: four tabs of buttons that run the same commands as the keyboard and the right-click menu ---- */
-let shelfIdx=0,rowSel='Primitives';const BR=['#e5484d','#f2b01e','#3fb950','#2dc4ad','#4a7fd1','#b5559c','#ffffff','#8a8a8a'],BR0=BR.length;
+let shelfIdx=0,rowSel='Primitives';/* no preset swatches: every swatch row shows only the colors you added with Add color */
+var BR=[],BR0=0;
 /* Add color: the brush color is kept as a new swatch (saved on this computer); right-click a swatch you added to remove it */
 let myCols=[];try{myCols=JSON.parse(localStorage.getItem('nova.colors')||'[]').filter(c=>/^#[0-9a-f]{6}$/i.test(c))}catch(_){myCols=[]}myCols.forEach(c=>{if(!BR.includes(c))BR.push(c)});
 function saveCols(){try{localStorage.setItem('nova.colors',JSON.stringify(BR.slice(BR0)))}catch(_){}}
-function refreshSw(){renderShelf();if(typeof renderPals==='function')renderPals();if(typeof renderCustom==='function')renderCustom()}
+function refreshSw(){renderShelf();if(typeof renderPals==='function')renderPals();if(typeof renderCustom==='function')renderCustom();if(typeof panels==='function')panels()}
 function addColor(){const c=($('#pcol').value||'').toLowerCase();if(!/^#[0-9a-f]{6}$/.test(c))return;if(BR.includes(c)){toast(c+' is already in your colors');return}BR.push(c);saveCols();refreshSw();toast('Added '+c+' to your colors. Right-click it to remove it.')}
-function removeColor(c){const i=BR.indexOf(c);if(i<BR0)return false;BR.splice(i,1);saveCols();refreshSw();toast('Removed '+c);return true}
+function removeColor(c){const i=BR.indexOf(c);if(i<0)return false;BR.splice(i,1);saveCols();refreshSw();toast('Removed '+c);return true}
 const SHELVES=[
  {n:'Basic Modeling Tools',rows:[
   {n:'Primitives',items:[{c:'Add cube',t:'Cube',ic:'cube'},{c:'Add sphere',t:'Sphere',ic:'sphere'},{c:'Add torus',t:'Torus',ic:'torus'},{c:'Add trapezoid',t:'Trapezoid',ic:'trap'},{c:'Add teapot',t:'Teapot',ic:'teapot'},{c:'Add tree',t:'Tree',ic:'tree'}]},
@@ -3006,7 +3007,7 @@ function renderShelf(){const S=SHELVES[shelfIdx];
    if(it.rname)return'<span class="gl rn" data-rname="1">'+rotoLabel()+'</span>';
    if(it.brush)return'<input type="color" id="s_brush" aria-label="Brush color" title="Brush color">';
    if(it.objc)return'<input type="color" id="s_obj" aria-label="Object color" title="Object color">';
-   if(it.sw){const b=it.sw==='brush';return(b?BR:SW).map(c=>'<button class="swb" data-'+(b?'sb':'so')+'="'+c+'" style="background:'+c+'" title="'+(b?'Brush':'Object')+' color '+c+(b&&BR.indexOf(c)>=BR0?' (yours: right-click to remove)':'')+'" aria-label="'+(b?'Brush':'Object')+' color '+c+'"></button>').join('')}
+   if(it.sw){const b=it.sw==='brush';if(!BR.length)return b?'<span class="swhint" style="font-size:11px;opacity:.7;align-self:center">Pick a color, then Add color to keep it here</span>':'';return BR.map(c=>'<button class="swb" data-'+(b?'sb':'so')+'="'+c+'" style="background:'+c+'" title="'+(b?'Brush':'Object')+' color '+c+' (right-click to remove)'+'" aria-label="'+(b?'Brush':'Object')+' color '+c+'"></button>').join('')}
    const c=CMDS.find(x=>x.l===it.c);return'<button class="sb" data-sh="'+i+'" data-ss="'+si+'" title="'+it.c+(c&&c.k?' ('+(c.kl||c.k)+')':'')+'" style="--gc:'+gcol(si,i)+'">'+iconSvg(it.ic)+(it.id==='rec'?(recOn?'\u25A0 Stop '+recTime():'\u25CF Record'):(it.t||it.c))+'</button>'};
  const GR=shelfGroups(shelfIdx),popB=g=>'<button class="pop" data-pop="'+g.id+'" title="Undock '+g.name+': click, or drag this into the viewport, to make a floating palette" aria-label="Undock '+g.name+'">⧉</button>';
  if(!TABS.some(t=>t.si===shelfIdx&&t.row===rowSel)){shelfIdx=TABS[0].si;rowSel=TABS[0].row}$('#shelf').className=(shelfIdx>=2?'nav':shelfIdx===0?'one':'')+(rowSel==='Modeling tools'?' onerow':'');let off=0;$('#shelf').innerHTML=(S.rows||[{n:S.n,items:S.items}]).map(r=>{if(shelfIdx===0&&r.n==='File'){off+=r.items.length;return''}if(S.rows&&rowSel&&r.n!==rowSel){off+=r.items.length;return''}const parts=r.items.map((it,j)=>{const i=off+j,g=GR.find(x=>i>=x.a&&i<x.b);
@@ -3078,7 +3079,7 @@ function renderCustom(){const el=$('#custShelf');if(!el)return;custom=custom.fil
  el.innerHTML='<span class="ch">MY SHELF</span>'+(custom.length?custom.map(k=>{const[si,i]=k.split(':').map(Number);return itemHtmlG(SHELVES[si].items[i],i,si).replace('<button ','<button data-ck="'+k+'" ')}).join(''):'<span class="ce">Drag any tool button here (from the shelf on the left or a floating palette) to build your own shelf. Right-click a tool here, or drag it off, to remove it.</span>');syncShelf()}
 function addCustom(k,before){const at=custom.indexOf(k);if(at>=0)custom.splice(at,1);let ix=before?custom.indexOf(before):-1;if(ix<0)ix=custom.length;custom.splice(ix,0,k);saveCustom();renderCustom()}
 function removeCustom(k){custom=custom.filter(x=>x!==k);saveCustom();renderCustom()}
-document.addEventListener('contextmenu',e=>{const w=e.target.closest&&e.target.closest('[data-sb]');if(w&&BR.indexOf(w.dataset.sb)>=BR0){e.preventDefault();e.stopPropagation();removeColor(w.dataset.sb);return}});
+document.addEventListener('contextmenu',e=>{const w=e.target.closest&&e.target.closest('[data-sb],[data-so]');const wc=w&&(w.dataset.sb||w.dataset.so);if(wc&&BR.indexOf(wc)>=0){e.preventDefault();e.stopPropagation();removeColor(wc);return}});
 document.addEventListener('contextmenu',e=>{const b=e.target.closest&&e.target.closest('#custShelf [data-ck]');if(b){e.preventDefault();e.stopPropagation();removeCustom(b.dataset.ck);toast('Removed from your shelf')}},true);
 document.addEventListener('pointerdown',e=>{if(e.button!==0)return;const b=e.target.closest&&e.target.closest('#shelf .sb[data-sh],.fpal .sb[data-sh],#custShelf .sb[data-sh]');if(!b)return;
  const si=+(b.dataset.ss!==undefined?b.dataset.ss:shelfIdx),i=+b.dataset.sh;itemDrag={k:si+':'+i,from:b.closest('#custShelf')?'cust':b.closest('.fpal')?'pal':'shelf',pal:b.closest('.fpal')&&b.closest('.fpal').dataset.gid,x:e.clientX,y:e.clientY,label:b.textContent.trim(),g:null};itemDragDid=false});
@@ -3689,7 +3690,7 @@ function ungroupSel(){const o=objs[sel];if(!o||!o.g){toast('The selected object 
 function hideCtx(){$('#ctx').hidden=true}
 function showCtx(x,y){const m=$('#ctx');let h='',g='';
  CMDS.forEach((c,i)=>{if(c.g!==g){if(g)h+='</div>';g=c.g;h+='<div class="gp"><div class="g">'+g+'</div>'}
-  if(c.sw){h+='<div class="i" style="cursor:default"><span>'+c.l+'</span><span>'+SW.map(s=>'<button data-cs="'+s+'" aria-label="Color '+s+'" style="background:'+s+';width:16px;height:16px;padding:0;margin-left:3px"></button>').join('')+'</span></div>';return}
+  if(c.sw){h+='<div class="i" style="cursor:default"><span>'+c.l+'</span><span>'+(BR||[]).map(s=>'<button data-cs="'+s+'" aria-label="Color '+s+'" style="background:'+s+';width:16px;height:16px;padding:0;margin-left:3px"></button>').join('')+'</span></div>';return}
   const en=c.en?c.en():true;h+='<div class="i'+(en?'':' off')+(c.on&&c.on()?' on':'')+'" role="menuitem" data-ci="'+i+'"><span>'+c.l+'</span><kbd>'+(c.kl||c.k||'')+'</kbd></div>'});
  m.innerHTML=h+'</div>';m.hidden=false;m.style.left=x+'px';m.style.top=y+'px';
  const r=m.getBoundingClientRect();m.style.left=Math.max(4,Math.min(x,innerWidth-r.width-4))+'px';m.style.top=Math.max(4,Math.min(y,innerHeight-r.height-4))+'px'}
