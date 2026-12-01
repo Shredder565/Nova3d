@@ -637,6 +637,7 @@ function evaluate(o){let cur=null;
   cur=n.out});
  trackFaces(o,cur);return cur}
 /* ---------- viewport (software rasteriser on 2D canvas) ---------- */
+var GZL=44; /* transform gizmo arrow length in pixels (smaller = covers fewer points) */
 let cv=$('#cv');let yaw=.6,pitch=-.35,dist=9,ortho=false,panX=0,panY=0;
 /* ---- GPU rendering: faces, wire edges and the grid are drawn by the graphics card through WebGL (hardware depth test). The CPU still builds the geometry, handles picking and draws the on-screen helpers. ---- */
 let glc=document.getElementById('glc');let GL=null,gpuOn=true,gpuName='';const GP={T:[],L:[]};
@@ -1027,21 +1028,21 @@ function draw(){
   if(editMode){const en=editNode(o),reps=en&&en.out&&en.rep?[...(sub==='face'?facePts(en):selPts)]:[];
    if(reps.length){pl=[0,0,0];reps.forEach(i=>{const P=en.out.v[i];pl[0]+=P[0];pl[1]+=P[1];pl[2]+=P[2]});pl=pl.map(v=>v/reps.length)}}
   else pl=[0,0,0];
-  if(pl){const q=mulv(Mo,pl),pw=[q[0]+o.pos[0],q[1]+o.pos[1],q[2]+o.pos[2]],pv=view(pw[0],pw[1],pw[2]),ps=scr(pv),L=70*(ortho?dist:pv[2]+dist)/F,cols=['#e5484d','#3fb950','#4c8dff'];
+  if(pl){const q=mulv(Mo,pl),pw=[q[0]+o.pos[0],q[1]+o.pos[1],q[2]+o.pos[2]],pv=view(pw[0],pw[1],pw[2]),ps=scr(pv),L=GZL*(ortho?dist:pv[2]+dist)/F,cols=['#e5484d','#3fb950','#4c8dff'];
    const ax=[0,1,2].map(k=>{let e=[0,0,0];e[k]=1;if(xe()==='scale'&&!editMode){e=[Mo[0][k],Mo[1][k],Mo[2][k]];const l=Math.hypot(e[0],e[1],e[2])||1;e=e.map(v=>v/l)}const tip=scr(view(pw[0]+e[0]*L,pw[1]+e[1]*L,pw[2]+e[2]*L)),ring=[];
     for(let a=0;a<=48;a++){const t=a/48*TAU,u=[0,0,0];u[(k+1)%3]=Math.cos(t)*L*.8;u[(k+2)%3]=Math.sin(t)*L*.8;ring.push(scr(view(pw[0]+u[0],pw[1]+u[1],pw[2]+u[2])))}
-    const sl=Math.hypot(tip[0]-ps[0],tip[1]-ps[1]);if(sl<24){/* this axis points at (or away from) the camera: show it as a short diagonal arrow so all three axes are always visible and grabbable */tip[0]=ps[0]-.707*38;tip[1]=ps[1]+.707*38}
-    return{tip,ring,ez:view(e[0],e[1],e[2])[2],stub:sl<24}});
+    const sl=Math.hypot(tip[0]-ps[0],tip[1]-ps[1]);if(sl<16){/* this axis points at (or away from) the camera: show it as a short diagonal arrow so all three axes are always visible and grabbable */tip[0]=ps[0]-.707*26;tip[1]=ps[1]+.707*26}
+    return{tip,ring,ez:view(e[0],e[1],e[2])[2],stub:sl<16}});
    draw.gz={px:ps[0],py:ps[1],L,ax,zd:ortho?dist:pv[2]+dist};
    /* Maya-style plane handles: a small square between two axes moves in that plane (coloured by the axis it does not move along) */
-   if(xe()==='move'){draw.gz.pl=[[1,2],[0,2],[0,1]].map(([a,b],n)=>{const A=ax[a],B=ax[b];if(A.stub||B.stub)return null;const c=[ps[0]+(A.tip[0]-ps[0])*.32+(B.tip[0]-ps[0])*.32,ps[1]+(A.tip[1]-ps[1])*.32+(B.tip[1]-ps[1])*.32];g.globalAlpha=.75;g.fillStyle=cols[n];g.fillRect(c[0]-6,c[1]-6,12,12);g.globalAlpha=1;g.strokeStyle=drag&&drag.gz&&drag.gz.p===n?'#fff':'rgba(0,0,0,.5)';g.lineWidth=1;g.strokeRect(c[0]-6,c[1]-6,12,12);return{c,a,b}})}
-   ax.forEach((A,k)=>{g.strokeStyle=cols[k];g.fillStyle=cols[k];g.lineWidth=drag&&drag.gz&&drag.gz.k===k?4.5:2.5;
-    if(xe()==='scale'){g.beginPath();g.moveTo(ps[0],ps[1]);g.lineTo(A.tip[0],A.tip[1]);g.stroke();g.fillRect(A.tip[0]-5,A.tip[1]-5,10,10)}
+   if(xe()==='move'){draw.gz.pl=[[1,2],[0,2],[0,1]].map(([a,b],n)=>{const A=ax[a],B=ax[b];if(A.stub||B.stub)return null;const c=[ps[0]+(A.tip[0]-ps[0])*.32+(B.tip[0]-ps[0])*.32,ps[1]+(A.tip[1]-ps[1])*.32+(B.tip[1]-ps[1])*.32];g.globalAlpha=.75;g.fillStyle=cols[n];g.fillRect(c[0]-4,c[1]-4,8,8);g.globalAlpha=1;g.strokeStyle=drag&&drag.gz&&drag.gz.p===n?'#fff':'rgba(0,0,0,.5)';g.lineWidth=1;g.strokeRect(c[0]-4,c[1]-4,8,8);return{c,a,b}})}
+   ax.forEach((A,k)=>{g.strokeStyle=cols[k];g.fillStyle=cols[k];g.lineWidth=drag&&drag.gz&&drag.gz.k===k?3.5:2;
+    if(xe()==='scale'){g.beginPath();g.moveTo(ps[0],ps[1]);g.lineTo(A.tip[0],A.tip[1]);g.stroke();g.fillRect(A.tip[0]-3.5,A.tip[1]-3.5,7,7)}
     else if(xe()==='move'){g.beginPath();g.moveTo(ps[0],ps[1]);g.lineTo(A.tip[0],A.tip[1]);g.stroke();
-     const an=Math.atan2(A.tip[1]-ps[1],A.tip[0]-ps[0]),tx=A.tip[0],ty=A.tip[1];g.beginPath();g.moveTo(tx+Math.cos(an)*11,ty+Math.sin(an)*11);g.lineTo(tx+Math.cos(an+2.5)*8,ty+Math.sin(an+2.5)*8);g.lineTo(tx+Math.cos(an-2.5)*8,ty+Math.sin(an-2.5)*8);g.closePath();g.fill()}
+     const an=Math.atan2(A.tip[1]-ps[1],A.tip[0]-ps[0]),tx=A.tip[0],ty=A.tip[1];g.beginPath();g.moveTo(tx+Math.cos(an)*8,ty+Math.sin(an)*8);g.lineTo(tx+Math.cos(an+2.5)*6,ty+Math.sin(an+2.5)*6);g.lineTo(tx+Math.cos(an-2.5)*6,ty+Math.sin(an-2.5)*6);g.closePath();g.fill()}
     else{g.beginPath();A.ring.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.stroke();g.lineWidth=1;g.globalAlpha=.55;g.beginPath();g.moveTo(ps[0],ps[1]);g.lineTo(A.tip[0],A.tip[1]);g.stroke();g.globalAlpha=1}
-    {const dx=A.tip[0]-ps[0],dy=A.tip[1]-ps[1],dl=Math.hypot(dx,dy)||1;g.font='bold 12px system-ui,sans-serif';g.textAlign='center';g.textBaseline='middle';g.lineWidth=3;g.strokeStyle='rgba(0,0,0,.75)';g.strokeText('XYZ'[k],A.tip[0]+dx/dl*14,A.tip[1]+dy/dl*14);g.fillStyle=cols[k];g.fillText('XYZ'[k],A.tip[0]+dx/dl*14,A.tip[1]+dy/dl*14);g.textAlign='left';g.textBaseline='alphabetic'}});
-   if(xe()==='scale'){g.fillStyle='#fff';g.fillRect(ps[0]-6,ps[1]-6,12,12);g.strokeStyle='#888';g.lineWidth=1;g.strokeRect(ps[0]-6,ps[1]-6,12,12)}else if(xe()==='move'){g.fillStyle='#ffe066';g.fillRect(ps[0]-6,ps[1]-6,12,12);g.strokeStyle='#5a4a00';g.lineWidth=1;g.strokeRect(ps[0]-6,ps[1]-6,12,12)}else{g.beginPath();g.arc(ps[0],ps[1],3.5,0,TAU);g.fillStyle='#fff';g.fill()}}}
+    {const dx=A.tip[0]-ps[0],dy=A.tip[1]-ps[1],dl=Math.hypot(dx,dy)||1;g.font='bold 10px system-ui,sans-serif';g.textAlign='center';g.textBaseline='middle';g.lineWidth=3;g.strokeStyle='rgba(0,0,0,.75)';g.strokeText('XYZ'[k],A.tip[0]+dx/dl*10,A.tip[1]+dy/dl*10);g.fillStyle=cols[k];g.fillText('XYZ'[k],A.tip[0]+dx/dl*10,A.tip[1]+dy/dl*10);g.textAlign='left';g.textBaseline='alphabetic'}});
+   if(xe()==='scale'){g.fillStyle='#fff';g.fillRect(ps[0]-4,ps[1]-4,8,8);g.strokeStyle='#888';g.lineWidth=1;g.strokeRect(ps[0]-4,ps[1]-4,8,8)}else if(xe()==='move'){g.fillStyle='#ffe066';g.fillRect(ps[0]-4,ps[1]-4,8,8);g.strokeStyle='#5a4a00';g.lineWidth=1;g.strokeRect(ps[0]-4,ps[1]-4,8,8)}else{g.beginPath();g.arc(ps[0],ps[1],3.5,0,TAU);g.fillStyle='#fff';g.fill()}}}
  if((sculptOn||wpOn)&&sPos&&!draw.hed){const bs=wpOn?wpSize:sSize;g.strokeStyle=acc;g.lineWidth=1.5;g.beginPath();g.arc(sPos.x,sPos.y,bs,0,TAU);g.stroke();g.globalAlpha=.5;g.beginPath();g.arc(sPos.x,sPos.y,bs*.5,0,TAU);g.stroke();g.globalAlpha=1}
  if(selFilt==='center'&&!editMode&&!sculptOn&&!paintOn)centers.forEach((c,i)=>{if(c[0]<-1e8)return;g.fillStyle=(i===sel||osel.has(objs[i]))?'#ff7a1a':'#ffd24a';g.strokeStyle='#222';g.lineWidth=1;g.beginPath();g.arc(c[0],c[1],5,0,TAU);g.fill();g.stroke()});
  if(symEdit&&objs[sel]){const lab=symView?'View '+'XYZ'[symAxis()]:{ox:'Object X',oy:'Object Y',oz:'Object Z',wx:'World X',wy:'World Y',wz:'World Z',topo:'Topology'}[symMode]||('Object '+'XYZ'[symAxis()]);g.font='600 12px system-ui,sans-serif';g.textAlign='center';g.fillStyle='#fff';g.fillText('Symmetry: '+lab,W/2,18);g.textAlign='left'}
@@ -1777,10 +1778,11 @@ function objXform(dx,dy){const o=objs[sel];if(!o)return;if(xe()==='scale'){scale
  if(xe()==='move'){const k=(ortho?dist:drag.ot.z+dist)/draw.F,w=axisC(unview(dx*k,-dy*k,0));moveSelObjs(w)}
  else{const k=.01;let R;if(axisK!==null){const e=[0,0,0];e[axisK]=1;R=axisRot(e,dx*k)}else R=mulM(axisRot(unview(0,1,0),-dx*k),axisRot(unview(1,0,0),-dy*k));o.rot=eulerOf(mulM(R,rotMat(o.rot)))}}
 /* ---- on-screen gizmo: arrows (move) and rings (rotate) in world X/Y/Z ---- */
-function gizmoHit(x,y){const g=draw.gz;if(!g)return null;if((xe()==='scale'||xe()==='move')&&Math.hypot(x-g.px,y-g.py)<10)return{k:3};
- if(xe()==='move'&&g.pl)for(let n=0;n<3;n++){const P=g.pl[n];if(P&&Math.abs(x-P.c[0])<8&&Math.abs(y-P.c[1])<8)return{k:-1,p:n,a:P.a,b:P.b}}let best=null,bd=9;
+/* the transform gizmo is kept small (GZL pixels per arrow) so it covers few points; it is grabbed only on its centre square, plane squares and the outer part of each arrow */
+function gizmoHit(x,y){const g=draw.gz;if(!g)return null;if((xe()==='scale'||xe()==='move')&&Math.hypot(x-g.px,y-g.py)<6)return{k:3};
+ if(xe()==='move'&&g.pl)for(let n=0;n<3;n++){const P=g.pl[n];if(P&&Math.abs(x-P.c[0])<5.5&&Math.abs(y-P.c[1])<5.5)return{k:-1,p:n,a:P.a,b:P.b}}let best=null,bd=6;
  g.ax.forEach((A,k)=>{let d;
-  if(xe()==='move'||xe()==='scale'){const vx=A.tip[0]-g.px,vy=A.tip[1]-g.py,l2=vx*vx+vy*vy||1,t=Math.max(0,Math.min(1,((x-g.px)*vx+(y-g.py)*vy)/l2));d=Math.hypot(x-(g.px+vx*t),y-(g.py+vy*t))}
+  if(xe()==='move'||xe()==='scale'){const vx=A.tip[0]-g.px,vy=A.tip[1]-g.py,l2=vx*vx+vy*vy||1,t=Math.max(0,Math.min(1.15,((x-g.px)*vx+(y-g.py)*vy)/l2));d=t<.35?1e9:Math.hypot(x-(g.px+vx*Math.min(1,t)),y-(g.py+vy*Math.min(1,t)))}
   else{d=1e9;A.ring.forEach(p=>{d=Math.min(d,Math.hypot(p[0]-x,p[1]-y))})}
   if(d<bd){bd=d;best={k}}});return best}
 function movePts0(w){const so=objs[sel],en=editNode(so);if(!en)return;const l=wl(so,w);

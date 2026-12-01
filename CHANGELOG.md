@@ -4,6 +4,10 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v216 — Smaller transform gizmo
+- The Move, Rotate and Scale gizmo is about 40% smaller (arrows 44 px instead of 70), with smaller arrowheads, center square, plane squares, labels and rotate rings, so it covers fewer points.
+- It's only grabbed on its center square, its plane squares and the outer part of each arrow. A click on a point near the middle of an arrow picks the point.
+
 ## v215 — Removed Multi-Cut and Round buttons
 - Removed the **Multi-Cut** and **Round** buttons from the Modeling tools shelf.
 
