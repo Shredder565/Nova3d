@@ -4,6 +4,9 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v215 — Removed Multi-Cut and Round buttons
+- Removed the **Multi-Cut** and **Round** buttons from the Modeling tools shelf.
+
 ## v214 — Choose which window's rotoscope to change
 - Rotoscope tab: new **Modify: Window 1 / Window 2** choice (window 1 is the left window, window 2 the right). Load image, Move / Scale, Visible, Remove, Scale rotoscope and the Opacity, Size and position sliders all act on the chosen window's image. Before, they acted on whichever window you last clicked in.
 - **Scale rotoscope** now resizes the chosen window's image to match the other window's: same height for front and side views, lined up. Fixed: it used to use the last-clicked window as the reference, so choosing it from window 1 could leave window 2 unchanged.
