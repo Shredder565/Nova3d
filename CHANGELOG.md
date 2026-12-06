@@ -4,6 +4,13 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v219 — Clean, round 2: no fans, color shapes kept
+- **Fans removed:** when Clean cut big faces into quads, it could run several lines from one point, making fans where 6–8 lines meet. New lines now avoid crowded points. A new step also eases any point with 6 or more lines, moving one line at a time to a neighbour until no point has more than 5. This includes fans that were already in the model, like the one on the turtle's face. On the turtle: 28 fan points before, 0 after.
+- **Folds removed:** a point inside the surface with only two lines, where two quads are folded around it, is removed and the two quads become one (26 on the turtle).
+- **Color shapes kept:** borders between face colors, like eye outlines and bandana edges, are treated as feature lines that only slide along themselves. Even spacing no longer turns a round eye into a square. Quads of different colors are never merged.
+- **Ridges kept:** edges that fold more than 35° (previously 55°) count as creases, so softer ridges like the bandana edge aren't flattened.
+- **Even spacing** in the Clean card now goes up to 2 for extra passes.
+
 ## v218 — Clean
 - New **Clean** button (Modeling tools, next to Relax). It does three things, in order:
   1. **Dead ends and tidying:** lines that stop inside a face are carried straight across to finish their connection. Points sitting on top of each other are merged, and broken or duplicate faces are removed.

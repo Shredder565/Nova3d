@@ -549,7 +549,7 @@ function cleanMesh(m,opt){opt=opt||{};
  const nbrs=()=>{const N=P.map(()=>new Set());F.forEach(f=>{if(!f)return;for(let k=0;k<f.length;k++){const a=f[k],b=f[(k+1)%f.length];N[a].add(b);N[b].add(a)}});return N};
  const tm={t0:Date.now()};
  /* ---- 2a. pair triangles that share an edge into quads (best shaped pairs first) ---- */
- edges();{const C=[];E.forEach((L,q)=>{if(L.length!==2)return;const[a,b]=L;if(F[a].length!==3||F[b].length!==3)return;const x=Math.floor(q/4194304),y=q%4194304;
+ edges();{const C=[];E.forEach((L,q)=>{if(L.length!==2)return;const[a,b]=L;if(F[a].length!==3||F[b].length!==3)return;if(opt.fg&&opt.fg[S[a]]!==opt.fg[S[b]])return;const x=Math.floor(q/4194304),y=q%4194304;
    const ta=F[a],tb=F[b],oa=ta.find(v=>v!==x&&v!==y),ob=tb.find(v=>v!==x&&v!==y);const k=ta.indexOf(oa),quad=[oa,ta[(k+1)%3],ob,ta[(k+2)%3]];
    const na=fN(ta),nb=fN(tb);let sc=dot(na,nb);const ang=quad.map((v,i)=>{const p=P[v],u=nrm(sub(P[quad[(i+3)%4]],p)),w=nrm(sub(P[quad[(i+1)%4]],p));return Math.acos(Math.max(-1,Math.min(1,dot(u,w))))});
    if(Math.max(...ang)>2.9)return;sc-=ang.reduce((s,t)=>s+Math.abs(t-Math.PI/2),0)*.3;C.push({a,b,quad,sc})});
@@ -581,16 +581,35 @@ function cleanMesh(m,opt){opt=opt||{};
    let per=0;for(let k=0;k<g.length;k++)per+=len(sub(P[g[k]],P[g[(k+1)%g.length]]));const me=per/g.length;let best=null;
    const ev=g.length%2===0;for(let i=0;i<g.length;i++)for(let s=2;s<=g.length-2;s++){if(ev&&s%2===0)continue;if(!ev&&(s<3&&g.length>5))continue;const j=(i+s)%g.length;
     const mx=(Q[i][0]+Q[j][0])/2,my=(Q[i][1]+Q[j][1])/2;if(!inside(mx,my))continue;let ok=true;for(let k=0;k<g.length&&ok;k++){const l=(k+1)%g.length;if(k===i||l===i||k===j||l===j)continue;if(X(Q[i],Q[j],Q[k],Q[l]))ok=false}if(!ok)continue;
-    const L=len(sub(P[g[j]],P[g[i]]))/me,bal=Math.abs(s-g.length/2)/g.length;const sc=Math.max(0,cont(g,i,j))+Math.max(0,cont(g,j,i))-.35*L-.6*bal;if(!best||sc>best.sc)best={i,j,sc}}
+    const L=len(sub(P[g[j]],P[g[i]]))/me,bal=Math.abs(s-g.length/2)/g.length,vp=Math.max(0,(N[g[i]]?N[g[i]].size:0)-3)+Math.max(0,(N[g[j]]?N[g[j]].size:0)-3);const sc=Math.max(0,cont(g,i,j))+Math.max(0,cont(g,j,i))-.35*L-.6*bal-.45*vp;if(!best||sc>best.sc)best={i,j,sc}}
    if(!best){out.push(g);st.left++;continue}const A1=[],B1=[];for(let t=best.i;;t=(t+1)%g.length){A1.push(g[t]);if(t===best.j)break}for(let t=best.j;;t=(t+1)%g.length){B1.push(g[t]);if(t===best.i)break}
-   if(cont(g,best.i,best.j)>.7||cont(g,best.j,best.i)>.7)st.deadEnds++;work.push(A1,B1)}
+   if(cont(g,best.i,best.j)>.7||cont(g,best.j,best.i)>.7)st.deadEnds++;N[g[best.i]].add(g[best.j]);N[g[best.j]].add(g[best.i]);work.push(A1,B1)}
   out.forEach((g,k)=>{if(k===0)F[fi]=g;else{F.push(g);S.push(S[fi])}});st.split++};
  F.forEach((f,fi)=>{if(f&&f.length>4)splitEven(fi)});
  /* compact */{const F2=[],S2=[];F.forEach((f,i)=>{if(f){F2.push(f);S2.push(S[i])}});F=F2;S=S2}
+ /* ---- 2c'. doublets: a point inside the surface with only two lines (two quads folded around it) is removed and the two quads become one ---- */
+ {st.doublets=0;for(let round=0;round<4;round++){edges();const Nb=nbrs();let ch=0;const touched=new Set();
+   for(let pv=0;pv<P.length;pv++){if(Nb[pv].size!==2)continue;const[x,y]=[...Nb[pv]];const L1=E.get(EK(pv,x)),L2=E.get(EK(pv,y));if(!L1||!L2||L1.length!==2||L2.length!==2)continue;
+    const fs=[...new Set(L1.concat(L2))];if(fs.length!==2||fs.some(t=>touched.has(t)))continue;if(opt.fg&&opt.fg[S[fs[0]]]!==opt.fg[S[fs[1]]])continue;const[A,B]=fs.map(t=>F[t]);if(!A||!B||A.length!==4||B.length!==4)continue;
+    const a=A.find(t=>t!==pv&&t!==x&&t!==y),b=B.find(t=>t!==pv&&t!==x&&t!==y);if(a===undefined||b===undefined||a===b)continue;
+    /* keep A's winding: A goes ...x,pv,y... or ...y,pv,x...; the merged quad replaces pv by b */ const q=A.map(t=>t===pv?b:t);if(new Set(q).size!==4)continue;
+    F[fs[0]]=q;F[fs[1]]=null;touched.add(fs[0]);touched.add(fs[1]);ch++;st.doublets++}
+   if(!ch)break;const F2=[],S2=[];F.forEach((f,i)=>{if(f){F2.push(f);S2.push(S[i])}});F=F2;S=S2}}
+ /* ---- 2d. fans: a point where 6 or more lines meet is eased by moving one of its lines at a time to a neighbouring point (the two quads beside the line are re-cut the other way) until no point has more than 5 ---- */
+ {st.poles=0;for(let round=0;round<6;round++){edges();const Nb=nbrs();let changed=0;const touched=new Set();
+   for(let pv=0;pv<P.length;pv++){if(Nb[pv].size<6||touched.has(pv))continue;
+    let best=null;Nb[pv].forEach(o=>{const L=E.get(EK(pv,o));if(!L||L.length!==2)return;const[f1,f2]=L;if(touched.has(f1)||touched.has(f2))return;if(opt.fg&&opt.fg[S[f1]]!==opt.fg[S[f2]])return;const A=F[f1],B=F[f2];if(!A||!B||A.length!==4||B.length!==4)return;
+     /* the two quads joined into a hexagon without the line pv-o: A = u,w,a2,a3 and B = w,u,b2,b3 give w,a2,a3,u,b2,b3 */
+     let k=-1;for(let t=0;t<4;t++){const x=A[t],y=A[(t+1)%4];if((x===pv&&y===o)||(x===o&&y===pv)){k=t;break}}if(k<0)return;const u=A[k],w=A[(k+1)%4];
+     let j=-1;for(let t=0;t<4;t++)if(B[t]===w&&B[(t+1)%4]===u){j=t;break}if(j<0)return;const hex=[w,A[(k+2)%4],A[(k+3)%4],u,B[(j+2)%4],B[(j+3)%4]];if(new Set(hex).size!==6)return;
+     for(let c=1;c<3;c++){const x=hex[c],y=hex[c+3];if(x===pv||y===pv||Nb[x].has(y))continue;const vx=Nb[x].size+1,vy=Nb[y].size+1;if(vx>5||vy>5)continue;
+      const sc=-(vx+vy)-len(sub(P[x],P[y]))/(len(sub(P[pv],P[o]))||1)*.5;if(!best||sc>best.sc)best={sc,f1,f2,q1:[hex[c],hex[c+1],hex[c+2],hex[c+3]],q2:[hex[c+3],hex[(c+4)%6],hex[(c+5)%6],hex[c]],x,y,o}}});
+    if(!best)continue;F[best.f1]=best.q1;F[best.f2]=best.q2;touched.add(best.f1);touched.add(best.f2);touched.add(pv);touched.add(best.x);touched.add(best.y);touched.add(best.o);changed++;st.poles++}
+   if(!changed)break}}
  F.forEach(f=>{if(f.length!==4)st.left++});
  tm.topo=Date.now()-tm.t0;
  /* ---- 3. even spacing: every point slides over the surface toward the middle of its neighbours, then is put back on the original surface, so the lines spread evenly and the shape stays ---- */
- const it=Math.round(Math.max(0,Math.min(1,opt.even===undefined?1:opt.even))*25);
+ const it=Math.round(Math.max(0,Math.min(2,opt.even===undefined?1:opt.even))*25);
  if(it>0){
   let mnx=1e9,mny=1e9,mnz=1e9,mxx=-1e9,mxy=-1e9,mxz=-1e9;T0.forEach(t=>t.forEach(p=>{mnx=Math.min(mnx,p[0]);mny=Math.min(mny,p[1]);mnz=Math.min(mnz,p[2]);mxx=Math.max(mxx,p[0]);mxy=Math.max(mxy,p[1]);mxz=Math.max(mxz,p[2])}));
   N=nbrs();let el=0,ec=0;N.forEach((s,i)=>s.forEach(j=>{if(j>i){el+=len(sub(P[i],P[j]));ec++}}));el/=Math.max(1,ec);const cs=Math.max(el*1.1,1e-4),G=new Map(),ck=(x,y,z)=>x+','+y+','+z;
@@ -603,7 +622,7 @@ function cleanMesh(m,opt){opt=opt||{};
    for(let r=1;r<=3&&!bq;r++){for(let x=c[0]-r;x<=c[0]+r;x++)for(let y=c[1]-r;y<=c[1]+r;y++)for(let z=c[2]-r;z<=c[2]+r;z++){const L=G.get(ck(x,y,z));if(!L)continue;for(const ti of L){const t=T0[ti],q=cpt(p,t[0],t[1],t[2]),d=dot(sub(q,p),sub(q,p));if(d<bd){bd=d;bq=q}}}}return bq||p};
   /* which points may move, and how: open borders and sharp creases only slide along themselves; corners and tangles stay put */
   edges();const kind=new Int8Array(P.length),line=P.map(()=>[]),FN=F.map(fN);
-  E.forEach((L,q)=>{const a=Math.floor(q/4194304),b=q%4194304;let hard=false;if(L.length!==2)hard=true;else if(dot(FN[L[0]],FN[L[1]])<Math.cos(55*Math.PI/180))hard=true;if(hard){line[a].push(b);line[b].push(a)}if(L.length>2){kind[a]=2;kind[b]=2}});
+  const fg=opt.fg||null,grp=fi=>fg?fg[S[fi]]:0;E.forEach((L,q)=>{const a=Math.floor(q/4194304),b=q%4194304;let hard=false;if(L.length!==2)hard=true;else if(dot(FN[L[0]],FN[L[1]])<Math.cos(35*Math.PI/180))hard=true;else if(fg&&grp(L[0])!==grp(L[1]))hard=true;if(hard){line[a].push(b);line[b].push(a)}if(L.length>2){kind[a]=2;kind[b]=2}});
   line.forEach((l,i)=>{if(kind[i]===2)return;if(l.length===0)kind[i]=0;else if(l.length===2)kind[i]=1;else kind[i]=2});
   const sel=opt.only&&opt.only.length?new Set(opt.only.filter(i=>i>=0&&i<rp.length&&rp[i]>=0).map(i=>rp[i])):null;const used=new Uint8Array(P.length);F.forEach(f=>f.forEach(v=>used[v]=1));
   const Nn=N.map(s=>[...s]),VN=P.map(()=>[0,0,0]);
@@ -618,15 +637,15 @@ function cleanMesh(m,opt){opt=opt||{};
    for(let i=0;i<P.length;i++){if(NP[i]!==P[i]&&(NP[i][0]!==P[i][0]||NP[i][1]!==P[i][1]||NP[i][2]!==P[i][2]))P[i]=kind[i]===0?(snapNow?proj(NP[i]):NP[i]):onSeg(NP[i]);VN[i]=[0,0,0]}}
   st.moved=used.reduce((s,u,i)=>s+(u&&kind[i]!==2&&(!sel||sel.has(i))?1:0),0)}
  tm.all=Date.now()-tm.t0;st.ms=tm;return{v:P,f:F,src:S,stats:st}}
-
-FOPS.Clean={p:{even:[1,0,1,.05]},fn:(m,p,n)=>{if(!m.f.length)return m;const r=cleanMesh(m,{even:p.even,only:n.fl||null});n._st=r.stats;return{v:r.v,f:r.f,src:r.src}}};
+FOPS.Clean={p:{even:[1,0,2,.05]},fn:(m,p,n)=>{if(!m.f.length)return m;const r=cleanMesh(m,{even:p.even,only:n.fl||null,fg:n.fg&&n.fg.length===m.f.length?n.fg:null});n._st=r.stats;return{v:r.v,f:r.f,src:r.src}}};
 function cleanTopo(){const o=objs[sel];if(!o){toast('Select an object first');return}const m=evaluate(o);if(!m.f.length){toast('Nothing to clean');return}
  if(m.f.length>60000){toast('This model has '+m.f.length.toLocaleString()+' faces; Clean works best below 60,000. Freeze or reduce detail first.');return}
  const en=editNode(o),fl=editMode&&en&&en.rep?[...(sub==='face'?facePts(en):sub==='edge'&&selEdges.size?new Set([...selEdges].flatMap(k=>k.split('_').map(Number))):selPts)]:[];
- const nn=mk('Clean');nn.fl=fl.length?fl:null;placeNode(o,nn);dirtyFrom(o,o.nodes.indexOf(nn));selPts.clear();if(typeof selEdges!=='undefined')selEdges.clear();
+ const nn=mk('Clean');nn.fl=fl.length?fl:null;{/* colour groups of the faces going in: borders between colours are kept as feature lines */const ids=new Map();nn.fg=m.f.map((_,i)=>{const c=((o.fc&&o.fc[i])||o.color||'').toLowerCase();let k=ids.get(c);if(k===undefined){k=ids.size;ids.set(c,k)}return k})}placeNode(o,nn);dirtyFrom(o,o.nodes.indexOf(nn));selPts.clear();if(typeof selEdges!=='undefined')selEdges.clear();
  let r;try{r=evaluate(o)}catch(e){o.nodes.splice(o.nodes.indexOf(nn),1);dirtyFrom(o,0);all();toast('Clean failed: '+(e.message||e));return}all();
  const st=nn._st||{},q=r.f.filter(f=>f.length===4).length,non=r.f.length-q,parts=[];
  if(st.removed||st.merged)parts.push('tidied '+((st.removed||0)+(st.merged||0))+' broken face'+(((st.removed||0)+(st.merged||0))>1?'s / points':' / point'));
+ if(st.doublets||st.poles)parts.push('untangled '+((st.doublets||0)+(st.poles||0))+' fan / fold point'+(((st.doublets||0)+(st.poles||0))>1?'s':''));
  if(st.deadEnds||st.carried)parts.push('finished '+((st.deadEnds||0)+(st.carried||0))+' dead-end line'+(((st.deadEnds||0)+(st.carried||0))>1?'s':''));
  if(st.paired||st.split)parts.push('turned '+((st.paired||0)+(st.split||0))+' triangle'+(((st.paired||0)+(st.split||0))>1?'s / n-gons':' / n-gon')+' into quads');
  parts.push((fl.length?'evened the spacing of the selected points':'evened the line spacing')+' without changing the shape');
@@ -2305,10 +2324,10 @@ function meshTok(m){let id=MID.get(m);if(!id){id=++mseq;MID.set(m,id)}MREG.set(i
 function meshMem(){let t=0;MREG.forEach(m=>{t+=(m.v.length+m.f.length)*50});return t}
 function pruneMeshes(){if(!MREG.size&&!WREG.size)return;const um=new Set(),uw=new Set(),sc=x=>{const re=/"\$([MW])":(\d+)/g;let r;while((r=re.exec(x)))(r[1]==='M'?um:uw).add(+r[2])};undoSt.forEach(sc);redoSt.forEach(sc);sc(lastSnap);if(curFile&&curFile.saved)sc(curFile.saved);[...MREG.keys()].forEach(k=>{if(!um.has(k))MREG.delete(k)});[...WREG.keys()].forEach(k=>{if(!uw.has(k))WREG.delete(k)})}
 function snap(full){objs.forEach(o=>{try{evaluate(o)}catch(_){}});return JSON.stringify({v:1,rig:rig.joints,rigm:rig.meta,anim:anim&&Object.keys(anim.keys).length?anim:undefined,groups:groups,cams:cams,objs:objs.map(o=>({g:o.g||0,hid:!!o.hid,name:o.name,pos:o.pos,rot:o.rot,sc:o.sc||[1,1,1],color:o.color,fc:o.fc,hf:o.hf&&Object.keys(o.hf).length?o.hf:undefined,cl:o.cl&&o.cl.length?o.cl:undefined,sh:o.sh&&Object.keys(o.sh).length?o.sh:undefined,cnm:o.cnm&&Object.keys(o.cnm).length?o.cnm:undefined,dm:o.dm,op:o.op,
- nodes:o.nodes.filter(n=>!(n.type==='Edit'&&!Object.keys(n.off).length)).map(n=>({type:n.type,on:n.on,p:n.p,off:n.off,fl:n.fl,edge:n.edge||null,mesh:n.mesh?(full||n.mesh.v.length+n.mesh.f.length<BIGM?n.mesh:meshTok(n.mesh)):null,path:n.path||null,pairs:n.pairs||null,t:n.t!=null?n.t:undefined,sw:n.type==='Skin'&&n.sw&&!n.sw.auto?(full?swPack(n.sw):swTok(n.sw)):undefined}))}))})}
+ nodes:o.nodes.filter(n=>!(n.type==='Edit'&&!Object.keys(n.off).length)).map(n=>({type:n.type,on:n.on,p:n.p,off:n.off,fl:n.fl,edge:n.edge||null,mesh:n.mesh?(full||n.mesh.v.length+n.mesh.f.length<BIGM?n.mesh:meshTok(n.mesh)):null,path:n.path||null,pairs:n.pairs||null,t:n.t!=null?n.t:undefined,fg:n.fg||undefined,sw:n.type==='Skin'&&n.sw&&!n.sw.auto?(full?swPack(n.sw):swTok(n.sw)):undefined}))}))})}
 function restore(s){const sc=JSON.parse(s);if(!sc||!Array.isArray(sc.objs))throw new Error('bad scene');
  const next=sc.objs.map(o=>({g:o.g||0,hid:!!o.hid,name:o.name||'Object',pos:o.pos||[0,0,0],rot:o.rot||[0,0,0],sc:o.sc||[1,1,1],hue:0,color:o.color||'#3aa393',fc:o.fc||{},hf:o.hf||{},sh:o.sh&&typeof o.sh==='object'?o.sh:undefined,cl:Array.isArray(o.cl)?o.cl.map(c=>({name:String(c.name||'Cluster'),f:(c.f||[]).filter(Number.isInteger)})):[],cnm:o.cnm||{},dm:o.dm,op:o.op,
-  nodes:(o.nodes||[]).filter(n=>TY[n.type]).map(n=>{const k=mk(n.type);Object.assign(k.p,n.p||{});k.on=n.on!==false;if(n.off)k.off=n.off;k.fl=n.fl||null;if(n.edge)k.edge=n.edge;if(n.mesh){if(n.mesh.$M){k.mesh=MREG.get(n.mesh.$M);if(!k.mesh)throw new Error('bad scene')}else k.mesh=n.mesh}if(n.path)k.path=n.path;if(n.pairs)k.pairs=n.pairs;if(typeof n.t==='number')k.t=n.t;else if(n.type==='AddVertex'){k.t=.5;k.tMiss=true}if(n.sw){k.sw=n.sw.$W?WREG.get(n.sw.$W):swUnpack(n.sw);if(!k.sw)throw new Error('bad scene')}return k})}));
+  nodes:(o.nodes||[]).filter(n=>TY[n.type]).map(n=>{const k=mk(n.type);Object.assign(k.p,n.p||{});k.on=n.on!==false;if(n.off)k.off=n.off;k.fl=n.fl||null;if(n.edge)k.edge=n.edge;if(n.mesh){if(n.mesh.$M){k.mesh=MREG.get(n.mesh.$M);if(!k.mesh)throw new Error('bad scene')}else k.mesh=n.mesh}if(n.path)k.path=n.path;if(n.pairs)k.pairs=n.pairs;if(Array.isArray(n.fg))k.fg=n.fg;if(typeof n.t==='number')k.t=n.t;else if(n.type==='AddVertex'){k.t=.5;k.tMiss=true}if(n.sw){k.sw=n.sw.$W?WREG.get(n.sw.$W):swUnpack(n.sw);if(!k.sw)throw new Error('bad scene')}return k})}));
  if(!next.every(o=>o.nodes.length&&GEN[o.nodes[0].type]))throw new Error('bad scene');
  objs.length=0;next.forEach(o=>objs.push(o));rig.joints=(sc.rig||[]).map(j=>({...j,rot:j.rot||[0,0,0]}));rig.meta=sc.rigm||null;anim=sc.anim?{fps:24,len:48,frame:0,keys:{},loop:true,ease:'smooth',...sc.anim}:{fps:24,len:48,frame:0,keys:{},loop:true,ease:'smooth'};animRev++;tlStop();groups=(sc.groups||[]).map(g=>({id:g.id,name:g.name,open:g.open!==false}));gid2=groups.reduce((m,g)=>Math.max(m,g.id),0);cams=(sc.cams||[]).map(c=>({name:c.name||'camera',tgt:c.tgt||[0,0,0],yaw:c.yaw||0,pitch:c.pitch||0,dist:c.dist||9,pan:c.pan||[0,0],f:c.f||35}));if(camSel>=cams.length)camSel=-1;if(camAct>=cams.length){camAct=-1;tgt=[0,0,0]}osel.clear();rigSel=-1;sel=Math.min(sel,Math.max(0,objs.length-1));selPts.clear();selEdges.clear();ringPrev=null;all()}
 function commit(){softCache=null;const s=snap();if(s!==lastSnap){undoSt.push(lastSnap);undoSel.push(preSel||selState());if(undoSt.length>100){undoSt.shift();undoSel.shift()}redoSt.length=0;redoSel.length=0;lastSnap=s;while(undoSt.length>1&&undoSt.reduce((a,x)=>a+x.length,0)+lastSnap.length+meshMem()>6e8){undoSt.shift();undoSel.shift();pruneMeshes()}pruneMeshes();if(mrec)mrecTick()}updateFname()}
