@@ -4,6 +4,12 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v223 — Clean simplified: even, smooth lines
+- **Clean** now only moves points and never adds or removes them. Crooked lines are evened out and smoothed so they follow the surface like the lines on a sphere, evenly apart. Small lumps are smoothed away while the overall shape stays. Sharp creases, open borders and color outlines are kept.
+- With points selected, only those move, and the selection stays. Pressing Clean again makes it stronger. The Clean card has **Even spacing**, **Smooth shape** and **Straighten** sliders.
+- The earlier all-in-one cleanup (finish dead ends, everything to quads, untangle fans) is now the **Quad fix** button next to it. Files saved with it before open exactly as they were.
+- Test, a 4×4×6 quad sphere made crooked and lumpy: line bend went from 26° to 4°, spacing variation from 0.31 to 0.15 (a perfect cube-sphere is 0.19), and lumpiness about halved, at the same size. On the TMNT turtle: bend went from 7.6° to 4.8°, and points moved about 0.001 on a 4.2-unit model.
+
 ## v222 — Clean, round 4: all quads, free points gone
 - **All quads:** a leftover 6-sided face that could not be cut cleanly is now cut along its shortest chord. The turtle comes out at 4,396 quads, with no triangles and no other shapes.
 - **Free points deleted:** points that are no longer part of any face are removed. A point inside the surface with only two lines is removed even where the two quads around it have different colors; the merged quad keeps the bigger one's color.

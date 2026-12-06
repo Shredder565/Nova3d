@@ -531,7 +531,7 @@ function cleanMesh(m,opt){opt=opt||{};
  m.f.forEach(f=>f.forEach(i=>{if(rp[i]>=0)return;const k=key(m.v[i]);let c=idm.get(k);if(c===undefined){c=P.length;P.push(m.v[i].slice());idm.set(k,c)}rp[i]=c}));
  const st={removed:0,merged:0,deadEnds:0,paired:0,carried:0,split:0,left:0,moved:0};
  /* points that are practically on top of each other (closer than 2% of a normal edge) become one point */
- {let el=0,ec=0;m.f.forEach(f=>{for(let k=0;k<f.length;k++){const a=P[rp[f[k]]],b=P[rp[f[(k+1)%f.length]]];const d=Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);if(d>0){el+=d;ec++}}});
+ if(!opt.noTopo){let el=0,ec=0;m.f.forEach(f=>{for(let k=0;k<f.length;k++){const a=P[rp[f[k]]],b=P[rp[f[(k+1)%f.length]]];const d=Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);if(d>0){el+=d;ec++}}});
   const thr=(ec?el/ec:1)*.02,G=new Map(),par=P.map((_,i)=>i),fd=i=>{while(par[i]!==i){par[i]=par[par[i]];i=par[i]}return i};
   P.forEach((p,i)=>{const c=[Math.floor(p[0]/thr),Math.floor(p[1]/thr),Math.floor(p[2]/thr)];for(let x=-1;x<=1;x++)for(let y=-1;y<=1;y++)for(let z=-1;z<=1;z++){const L=G.get((c[0]+x)+','+(c[1]+y)+','+(c[2]+z));if(L)L.forEach(j=>{const q=P[j];if(Math.hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2])<thr){const a=fd(i),b=fd(j);if(a!==b){par[Math.max(a,b)]=Math.min(a,b);st.merged++}}})}const k=c.join(',');let L=G.get(k);if(!L)G.set(k,L=[]);L.push(i)});
   for(let i=0;i<rp.length;i++)if(rp[i]>=0)rp[i]=fd(rp[i])}
@@ -542,12 +542,19 @@ function cleanMesh(m,opt){opt=opt||{};
  m.f.forEach((f,fi)=>{let g=f.map(i=>rp[i]);g=g.filter((a,k)=>a!==g[(k+1)%g.length]);
   for(let guard=0;guard<g.length+2&&g.length>=3;guard++){let hit=-1;for(let k=0;k<g.length;k++)if(g[k]===g[(k+2)%g.length]){hit=k;break}if(hit<0)break;g.splice((hit+1)%g.length,1);g=g.filter((a,k)=>a!==g[(k+1)%g.length])}
   if(g.length<3||new Set(g).size!==g.length){st.removed++;return}const kk=g.slice().sort((a,b)=>a-b).join(',');if(seen.has(kk)){st.removed++;return}seen.add(kk);F.push(g);S.push(fi)});
- /* the original surface (as triangles), frozen now so the shape can be kept */ const T0=[];F.forEach(f=>{for(let k=1;k<f.length-1;k++)T0.push([P[f[0]].slice(),P[f[k]].slice(),P[f[k+1]].slice()])});
+ /* the original surface (as triangles), frozen now so the shape can be kept. With Smooth shape on, it is first smoothed a little (sharp creases and open borders stay), so small lumps go away while the overall shape stays */
+ const T0=[];{const sm=Math.max(0,Math.min(1,opt.smooth||0));let Q=P.map(p=>p.slice());
+  if(sm>0){const nb=P.map(()=>new Set()),EC=new Map(),fn=F.map(f=>{let n=[0,0,0];for(let k=0;k<f.length;k++){const u=P[f[k]],w=P[f[(k+1)%f.length]];n[0]+=(u[1]-w[1])*(u[2]+w[2]);n[1]+=(u[2]-w[2])*(u[0]+w[0]);n[2]+=(u[0]-w[0])*(u[1]+w[1])}const l=Math.hypot(n[0],n[1],n[2])||1;return[n[0]/l,n[1]/l,n[2]/l]});
+   F.forEach((f,fi)=>{for(let k=0;k<f.length;k++){const a=f[k],b=f[(k+1)%f.length];nb[a].add(b);nb[b].add(a);const q=a<b?a+'_'+b:b+'_'+a;(EC.get(q)||EC.set(q,[]).get(q)).push(fi)}});
+   const keep=new Uint8Array(P.length);EC.forEach((L,q)=>{const[a,b]=q.split('_').map(Number);if(L.length!==2||(fn[L[0]][0]*fn[L[1]][0]+fn[L[0]][1]*fn[L[1]][1]+fn[L[0]][2]*fn[L[1]][2])<Math.cos(50*Math.PI/180)||(opt.fg&&opt.fg[S[L[0]]]!==opt.fg[S[L[1]]])){keep[a]=1;keep[b]=1}});
+   const NB=nb.map(x=>[...x]),passes=Math.round(sm*10);for(let r=0;r<passes;r++)for(const lam of[.5,-.53]){const R=Q.map(p=>p.slice());for(let i=0;i<Q.length;i++){if(keep[i]||!NB[i].length)continue;let c=[0,0,0];NB[i].forEach(j=>{c[0]+=Q[j][0];c[1]+=Q[j][1];c[2]+=Q[j][2]});const t=1/NB[i].length;R[i]=[Q[i][0]+(c[0]*t-Q[i][0])*lam,Q[i][1]+(c[1]*t-Q[i][1])*lam,Q[i][2]+(c[2]*t-Q[i][2])*lam]}Q=R}}
+  F.forEach(f=>{for(let k=1;k<f.length-1;k++)T0.push([Q[f[0]].slice(),Q[f[k]].slice(),Q[f[k+1]].slice()])})}
  const EK=(a,b)=>a<b?a*4194304+b:b*4194304+a;
  let E=null;const edges=()=>{E=new Map();F.forEach((f,fi)=>{if(!f)return;for(let k=0;k<f.length;k++){const q=EK(f[k],f[(k+1)%f.length]);let L=E.get(q);if(!L)E.set(q,L=[]);L.push(fi)}})};
  const fN=f=>{let n=[0,0,0];for(let k=0;k<f.length;k++){const u=P[f[k]],w=P[f[(k+1)%f.length]];n[0]+=(u[1]-w[1])*(u[2]+w[2]);n[1]+=(u[2]-w[2])*(u[0]+w[0]);n[2]+=(u[0]-w[0])*(u[1]+w[1])}return nrm(n)};
  const nbrs=()=>{const N=P.map(()=>new Set());F.forEach(f=>{if(!f)return;for(let k=0;k<f.length;k++){const a=f[k],b=f[(k+1)%f.length];N[a].add(b);N[b].add(a)}});return N};
  const tm={t0:Date.now()};
+ let N=null;if(!opt.noTopo){
  /* ---- 2a. pair triangles that share an edge into quads (best shaped pairs first) ---- */
  edges();{const C=[];E.forEach((L,q)=>{if(L.length!==2)return;const[a,b]=L;if(F[a].length!==3||F[b].length!==3)return;if(opt.fg&&opt.fg[S[a]]!==opt.fg[S[b]])return;const x=Math.floor(q/4194304),y=q%4194304;
    const ta=F[a],tb=F[b],oa=ta.find(v=>v!==x&&v!==y),ob=tb.find(v=>v!==x&&v!==y);const k=ta.indexOf(oa),quad=[oa,ta[(k+1)%3],ob,ta[(k+2)%3]];
@@ -571,7 +578,7 @@ function cleanMesh(m,opt){opt=opt||{};
    st.carried++;did++;edges()}
   if(!did)break}
  /* ---- 2c. even faces with more than 4 sides are cut into quads; a line that ends at the face's rim (a dead end) is carried straight across ---- */
- edges();let N=nbrs();
+ edges();N=nbrs();
  const cont=(f,i,j)=>{/* how well the chord i->j continues a line that arrives at i from outside the face */const p=P[f[i]],dir=nrm(sub(P[f[j]],p)),inF=new Set(f);let b=-1;N[f[i]].forEach(o=>{if(inF.has(o))return;const d=nrm(sub(p,P[o]));b=Math.max(b,dot(d,dir))});return b};
  const splitEven=(fi)=>{const work=[F[fi]];F[fi]=null;const out=[];let guard=0;
   while(work.length&&guard++<500){const g=work.pop();if(g.length<=4){out.push(g);continue}
@@ -608,6 +615,7 @@ function cleanMesh(m,opt){opt=opt||{};
     if(!best)continue;F[best.f1]=best.q1;F[best.f2]=best.q2;touched.add(best.f1);touched.add(best.f2);touched.add(pv);touched.add(best.x);touched.add(best.y);touched.add(best.o);changed++;st.poles++}
    if(!changed)break}}
  F.forEach(f=>{if(f.length!==4)st.left++});
+ }
  tm.topo=Date.now()-tm.t0;
  /* ---- 3. even spacing: every point slides over the surface toward the middle of its neighbours, then is put back on the original surface, so the lines spread evenly and the shape stays ---- */
  const it=Math.round(Math.max(0,Math.min(2,opt.even===undefined?1:opt.even))*40);
@@ -643,9 +651,24 @@ function cleanMesh(m,opt){opt=opt||{};
    const snapNow=r%4===3||r===it-1;
    for(let i=0;i<P.length;i++){if(NP[i]!==P[i]&&(NP[i][0]!==P[i][0]||NP[i][1]!==P[i][1]||NP[i][2]!==P[i][2]))P[i]=kind[i]===0?(snapNow?proj(NP[i]):NP[i]):onSeg(NP[i]);VN[i]=[0,0,0]}}
   st.moved=used.reduce((s,u,i)=>s+(u&&kind[i]!==2&&(!sel||sel.has(i))?1:0),0)}
+ /* Even mode keeps every point's number: only positions change */
+ if(opt.noTopo&&opt.keepIndex){tm.all=Date.now()-tm.t0;st.ms=tm;return{v:m.v.map((p,i)=>rp[i]>=0?P[rp[i]].slice():p.slice()),f:m.f,src:m.f.map((_,i)=>i),stats:st}}
  /* free points (not part of any face) are deleted */{const use=new Int32Array(P.length).fill(-1),P2=[];F.forEach(f=>f.forEach(v=>{if(use[v]<0){use[v]=P2.length;P2.push(P[v])}}));st.freed=P.length-P2.length;F=F.map(f=>f.map(v=>use[v]));P.length=0;P2.forEach(p=>P.push(p))}
  tm.all=Date.now()-tm.t0;st.ms=tm;return{v:P,f:F,src:S,stats:st}}
 FOPS.Clean={p:{even:[1,0,2,.05],straighten:[.6,0,1,.05]},fn:(m,p,n)=>{if(!m.f.length)return m;const r=cleanMesh(m,{even:p.even,straight:p.straighten,only:n.fl||null,fg:n.fg&&n.fg.length===m.f.length?n.fg:null});n._st=r.stats;return{v:r.v,f:r.f,src:r.src}}};
+/* Clean (simple): only moves points. Crooked lines are evened out and smoothed so they follow the surface like the lines on a sphere, evenly apart,
+   and small lumps are smoothed away; the overall shape, sharp creases, open borders and colour outlines stay. No points or faces are added or removed. */
+FOPS.Even={p:{even:[1,0,2,.05],smooth:[.5,0,1,.05],straighten:[.3,0,1,.05]},fn:(m,p,n)=>{if(!m.f.length)return m;const r=cleanMesh(m,{noTopo:true,keepIndex:true,even:p.even,smooth:p.smooth,straight:p.straighten,only:n.fl||null,fg:n.fg&&n.fg.length===m.f.length?n.fg:null});return{v:r.v,f:r.f,src:r.src}}};
+function evenLines(){const o=objs[sel];if(!o){toast('Select an object first');return}const m=evaluate(o);if(!m.f.length){toast('Nothing to clean');return}
+ if(m.f.length>80000){toast('This model has '+m.f.length.toLocaleString()+' faces. Select the part to clean first (Clean works best below 80,000 faces at once).');return}
+ const en=editNode(o),fl=editMode&&en&&en.rep?[...(sub==='face'?facePts(en):sub==='edge'&&selEdges.size?new Set([...selEdges].flatMap(k=>k.split('_').map(Number))):selPts)]:[];
+ /* pressing Clean again on the same part makes it stronger instead of piling up steps */
+ let last=null;for(let i=o.nodes.length-1;i>0;i--){const n=o.nodes[i];if(n.type==='Edit'&&!Object.keys(n.off).length)continue;last=n;break}
+ const same=last&&last.type==='Even'&&JSON.stringify((last.fl||[]).slice().sort((a,b)=>a-b))===JSON.stringify(fl.slice().sort((a,b)=>a-b));
+ if(same){last.p.even=Math.min(2,+(last.p.even+.5).toFixed(2));last.p.smooth=Math.min(1,+(last.p.smooth+.25).toFixed(2));dirtyFrom(o,o.nodes.indexOf(last))}
+ else{const nn=mk('Even');nn.fl=fl.length?fl:null;const ids=new Map();nn.fg=m.f.map((_,i)=>{const c=((o.fc&&o.fc[i])||o.color||'').toLowerCase();let k=ids.get(c);if(k===undefined){k=ids.size;ids.set(c,k)}return k});placeNode(o,nn);dirtyFrom(o,o.nodes.indexOf(nn))}
+ try{evaluate(o)}catch(e){toast('Clean failed: '+(e.message||e));return}all();
+ toast((fl.length?fl.length+' selected point'+(fl.length>1?'s':''):'Whole object')+': lines evened out and smoothed along the surface, evenly apart; shape, creases, borders and colour outlines kept. No points added or removed.'+(same?' (Stronger: pressed again.)':' Press Clean again for more, or set Even spacing, Smooth shape and Straighten in the Clean card.'),8000)}
 function cleanTopo(){const o=objs[sel];if(!o){toast('Select an object first');return}const m=evaluate(o);if(!m.f.length){toast('Nothing to clean');return}
  if(m.f.length>60000){toast('This model has '+m.f.length.toLocaleString()+' faces; Clean works best below 60,000. Freeze or reduce detail first.');return}
  const en=editNode(o),fl=editMode&&en&&en.rep?[...(sub==='face'?facePts(en):sub==='edge'&&selEdges.size?new Set([...selEdges].flatMap(k=>k.split('_').map(Number))):selPts)]:[];
@@ -657,7 +680,7 @@ function cleanTopo(){const o=objs[sel];if(!o){toast('Select an object first');re
  if(st.deadEnds||st.carried)parts.push('finished '+((st.deadEnds||0)+(st.carried||0))+' dead-end line'+(((st.deadEnds||0)+(st.carried||0))>1?'s':''));
  if(st.paired||st.split)parts.push('turned '+((st.paired||0)+(st.split||0))+' triangle'+(((st.paired||0)+(st.split||0))>1?'s / n-gons':' / n-gon')+' into quads');
  parts.push((fl.length?'evened and straightened the selected lines':'evened the spacing and straightened the lines up-down and left-right')+' without changing the shape');
- toast('Clean: '+parts.join(', ')+'. '+q.toLocaleString()+' quads'+(non?', '+non+' face'+(non>1?'s':'')+' could not be made a quad':'')+'. Set Even spacing and Straighten in the Clean card, or press Clean again for more.',9000)}
+ toast('Quad fix: '+parts.join(', ')+'. '+q.toLocaleString()+' quads'+(non?', '+non+' face'+(non>1?'s':'')+' could not be made a quad':'')+'. Set Even spacing and Straighten in the Clean card, or press Clean again for more.',9000)}
 /* Smooth (like Maya): Catmull-Clark subdivision, 1 division */
 function smoothObj(){const o=objs[sel];if(!o)return;const m=evaluate(o);if(!m.f.length){toast('Nothing to smooth');return}
  if(m.f.reduce((a,f)=>a+f.length,0)*4>2000000){toast('This model is already very dense ('+m.f.length.toLocaleString()+' polygons); smoothing it would make it too heavy.');return}
@@ -2156,7 +2179,8 @@ const CMDS=[
  {g:'Modeling',l:'Smooth surface',k:'Alt+S',en:need,f:smoothObj},
  {g:'Modeling',l:'Relax surface',en:need,f:relaxObj},
  {g:'Modeling',l:'Relax',en:need,f:relaxSharp},
- {g:'Modeling',l:'Clean',en:need,f:cleanTopo},
+ {g:'Modeling',l:'Clean',en:need,f:evenLines},
+ {g:'Modeling',l:'Quad fix',en:need,f:cleanTopo},
  {g:'Modeling',l:'Mirror',k:'Ctrl+Alt+M',en:need,f:mirrorGeo},
  {g:'Modeling',l:'Mirror copy (separate object)',en:need,f:mirrorObj},
  {g:'Modeling',l:'Paint tool (click or drag faces)',k:'B',en:need,f:pick('paint'),on:()=>paintOn},
@@ -3165,7 +3189,7 @@ const SHELVES=[
  {n:'Basic Modeling Tools',rows:[
   {n:'Primitives',items:[{c:'Add cube',t:'Cube',ic:'cube'},{c:'Add sphere',t:'Sphere',ic:'sphere'},{c:'Add torus',t:'Torus',ic:'torus'},{c:'Add trapezoid',t:'Trapezoid',ic:'trap'},{c:'Add teapot',t:'Teapot',ic:'teapot'},{c:'Add tree',t:'Tree',ic:'tree'}]},
   {n:'Transform and scene',items:[{gl:'Tools'},{c:'Select'},{c:'Move',ic:'move'},{c:'Rotate',ic:'rotate'},{c:'Scale',ic:'scale'},{c:'Toggle grid',t:'Grid',ic:'grid'},{sp:1},{gl:'Component'},{c:'Object mode',t:'Object'},{c:'Points',ic:'points'},{c:'Edges',ic:'edges'},{c:'Faces',ic:'faces'},{c:'Clusters',t:'Clusters'},{c:'Symmetrize',t:'Symmetry'},{sp:1},{gl:'Pivot'},{c:'Center pivot',t:'Center Pivot'},{c:'Freeze (delete history)',t:'Freeze'},{c:'Center to object',t:'Center to Object'},{sp:1},{gl:'Axis lock'},{c:'Lock to X axis',t:'X',ic:'axX'},{c:'Lock to Y axis',t:'Y',ic:'axY'},{c:'Lock to Z axis',t:'Z',ic:'axZ'},{c:'World (free move)',t:'World',ic:'world'},{sp:1},{gl:'Scene'},{c:'Hide selected',t:'Hide'},{c:'Unhide all',t:'Unhide'},{c:'Remove object',t:'Remove object'},{c:'Clear selection',t:'Clear'},{c:'Undo'},{c:'Redo'},{c:'Save file',t:'Save'},{c:'Open file',t:'Load'}]},
-  {n:'Modeling tools',items:[{gl:'Mesh'},{c:'Combine'},{c:'Merge',t:'Merge'},{c:'Separate'},{c:'Extract'},{c:'Mirror'},{c:'Smooth surface',t:'Smooth'},{c:'Relax',t:'Relax'},{c:'Clean',t:'Clean'},{c:'Freeze (delete history)',t:'Freeze',ic:'freeze'},{sp:1},{gl:'Components'},{c:'Extrude faces',t:'Extrude'},{c:'Bridge'},{c:'Bevel faces or edges',t:'Bevel'},{c:'Merge points',t:'Merge Points'},{c:'Merge to center',t:'Merge To Center'},{c:'Collapse'},{c:'Duplicate face',t:'Duplicate Face'},{c:'Fill hole',t:'Fill Hole'},{sp:1},{gl:'Tools'},{c:'Knife Area',t:'Knife Area',ic:'karea'},{c:'Add vertex',t:'Add Vertex',ic:'points'},{c:'Group weld',t:'Group Vertex Weld',ic:'bullseye'},{c:'Insert edge loop',t:'Insert Edge Loop'},{c:'Target weld',t:'Target Weld'},{c:'Free Draw',t:'Free Draw',ic:'fdraw'},{sp:1},{gl:'Soft select'},{c:'Soft select',t:'Soft Select',ic:'soft'},{soft:'mode'},{soft:'curve'},{soft:'r'}]},
+  {n:'Modeling tools',items:[{gl:'Mesh'},{c:'Combine'},{c:'Merge',t:'Merge'},{c:'Separate'},{c:'Extract'},{c:'Mirror'},{c:'Smooth surface',t:'Smooth'},{c:'Relax',t:'Relax'},{c:'Clean',t:'Clean'},{c:'Quad fix',t:'Quad fix'},{c:'Freeze (delete history)',t:'Freeze',ic:'freeze'},{sp:1},{gl:'Components'},{c:'Extrude faces',t:'Extrude'},{c:'Bridge'},{c:'Bevel faces or edges',t:'Bevel'},{c:'Merge points',t:'Merge Points'},{c:'Merge to center',t:'Merge To Center'},{c:'Collapse'},{c:'Duplicate face',t:'Duplicate Face'},{c:'Fill hole',t:'Fill Hole'},{sp:1},{gl:'Tools'},{c:'Knife Area',t:'Knife Area',ic:'karea'},{c:'Add vertex',t:'Add Vertex',ic:'points'},{c:'Group weld',t:'Group Vertex Weld',ic:'bullseye'},{c:'Insert edge loop',t:'Insert Edge Loop'},{c:'Target weld',t:'Target Weld'},{c:'Free Draw',t:'Free Draw',ic:'fdraw'},{sp:1},{gl:'Soft select'},{c:'Soft select',t:'Soft Select',ic:'soft'},{soft:'mode'},{soft:'curve'},{soft:'r'}]},
   {n:'Rotoscope',items:[{rwin:1},{c:'Rotoscope: load image',t:'Load image…'},{c:'Rotoscope: move and scale',t:'Move / Scale'},{c:'Rotoscope: show or hide',t:'Visible'},{c:'Rotoscope: remove image',t:'Remove'},{c:'Rotoscope: scale to match',t:'Scale rotoscope'},{roto:'op'},{roto:'size'},{roto:'x'},{roto:'y'},{rname:1}]},
   {n:'File',items:[{c:'New file',t:'New File'},{c:'Open file',t:'Open File'},{c:'Save file',t:'Save'},{c:'Save file as',t:'Save As'},{fname:1},{c:'Export file',t:'Export File'},{c:'Create new model',t:'Create New Model'},{sp:1},{c:'Record video (MP4)',t:'Record',id:'rec'},{sp:1},{symsel:1},{sp:1},{c:'Object wireframe',t:'Wireframe'},{c:'Object shaded',t:'Shaded'},{c:'Object wireframe + shaded',t:'Wireframe + Shaded'},{vp:'op'}]}]},
  {n:'Coloring and Rendering',rows:[
