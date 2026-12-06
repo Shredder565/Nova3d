@@ -4,6 +4,14 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v218 — Clean
+- New **Clean** button (Modeling tools, next to Relax). It does three things, in order:
+  1. **Dead ends and tidying:** lines that stop inside a face are carried straight across to finish their connection. Points sitting on top of each other are merged, and broken or duplicate faces are removed.
+  2. **Everything becomes a quad:** neighbouring triangles are joined, and odd-sided faces are paired by running a new line through the quads between them. Faces with more than 4 sides are cut into quads, continuing the lines that end at their rim.
+  3. **Even spacing:** points slide over the surface until the lines are evenly spaced, then are put back on the original surface so the shape doesn't change. Open borders and sharp creases only slide along themselves.
+- With points selected, only those are re-spaced. Set Even spacing in the Clean card, or press Clean again for more. Undo, colors, clusters and hidden faces all follow.
+- On the TMNT turtle (4,228 faces, 35 triangles and n-gons, crowded lines on one side), it gave 4,420 quads with 1 face left over. Quad stretch, long side ÷ short side, went from 1.96 to 1.65 (median) and from 4.96 to 2.66 (worst 10%). Every point stayed on the original surface. It took about 1.5 s.
+
 ## v217 — Render with wireframe
 - Render 2K tab: new **Render 2K · Wireframe** button. It makes the normal shaded GPU render (lighting, shadows, face colors) with every polygon edge drawn over the model as a thin dark line.
 - Only real polygon edges are drawn, not the hidden triangle diagonals, and edges on the far side of the model stay hidden. Lines keep the same width at any distance. Use Show Render and Save Render as usual.
