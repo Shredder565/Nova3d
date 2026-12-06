@@ -4,6 +4,13 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v220 — Clean, round 3: straight, smooth lines
+- **Straighten:** Clean now turns lines toward true up-down and left-right along the surface while spacing them evenly. Points are still put back on the original surface, so the shape doesn't change. There's a **Straighten** slider (0–1) in the Clean card next to Even spacing.
+- Points on creases, borders and color outlines now take part in straightening: they move along their line, so lines crossing them straighten too, and eye outlines keep their shape.
+- Sharp creases now start at 50°. 35° caught too many soft folds and held lines in place.
+- More smoothing passes by default.
+- On the TMNT turtle: the average sideways bend of a line where it passes a point went from 7.6° to 4.9° (worst 10%: 16.1° to 11.6°). The average lean from up-down or left-right went from 8.5° to 7.2°.
+
 ## v219 — Clean, round 2: no fans, color shapes kept
 - **Fans removed:** when Clean cut big faces into quads, it could run several lines from one point, making fans where 6–8 lines meet. New lines now avoid crowded points. A new step also eases any point with 6 or more lines, moving one line at a time to a neighbour until no point has more than 5. This includes fans that were already in the model, like the one on the turtle's face. On the turtle: 28 fan points before, 0 after.
 - **Folds removed:** a point inside the surface with only two lines, where two quads are folded around it, is removed and the two quads become one (26 on the turtle).

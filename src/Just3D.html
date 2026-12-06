@@ -609,7 +609,7 @@ function cleanMesh(m,opt){opt=opt||{};
  F.forEach(f=>{if(f.length!==4)st.left++});
  tm.topo=Date.now()-tm.t0;
  /* ---- 3. even spacing: every point slides over the surface toward the middle of its neighbours, then is put back on the original surface, so the lines spread evenly and the shape stays ---- */
- const it=Math.round(Math.max(0,Math.min(2,opt.even===undefined?1:opt.even))*25);
+ const it=Math.round(Math.max(0,Math.min(2,opt.even===undefined?1:opt.even))*40);
  if(it>0){
   let mnx=1e9,mny=1e9,mnz=1e9,mxx=-1e9,mxy=-1e9,mxz=-1e9;T0.forEach(t=>t.forEach(p=>{mnx=Math.min(mnx,p[0]);mny=Math.min(mny,p[1]);mnz=Math.min(mnz,p[2]);mxx=Math.max(mxx,p[0]);mxy=Math.max(mxy,p[1]);mxz=Math.max(mxz,p[2])}));
   N=nbrs();let el=0,ec=0;N.forEach((s,i)=>s.forEach(j=>{if(j>i){el+=len(sub(P[i],P[j]));ec++}}));el/=Math.max(1,ec);const cs=Math.max(el*1.1,1e-4),G=new Map(),ck=(x,y,z)=>x+','+y+','+z;
@@ -622,22 +622,27 @@ function cleanMesh(m,opt){opt=opt||{};
    for(let r=1;r<=3&&!bq;r++){for(let x=c[0]-r;x<=c[0]+r;x++)for(let y=c[1]-r;y<=c[1]+r;y++)for(let z=c[2]-r;z<=c[2]+r;z++){const L=G.get(ck(x,y,z));if(!L)continue;for(const ti of L){const t=T0[ti],q=cpt(p,t[0],t[1],t[2]),d=dot(sub(q,p),sub(q,p));if(d<bd){bd=d;bq=q}}}}return bq||p};
   /* which points may move, and how: open borders and sharp creases only slide along themselves; corners and tangles stay put */
   edges();const kind=new Int8Array(P.length),line=P.map(()=>[]),FN=F.map(fN);
-  const fg=opt.fg||null,grp=fi=>fg?fg[S[fi]]:0;E.forEach((L,q)=>{const a=Math.floor(q/4194304),b=q%4194304;let hard=false;if(L.length!==2)hard=true;else if(dot(FN[L[0]],FN[L[1]])<Math.cos(35*Math.PI/180))hard=true;else if(fg&&grp(L[0])!==grp(L[1]))hard=true;if(hard){line[a].push(b);line[b].push(a)}if(L.length>2){kind[a]=2;kind[b]=2}});
+  const fg=opt.fg||null,grp=fi=>fg?fg[S[fi]]:0;E.forEach((L,q)=>{const a=Math.floor(q/4194304),b=q%4194304;let hard=false;if(L.length!==2)hard=true;else if(dot(FN[L[0]],FN[L[1]])<Math.cos((opt.crease||50)*Math.PI/180))hard=true;else if(fg&&grp(L[0])!==grp(L[1]))hard=true;if(hard){line[a].push(b);line[b].push(a)}if(L.length>2){kind[a]=2;kind[b]=2}});
   line.forEach((l,i)=>{if(kind[i]===2)return;if(l.length===0)kind[i]=0;else if(l.length===2)kind[i]=1;else kind[i]=2});
   const sel=opt.only&&opt.only.length?new Set(opt.only.filter(i=>i>=0&&i<rp.length&&rp[i]>=0).map(i=>rp[i])):null;const used=new Uint8Array(P.length);F.forEach(f=>f.forEach(v=>used[v]=1));
-  const Nn=N.map(s=>[...s]),VN=P.map(()=>[0,0,0]);
+  const Nn=N.map(s=>[...s]),VN=P.map(()=>[0,0,0]),sw=opt.straight===undefined?.6:Math.max(0,Math.min(1,opt.straight));
   /* the border and crease lines as they are before moving: sliding points are put back on them */ const SG=[];E.forEach((L,q)=>{const a=Math.floor(q/4194304),b=q%4194304;if(kind[a]>=1&&kind[b]>=1&&(line[a].includes(b)))SG.push([P[a].slice(),P[b].slice()])});
   const onSeg=(p)=>{let bq=p,bd=1e30;for(const[a,b]of SG){const ab=sub(b,a),t=Math.max(0,Math.min(1,dot(sub(p,a),ab)/(dot(ab,ab)||1))),q=add(a,mul(ab,t)),d=dot(sub(q,p),sub(q,p));if(d<bd){bd=d;bq=q}}return bq};
   for(let r=0;r<it;r++){F.forEach((f,fi)=>{const n=fN(f);f.forEach(v=>{VN[v]=add(VN[v],n)})});const NP=P.map(p=>p.slice());
-   for(let i=0;i<P.length;i++){if(!used[i]||kind[i]===2||(sel&&!sel.has(i)))continue;const L=kind[i]===1?line[i]:Nn[i];if(!L.length)continue;
-    let c=[0,0,0];L.forEach(j=>{c=add(c,P[j])});c=mul(c,1/L.length);let d=sub(c,P[i]);if(kind[i]===0){const n=nrm(VN[i]);d=sub(d,mul(n,dot(d,n)))}
+   for(let i=0;i<P.length;i++){if(!used[i]||kind[i]===2||(sel&&!sel.has(i)))continue;const L=Nn[i];if(!L.length)continue;
+    let c=[0,0,0];L.forEach(j=>{c=add(c,P[j])});c=mul(c,1/L.length);
+    /* straighten: every line at this point is turned toward true up-down or left-right along the surface (whichever it is nearer); faded out where the surface faces straight up or down */
+    if(kind[i]===0&&sw>0){const n=nrm(VN[i]);let up=sub([0,1,0],mul(n,n[1]));const ul=len(up);if(ul>.2){up=mul(up,1/ul);const sd=crs(n,up);let t=[0,0,0];
+      L.forEach(j=>{const e=sub(P[j],P[i]),a=dot(e,up),b=dot(e,sd),el2=len(e),want=Math.abs(a)>=Math.abs(b)?mul(up,Math.sign(a)*el2):mul(sd,Math.sign(b)*el2);t=add(t,sub(P[j],want))});
+      t=mul(t,1/L.length);const w=sw*Math.min(1,(ul-.2)/.3);c=add(mul(c,1-w*.5),mul(t,w*.5))}}
+    let d=sub(c,P[i]);if(kind[i]===0){const n=nrm(VN[i]);d=sub(d,mul(n,dot(d,n)))}else{/* a point on a crease, border or colour border moves only along that line */const tl=nrm(sub(P[line[i][1]],P[line[i][0]]));d=mul(tl,dot(d,tl))}
     const np=add(P[i],mul(d,.5));/* never let a point run into a neighbour: skip a move that would make its shortest edge much shorter */
     let o=1e30,nw=1e30;Nn[i].forEach(j=>{o=Math.min(o,len(sub(P[i],P[j])));nw=Math.min(nw,len(sub(np,P[j])))});if(nw<o&&nw<el*.3)continue;NP[i]=np}
    const snapNow=r%4===3||r===it-1;
    for(let i=0;i<P.length;i++){if(NP[i]!==P[i]&&(NP[i][0]!==P[i][0]||NP[i][1]!==P[i][1]||NP[i][2]!==P[i][2]))P[i]=kind[i]===0?(snapNow?proj(NP[i]):NP[i]):onSeg(NP[i]);VN[i]=[0,0,0]}}
   st.moved=used.reduce((s,u,i)=>s+(u&&kind[i]!==2&&(!sel||sel.has(i))?1:0),0)}
  tm.all=Date.now()-tm.t0;st.ms=tm;return{v:P,f:F,src:S,stats:st}}
-FOPS.Clean={p:{even:[1,0,2,.05]},fn:(m,p,n)=>{if(!m.f.length)return m;const r=cleanMesh(m,{even:p.even,only:n.fl||null,fg:n.fg&&n.fg.length===m.f.length?n.fg:null});n._st=r.stats;return{v:r.v,f:r.f,src:r.src}}};
+FOPS.Clean={p:{even:[1,0,2,.05],straighten:[.6,0,1,.05]},fn:(m,p,n)=>{if(!m.f.length)return m;const r=cleanMesh(m,{even:p.even,straight:p.straighten,only:n.fl||null,fg:n.fg&&n.fg.length===m.f.length?n.fg:null});n._st=r.stats;return{v:r.v,f:r.f,src:r.src}}};
 function cleanTopo(){const o=objs[sel];if(!o){toast('Select an object first');return}const m=evaluate(o);if(!m.f.length){toast('Nothing to clean');return}
  if(m.f.length>60000){toast('This model has '+m.f.length.toLocaleString()+' faces; Clean works best below 60,000. Freeze or reduce detail first.');return}
  const en=editNode(o),fl=editMode&&en&&en.rep?[...(sub==='face'?facePts(en):sub==='edge'&&selEdges.size?new Set([...selEdges].flatMap(k=>k.split('_').map(Number))):selPts)]:[];
@@ -648,8 +653,8 @@ function cleanTopo(){const o=objs[sel];if(!o){toast('Select an object first');re
  if(st.doublets||st.poles)parts.push('untangled '+((st.doublets||0)+(st.poles||0))+' fan / fold point'+(((st.doublets||0)+(st.poles||0))>1?'s':''));
  if(st.deadEnds||st.carried)parts.push('finished '+((st.deadEnds||0)+(st.carried||0))+' dead-end line'+(((st.deadEnds||0)+(st.carried||0))>1?'s':''));
  if(st.paired||st.split)parts.push('turned '+((st.paired||0)+(st.split||0))+' triangle'+(((st.paired||0)+(st.split||0))>1?'s / n-gons':' / n-gon')+' into quads');
- parts.push((fl.length?'evened the spacing of the selected points':'evened the line spacing')+' without changing the shape');
- toast('Clean: '+parts.join(', ')+'. '+q.toLocaleString()+' quads'+(non?', '+non+' face'+(non>1?'s':'')+' could not be made a quad':'')+'. Set Even spacing in the Clean card, or press Clean again for more.',9000)}
+ parts.push((fl.length?'evened and straightened the selected lines':'evened the spacing and straightened the lines up-down and left-right')+' without changing the shape');
+ toast('Clean: '+parts.join(', ')+'. '+q.toLocaleString()+' quads'+(non?', '+non+' face'+(non>1?'s':'')+' could not be made a quad':'')+'. Set Even spacing and Straighten in the Clean card, or press Clean again for more.',9000)}
 /* Smooth (like Maya): Catmull-Clark subdivision, 1 division */
 function smoothObj(){const o=objs[sel];if(!o)return;const m=evaluate(o);if(!m.f.length){toast('Nothing to smooth');return}
  if(m.f.reduce((a,f)=>a+f.length,0)*4>2000000){toast('This model is already very dense ('+m.f.length.toLocaleString()+' polygons); smoothing it would make it too heavy.');return}
