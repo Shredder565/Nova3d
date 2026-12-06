@@ -4,6 +4,11 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v222 — Clean, round 4: all quads, free points gone
+- **All quads:** a leftover 6-sided face that could not be cut cleanly is now cut along its shortest chord. The turtle comes out at 4,396 quads, with no triangles and no other shapes.
+- **Free points deleted:** points that are no longer part of any face are removed. A point inside the surface with only two lines is removed even where the two quads around it have different colors; the merged quad keeps the bigger one's color.
+- **Fewer faces that look like triangles:** where a line ends at a color outline, the end point may now move off the outline a little, so its quad gets a real corner instead of a flat 180° one. Where a crease or outline turns a sharp corner, the corner stays put. On the turtle, quads with a flat corner went from 49 to 31 out of 4,396.
+
 ## v221 — Whole-line selection, fewer triangle-looking faces
 - **Double-click selects the whole line:** in edge mode (and the point-row selection), a loop no longer stops at the first point where 3 or 5 lines meet. It carries on along the line that continues most nearly straight (within 35°), and follows open borders. On the cleaned turtle, sampled loops average 94 edges instead of 83, and 47 of 240 go all the way around instead of 29.
 - **Fewer faces that look like triangles:** a quad looks like a triangle when a line ends at a point lying on another straight line, making a 180° corner. Clean no longer straightens such points (3-line points and leftover 2-line points on creases, borders or color outlines) onto the line. They stay where you modeled them. On the turtle: 44 such quads instead of 49 (the original had 22). There are no real triangles.

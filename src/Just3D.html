@@ -582,6 +582,7 @@ function cleanMesh(m,opt){opt=opt||{};
    const ev=g.length%2===0;for(let i=0;i<g.length;i++)for(let s=2;s<=g.length-2;s++){if(ev&&s%2===0)continue;if(!ev&&(s<3&&g.length>5))continue;const j=(i+s)%g.length;
     const mx=(Q[i][0]+Q[j][0])/2,my=(Q[i][1]+Q[j][1])/2;if(!inside(mx,my))continue;let ok=true;for(let k=0;k<g.length&&ok;k++){const l=(k+1)%g.length;if(k===i||l===i||k===j||l===j)continue;if(X(Q[i],Q[j],Q[k],Q[l]))ok=false}if(!ok)continue;
     const L=len(sub(P[g[j]],P[g[i]]))/me,bal=Math.abs(s-g.length/2)/g.length,vp=Math.max(0,(N[g[i]]?N[g[i]].size:0)-3)+Math.max(0,(N[g[j]]?N[g[j]].size:0)-3);const sc=Math.max(0,cont(g,i,j))+Math.max(0,cont(g,j,i))-.35*L-.6*bal-.45*vp;if(!best||sc>best.sc)best={i,j,sc}}
+   if(!best){/* awkward shape: take the shortest chord that cuts it into even parts anyway */for(let i=0;i<g.length;i++)for(let s2=ev?3:2;s2<=g.length-2;s2+=ev?2:1){const j=(i+s2)%g.length,L=len(sub(P[g[j]],P[g[i]]));if(!best||-L>best.sc)best={i,j,sc:-L}}}
    if(!best){out.push(g);st.left++;continue}const A1=[],B1=[];for(let t=best.i;;t=(t+1)%g.length){A1.push(g[t]);if(t===best.j)break}for(let t=best.j;;t=(t+1)%g.length){B1.push(g[t]);if(t===best.i)break}
    if(cont(g,best.i,best.j)>.7||cont(g,best.j,best.i)>.7)st.deadEnds++;N[g[best.i]].add(g[best.j]);N[g[best.j]].add(g[best.i]);work.push(A1,B1)}
   out.forEach((g,k)=>{if(k===0)F[fi]=g;else{F.push(g);S.push(S[fi])}});st.split++};
@@ -590,7 +591,7 @@ function cleanMesh(m,opt){opt=opt||{};
  /* ---- 2c'. doublets: a point inside the surface with only two lines (two quads folded around it) is removed and the two quads become one ---- */
  {st.doublets=0;for(let round=0;round<4;round++){edges();const Nb=nbrs();let ch=0;const touched=new Set();
    for(let pv=0;pv<P.length;pv++){if(Nb[pv].size!==2)continue;const[x,y]=[...Nb[pv]];const L1=E.get(EK(pv,x)),L2=E.get(EK(pv,y));if(!L1||!L2||L1.length!==2||L2.length!==2)continue;
-    const fs=[...new Set(L1.concat(L2))];if(fs.length!==2||fs.some(t=>touched.has(t)))continue;if(opt.fg&&opt.fg[S[fs[0]]]!==opt.fg[S[fs[1]]])continue;const[A,B]=fs.map(t=>F[t]);if(!A||!B||A.length!==4||B.length!==4)continue;
+    const fs=[...new Set(L1.concat(L2))];if(fs.length!==2||fs.some(t=>touched.has(t)))continue;const[A,B]=fs.map(t=>F[t]);if(!A||!B||A.length!==4||B.length!==4)continue;
     const a=A.find(t=>t!==pv&&t!==x&&t!==y),b=B.find(t=>t!==pv&&t!==x&&t!==y);if(a===undefined||b===undefined||a===b)continue;
     /* keep A's winding: A goes ...x,pv,y... or ...y,pv,x...; the merged quad replaces pv by b */ const q=A.map(t=>t===pv?b:t);if(new Set(q).size!==4)continue;
     F[fs[0]]=q;F[fs[1]]=null;touched.add(fs[0]);touched.add(fs[1]);ch++;st.doublets++}
@@ -623,7 +624,8 @@ function cleanMesh(m,opt){opt=opt||{};
   /* which points may move, and how: open borders and sharp creases only slide along themselves; corners and tangles stay put */
   edges();const kind=new Int8Array(P.length),line=P.map(()=>[]),FN=F.map(fN);
   const fg=opt.fg||null,grp=fi=>fg?fg[S[fi]]:0;E.forEach((L,q)=>{const a=Math.floor(q/4194304),b=q%4194304;let hard=false;if(L.length!==2)hard=true;else if(dot(FN[L[0]],FN[L[1]])<Math.cos((opt.crease||50)*Math.PI/180))hard=true;else if(fg&&grp(L[0])!==grp(L[1]))hard=true;if(hard){line[a].push(b);line[b].push(a)}if(L.length>2){kind[a]=2;kind[b]=2}});
-  line.forEach((l,i)=>{if(kind[i]===2)return;if(l.length===0)kind[i]=0;else if(l.length===2)kind[i]=(N[i].size===4?1:2);else kind[i]=2});
+  const border3=i=>{let b=false;N[i].forEach(j=>{const L=E.get(EK(i,j));if(!L||L.length!==2)b=true});return b};
+  line.forEach((l,i)=>{if(kind[i]===2)return;if(l.length===0)kind[i]=0;else if(l.length===2){const t=dot(nrm(sub(P[l[0]],P[i])),nrm(sub(P[l[1]],P[i])));/* a line that turns a corner here keeps its corner */if(t>Math.cos(140*Math.PI/180))kind[i]=2;else kind[i]=(N[i].size===4?1:(opt.free3!==false&&N[i].size===3&&!border3(i)?0:2))}else kind[i]=2});
   const sel=opt.only&&opt.only.length?new Set(opt.only.filter(i=>i>=0&&i<rp.length&&rp[i]>=0).map(i=>rp[i])):null;const used=new Uint8Array(P.length);F.forEach(f=>f.forEach(v=>used[v]=1));
   const Nn=N.map(s=>[...s]),VN=P.map(()=>[0,0,0]),sw=opt.straight===undefined?.6:Math.max(0,Math.min(1,opt.straight));
   /* the border and crease lines as they are before moving: sliding points are put back on them */ const SG=[];E.forEach((L,q)=>{const a=Math.floor(q/4194304),b=q%4194304;if(kind[a]>=1&&kind[b]>=1&&(line[a].includes(b)))SG.push([P[a].slice(),P[b].slice()])});
@@ -641,6 +643,7 @@ function cleanMesh(m,opt){opt=opt||{};
    const snapNow=r%4===3||r===it-1;
    for(let i=0;i<P.length;i++){if(NP[i]!==P[i]&&(NP[i][0]!==P[i][0]||NP[i][1]!==P[i][1]||NP[i][2]!==P[i][2]))P[i]=kind[i]===0?(snapNow?proj(NP[i]):NP[i]):onSeg(NP[i]);VN[i]=[0,0,0]}}
   st.moved=used.reduce((s,u,i)=>s+(u&&kind[i]!==2&&(!sel||sel.has(i))?1:0),0)}
+ /* free points (not part of any face) are deleted */{const use=new Int32Array(P.length).fill(-1),P2=[];F.forEach(f=>f.forEach(v=>{if(use[v]<0){use[v]=P2.length;P2.push(P[v])}}));st.freed=P.length-P2.length;F=F.map(f=>f.map(v=>use[v]));P.length=0;P2.forEach(p=>P.push(p))}
  tm.all=Date.now()-tm.t0;st.ms=tm;return{v:P,f:F,src:S,stats:st}}
 FOPS.Clean={p:{even:[1,0,2,.05],straighten:[.6,0,1,.05]},fn:(m,p,n)=>{if(!m.f.length)return m;const r=cleanMesh(m,{even:p.even,straight:p.straighten,only:n.fl||null,fg:n.fg&&n.fg.length===m.f.length?n.fg:null});n._st=r.stats;return{v:r.v,f:r.f,src:r.src}}};
 function cleanTopo(){const o=objs[sel];if(!o){toast('Select an object first');return}const m=evaluate(o);if(!m.f.length){toast('Nothing to clean');return}
