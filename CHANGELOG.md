@@ -4,6 +4,10 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v217 — Render with wireframe
+- Render 2K tab: new **Render 2K · Wireframe** button. It makes the normal shaded GPU render (lighting, shadows, face colors) with every polygon edge drawn over the model as a thin dark line.
+- Only real polygon edges are drawn, not the hidden triangle diagonals, and edges on the far side of the model stay hidden. Lines keep the same width at any distance. Use Show Render and Save Render as usual.
+
 ## v216 — Smaller transform gizmo
 - The Move, Rotate and Scale gizmo is about 40% smaller (arrows 44 px instead of 70), with smaller arrowheads, center square, plane squares, labels and rotate rings, so it covers fewer points.
 - It's only grabbed on its center square, its plane squares and the outer part of each arrow. A click on a point near the middle of an arrow picks the point.

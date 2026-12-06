@@ -2051,6 +2051,7 @@ const CMDS=[
  {g:'View',l:'Wire',k:'7',f:()=>setMode(2),on:()=>mode===2},
  {g:'Render',l:'Highlight to render',en:()=>objs.length>0,f:startHighlight,on:()=>hlMode},
  {g:'Render',l:'Render 2K (GPU)',f:()=>renderGPU()},
+ {g:'Render',l:'Render 2K with wireframe',f:()=>renderGPU({wire:true})},
  {g:'Render',l:'Ray trace 2K (CPU)',f:()=>renderRT()},
  {g:'Render',l:'Show last render',f:()=>showRender()},
  {g:'Modeling',l:'Fill hole',en:need,f:fillHole},
@@ -3027,7 +3028,7 @@ const SHELVES=[
   {n:'File',items:[{c:'New file',t:'New File'},{c:'Open file',t:'Open File'},{c:'Save file',t:'Save'},{c:'Save file as',t:'Save As'},{fname:1},{c:'Export file',t:'Export File'},{c:'Create new model',t:'Create New Model'},{sp:1},{c:'Record video (MP4)',t:'Record',id:'rec'},{sp:1},{symsel:1},{sp:1},{c:'Object wireframe',t:'Wireframe'},{c:'Object shaded',t:'Shaded'},{c:'Object wireframe + shaded',t:'Wireframe + Shaded'},{vp:'op'}]}]},
  {n:'Coloring and Rendering',rows:[
   {n:'Coloring',items:[{gl:'Paint'},{c:'Paint tool (click or drag faces)',t:'Paint'},{c:'Paint selected faces',t:'Paint selected'},{c:'Clear face paint',t:'Clear paint'},{c:'Clusters',t:'Clusters'},{c:'Cluster picker',t:'Cluster picker'},{sp:1},{gl:'Brush'},{brush:1},{c:'Add color',t:'Add color'},{sw:'brush'},{sp:1},{gl:'Object'},{objc:1},{sw:'obj'},{sp:1},{gl:'Display'},{c:'Shaded'},{c:'Shaded + wire'},{c:'Wire'}]},
-  {n:'Render 2K',items:[{gl:'Aspect'},{rsel:'asp'},{gl:'Quality'},{rsel:'q'},{sp:1},{c:'Highlight to render',t:'Highlight to Render'},{c:'Render 2K (GPU)',t:'Render 2K · GPU'},{c:'Ray trace 2K (CPU)',t:'Ray Trace 2K · CPU'},{sp:1},{c:'Show last render',t:'Show Render'},{c:'Save last render',t:'Save Render'}]}]},
+  {n:'Render 2K',items:[{gl:'Aspect'},{rsel:'asp'},{gl:'Quality'},{rsel:'q'},{sp:1},{c:'Highlight to render',t:'Highlight to Render'},{c:'Render 2K (GPU)',t:'Render 2K · GPU'},{c:'Render 2K with wireframe',t:'Render 2K · Wireframe'},{c:'Ray trace 2K (CPU)',t:'Ray Trace 2K · CPU'},{sp:1},{c:'Show last render',t:'Show Render'},{c:'Save last render',t:'Save Render'}]}]},
  {n:'Navigating',items:[{gl:'Camera'},{c:'Front view',t:'Front'},{c:'Back view',t:'Back'},{c:'Left view',t:'Left'},{c:'Right view',t:'Right'},{c:'Top view',t:'Top'},{c:'Bottom view',t:'Bottom'},{c:'Zoom in'},{c:'Zoom out'},{c:'Reset camera',t:'Reset'},{sp:1},{gl:'Cameras'},{c:'Add camera',t:'Add Camera'},{c:'Look through camera',t:'Look Through'},{c:'Back to perspective view',t:'Persp. View'}]},
  {n:'Rigging',items:[{gl:'Skeleton'},{c:'Auto-rig biped',t:'Auto-Rig Biped'},{c:'Joint tool (click to place)',t:'Joint'},{c:'Delete joint'},{c:'Clear rig',t:'Clear Rig'},{sp:1},{gl:'Skin'},{c:'Bind skin to skeleton',t:'Bind skin'},{c:'Paint weights',t:'Paint Weights'},{c:'Smooth weights'},{c:'Reset weights to automatic',t:'Reset Weights'},{c:'Remove skin'},{sp:1},{gl:'Pose'},{c:'Reset pose'},{c:'Mirror pose L to R',t:'Mirror L → R'},{c:'Mirror pose R to L',t:'Mirror R → L'},{sp:1},{gl:'Animate'},{c:'Pose mode (IK)',t:'Pose (IK)'},{c:'Timeline'},{c:'Set key'},{c:'Play / stop animation',t:'Play'},{c:'Make cycle (mirror at halfway)',t:'Make Cycle'},{c:'Record animation (MP4)',t:'Record Animation'},{sp:1},{gl:'Face'},{c:'Set up mouth',t:'Mouth Setup'},{c:'Lip-sync from text',t:'Lip-Sync'}]},
  {n:'Sculpting',items:[{gl:'Brushes'},{c:'Clay (build up)',t:'Clay'},{c:'Grab (move)',t:'Move'},{c:'Smooth'},{c:'Crease'},{c:'Flatten'},{c:'Inflate'},{c:'Pinch'},{sp:1},{c:'Subtract (reverse brush)',t:'Subtract'},{c:'Symmetry (X mirror)',t:'Symmetry'},{sp:1},{gl:'Radius'},{c:'Smaller brush',t:'−'},{rng:'size'},{c:'Larger brush',t:'+'},{gl:'Intensity'},{rng:'str'},{gl:'Falloff'},{rng:'hard'},{gl:'Resolution'},{rng:'res'},{sp:1},{gl:'Detail'},{c:'Add detail (subdivide)',t:'Add detail'},{c:'Reset sculpt'},{c:'Freeze (delete history)',t:'Freeze',ic:'freeze'},{sp:1},{c:'Undo'},{c:'Redo'}]}
@@ -3540,7 +3541,10 @@ function saveRender(){const c=document.getElementById('rndC');if(!rLast){toast('
 function showRender(){if(!rLast){toast('Nothing rendered yet');return}document.getElementById('rnd').hidden=false}
 /* ---- GPU render: hardware depth, 4x MSAA, soft shadow map, key + fill + rim light, ground plane ---- */
 function floorY(sc){return sc&&sc.mn&&isFinite(sc.mn[1])&&sc.tris&&sc.tris.length?sc.mn[1]-.002:-1.3}
-function renderGPU(){if(rJob&&rJob.stop)rJob.stop();const t0=performance.now(),[W,H]=rSize(),cv2=document.createElement('canvas');cv2.width=W;cv2.height=H;
+/* every polygon edge of the visible objects, in world space, once each (welded by position), for the wireframe render */
+function gatherEdges(){const out=[],key=v=>Math.round(v[0]*1e4)+','+Math.round(v[1]*1e4)+','+Math.round(v[2]*1e4);
+ worldMeshes().forEach(w=>{const seen=new Set();w.F.forEach(f=>{for(let k=0;k<f.length;k++){const a=w.V[f[k]],b=w.V[f[(k+1)%f.length]];if(!a||!b)continue;const ka=key(a),kb=key(b);if(ka===kb)continue;const e=ka<kb?ka+'|'+kb:kb+'|'+ka;if(seen.has(e))continue;seen.add(e);out.push(a,b)}})});return out}
+function renderGPU(opt){opt=opt||{};if(rJob&&rJob.stop)rJob.stop();const t0=performance.now(),[W,H]=rSize(),cv2=document.createElement('canvas');cv2.width=W;cv2.height=H;
  const gl=cv2.getContext('webgl2',{antialias:true,alpha:false,preserveDrawingBuffer:true,powerPreference:'high-performance'});if(!gl){toast('This browser has no WebGL 2. Try Ray Trace (CPU).');return}
  const sc=gatherTris(),cam=renderCam(),vp=camMatrix(cam,W/H),n3=sc.tris.length/21,verts=new Float32Array(n3*3*9);
  for(let i=0;i<n3;i++)for(let j=0;j<3;j++){const o=i*21,d=(i*3+j)*9;verts[d]=sc.tris[o+j*3];verts[d+1]=sc.tris[o+j*3+1];verts[d+2]=sc.tris[o+j*3+2];verts[d+3]=sc.tris[o+9+j*3];verts[d+4]=sc.tris[o+9+j*3+1];verts[d+5]=sc.tris[o+9+j*3+2];verts[d+6]=sc.tris[o+18];verts[d+7]=sc.tris[o+19];verts[d+8]=sc.tris[o+20]}
@@ -3572,10 +3576,21 @@ function renderGPU(){if(rJob&&rJob.stop)rJob.stop();const t0=performance.now(),[
  gl.uniformMatrix4fv(gl.getUniformLocation(mp,'VP'),false,vp);gl.uniformMatrix4fv(gl.getUniformLocation(mp,'LVP'),false,lvp);gl.uniform3fv(gl.getUniformLocation(mp,'eye'),cam.eye);gl.uniform3fv(gl.getUniformLocation(mp,'Ld'),Ld);gl.uniform3f(gl.getUniformLocation(mp,'bgc'),.56,.66,.80);
  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,dt);gl.uniform1i(gl.getUniformLocation(mp,'sh'),0);
  gl.uniform1f(gl.getUniformLocation(mp,'uG'),1);bind(gbo,ground);gl.drawArrays(gl.TRIANGLES,0,6);
- gl.uniform1f(gl.getUniformLocation(mp,'uG'),0);bind(vbo,verts);gl.drawArrays(gl.TRIANGLES,0,n3*3);gl.finish();
- const c=rndOpen('GPU render · '+W+' × '+H);c.getContext('2d').drawImage(cv2,0,0);
+ gl.uniform1f(gl.getUniformLocation(mp,'uG'),0);bind(vbo,verts);gl.drawArrays(gl.TRIANGLES,0,n3*3);
+ /* wireframe: every polygon edge drawn over the shaded model as a thin dark band of constant pixel width. Edges are depth tested (pulled very slightly toward the camera), so lines on the far side stay hidden behind the model. Only real polygon edges are drawn, not the triangle diagonals. */
+ let nE=0;if(opt.wire){const E=gatherEdges();nE=E.length/2;if(nE){const lw=Math.max(1.2,W/1100)*(opt.width||1),D=new Float32Array(nE*6*7);let d=0;
+   for(let i=0;i<nE;i++){const a=E[i*2],b=E[i*2+1];for(const[P,Q,s]of[[a,b,1],[a,b,-1],[b,a,1],[a,b,-1],[b,a,1],[b,a,-1]]){D[d++]=P[0];D[d++]=P[1];D[d++]=P[2];D[d++]=Q[0];D[d++]=Q[1];D[d++]=Q[2];D[d++]=(P===a?s:-s)}}
+   const lp=(()=>{const p=gl.createProgram();gl.attachShader(p,mk2(gl.VERTEX_SHADER,'#version 300 es\nin vec3 a;in vec3 b;in float s;uniform mat4 VP;uniform vec2 res;uniform float lw;void main(){vec4 A=VP*vec4(a,1.0),B=VP*vec4(b,1.0);float wa=max(A.w,1e-4),wb=max(B.w,1e-4);vec2 sa=A.xy/wa*res*0.5,sb=B.xy/wb*res*0.5;vec2 d=sb-sa;float l=length(d);d=l>1e-6?d/l:vec2(1.0,0.0);vec2 nrm=vec2(-d.y,d.x)*s*lw*0.5;A.xy+=nrm/(res*0.5)*A.w;A.z-=0.0012*abs(A.w);gl_Position=A;}'));
+    gl.attachShader(p,mk2(gl.FRAGMENT_SHADER,'#version 300 es\nprecision highp float;uniform vec4 lc;out vec4 o;void main(){o=lc;}'));gl.bindAttribLocation(p,0,'a');gl.bindAttribLocation(p,1,'b');gl.bindAttribLocation(p,2,'s');gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error('wire link');return p})();
+   const lb=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,lb);gl.bufferData(gl.ARRAY_BUFFER,D,gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.enableVertexAttribArray(1);gl.enableVertexAttribArray(2);
+   gl.vertexAttribPointer(0,3,gl.FLOAT,false,28,0);gl.vertexAttribPointer(1,3,gl.FLOAT,false,28,12);gl.vertexAttribPointer(2,1,gl.FLOAT,false,28,24);
+   gl.useProgram(lp);gl.uniformMatrix4fv(gl.getUniformLocation(lp,'VP'),false,vp);gl.uniform2f(gl.getUniformLocation(lp,'res'),W,H);gl.uniform1f(gl.getUniformLocation(lp,'lw'),lw);
+   const lc=opt.color||[.04,.05,.07,.8];gl.uniform4f(gl.getUniformLocation(lp,'lc'),lc[0],lc[1],lc[2],lc[3]);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
+   gl.drawArrays(gl.TRIANGLES,0,nE*6);gl.depthMask(true);gl.disable(gl.BLEND)}}
+ gl.finish();
+ const c=rndOpen((opt.wire?'GPU render + wireframe · ':'GPU render · ')+W+' × '+H);c.getContext('2d').drawImage(cv2,0,0);
  const ext=gl.getExtension('WEBGL_debug_renderer_info'),nm=ext?String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)):'graphics card';rJob=null;
- rndDone('Done in '+((performance.now()-t0)/1000).toFixed(1)+' s · '+n3.toLocaleString()+' triangles · 4× MSAA, shadows · '+nm.replace(/^ANGLE \((.*)\)$/,'$1'))
+ rndDone('Done in '+((performance.now()-t0)/1000).toFixed(1)+' s · '+n3.toLocaleString()+' triangles'+(opt.wire?' · '+nE.toLocaleString()+' edges':'')+' · 4× MSAA, shadows · '+nm.replace(/^ANGLE \((.*)\)$/,'$1'))
  }catch(err){console.error(err);toast('GPU render failed: '+(err.message||err))}}
 
 /* ---- CPU path tracer: runs in several web workers, one set of scan-lines each, and refines over passes ---- */
