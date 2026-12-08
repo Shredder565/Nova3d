@@ -4,6 +4,11 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v227
+- Coloring tab: new **Select faces** button. Click or drag across faces to add them (Ctrl+drag removes, drag on empty space for a box). Then press **Paint selected** to colour them all at once. It's one undo step.
+- Coloring tab: new **Eyedropper**. Click a face to take its exact colour, or click anything in the viewport (the rotoscope image too). It replaces the browser picker's eyedropper, which doesn't work inside the app. Esc cancels.
+- The old Paint tool is now labelled **Paint brush** on the shelf.
+
 ## v226
 - Loops: a "Loops on · click or Esc to turn off" button now shows at the top of the viewport while Loops is active. Esc also turns Loops off (you stay in Edges mode).
 - Loops: while active, only the loops and their points are shown. The object's own wire and the straight cage lines are hidden, and selected loops are drawn as curves only.

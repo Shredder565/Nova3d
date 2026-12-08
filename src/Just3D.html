@@ -122,7 +122,7 @@ aside{padding:6px 4px!important;overflow-x:hidden}
   <span style="width:10px"></span>
   <button data-add="Sphere">+ Sphere</button><button data-add="Cube">+ Cube</button><button data-add="Torus">+ Torus</button><button id="gpub" title="Graphics card rendering">GPU</button><button id="addcam" title="Add a camera at the current view (Shift+A)">+ Camera</button>
   <button id="del">Delete object</button><button id="dup">Duplicate</button><button id="bgr" title="Group the selected objects (Shift+G). Shift+click adds objects to the selection.">Group</button><button id="bug" title="Ungroup (Ctrl+Shift+G)">Ungroup</button><button id="tpt" title="Select and move points">Points</button><button id="tfc" title="Select and move polygon faces">Faces</button><button id="tdg" title="Select and move edges">Edges</button><button id="tlp" title="Insert an edge loop: hover an edge to preview the ring, click to cut">Loop cut</button><button id="tkn" title="Slice the object along a line, like Maya's Cut Faces tool">Knife</button>
- <input id="pcol" type="color" value="#e5484d" aria-label="Paint color" title="Paint color" style="width:30px;height:26px;padding:0;border:1px solid var(--line);background:none"><button id="tpn" title="Paint faces (B): click or drag over faces. Shift erases, Ctrl+click picks a color">Paint</button><button id="bun" title="Undo (Ctrl+Z)">Undo</button><button id="bre" title="Redo (Ctrl+Shift+Z)">Redo</button><button id="bsc" title="Save or load the scene (Ctrl+S)">Scene</button><span style="margin-left:auto;padding-left:12px;color:var(--mut);white-space:nowrap">Drag pans · Alt+drag or right-drag orbits · middle-drag zooms · right-click for commands</span></div></header>
+ <input id="pcol" type="color" value="#e5484d" aria-label="Paint color" title="Paint color" style="width:30px;height:26px;padding:0;border:1px solid var(--line);background:none"><button id="teye" title="Eyedropper: click the model (takes that face's colour) or anything in the viewport, such as the rotoscope image">💧</button><button id="tsf" title="Select faces: click faces (Shift adds, Ctrl removes) or drag a box, then press Paint">Select faces</button><button id="tpn" title="Paint: with faces selected, paints them all at once. With nothing selected, turns on the paint brush (B): click or drag over faces, Shift erases, Ctrl+click picks a colour">Paint</button><button id="bun" title="Undo (Ctrl+Z)">Undo</button><button id="bre" title="Redo (Ctrl+Shift+Z)">Redo</button><button id="bsc" title="Save or load the scene (Ctrl+S)">Scene</button><span style="margin-left:auto;padding-left:12px;color:var(--mut);white-space:nowrap">Drag pans · Alt+drag or right-drag orbits · middle-drag zooms · right-click for commands</span></div></header>
  <div id="shelfTabs" role="tablist" aria-label="Shelves"></div>
  <div id="numTabs" role="tablist" aria-label="Shelves"></div>
  <div id="custShelf" role="toolbar" aria-label="Custom shelf"></div>
@@ -759,7 +759,7 @@ function addObj(type,x,ops=[]){const o={name:type+(++uid),pos:[x,0,0],rot:[0,0,0
 function dirtyFrom(o,i){for(let j=i;j<o.nodes.length;j++)o.nodes[j].dirty=true}
 const editNode=o=>{const n=o&&o.nodes[o.nodes.length-1];return n&&n.type==='Edit'?n:undefined};
 function ensureEdit(o){let n=editNode(o);if(!n){n=mk('Edit');o.nodes.push(n)}return n}
-function setTool(t){if(typeof loopOn!=='undefined'&&t!=='edge'){loopOn=false;slideOn=false;loopHov=null}if(typeof fhOn!=='undefined'&&fhOn&&t!==null)fhEnd();/* picking any tool ends the Cluster picker and lets go of a selected rotoscope, so they never catch clicks meant for the tool */if(typeof cpOn!=='undefined'&&cpOn&&!setTool.keepCp)cpOn=false;if(rotoEdit&&t!==null){rotoEdit=false}if(t==='ce'&&objs[sel]){const m=evaluate(objs[sel]);if(m&&m.f&&m.f.length>=HEAVY_MIN&&gpuOn&&GL&&!GL.lost){toast('This model has '+m.f.length.toLocaleString()+' polygons, which is too many for '+'Add loop edge'+' to stay responsive. Use Loop cut (Component mode) to add loops on a model this size.');return}}
+function setTool(t){if(typeof fselOn!=='undefined'&&t!=='face')fselOn=false;if(typeof loopOn!=='undefined'&&t!=='edge'){loopOn=false;slideOn=false;loopHov=null}if(typeof fhOn!=='undefined'&&fhOn&&t!==null)fhEnd();/* picking any tool ends the Cluster picker and lets go of a selected rotoscope, so they never catch clicks meant for the tool */if(typeof cpOn!=='undefined'&&cpOn&&!setTool.keepCp)cpOn=false;if(rotoEdit&&t!==null){rotoEdit=false}if(t==='ce'&&objs[sel]){const m=evaluate(objs[sel]);if(m&&m.f&&m.f.length>=HEAVY_MIN&&gpuOn&&GL&&!GL.lost){toast('This model has '+m.f.length.toLocaleString()+' polygons, which is too many for '+'Add loop edge'+' to stay responsive. Use Loop cut (Component mode) to add loops on a model this size.');return}}
  const same=t==='sepcut'?scOn:t==='ce'?ceOn:t==='karea'?knife&&kaOn:t==='odraw'?odOn&&!odFree:t==='fdraw'?odOn&&odFree:t==='draw'?drawOn:t==='knife'?knife&&!kaOn&&!scOn:t==='paint'?paintOn&&!wpOn:t==='wpaint'?wpOn:t==='joint'?jointOn:t==='sculpt'?sculptOn:(editMode&&sub===t);editMode=false;knife=false;kaOn=false;scOn=false;paintOn=false;wpOn=false;jointOn=false;sculptOn=false;kn=null;drawOn=false;dw=null;odOn=false;odFree=false;od=null;odCand=null;ceOn=false;ce=null;ceCand=null;selPts.clear();
  if(!same&&t){if(t==='ce')ceOn=true;else if(t==='odraw')odOn=true;else if(t==='fdraw'){odOn=true;odFree=true}else if(t==='draw')drawOn=true;else if(t==='knife')knife=true;else if(t==='karea'){knife=true;kaOn=true}else if(t==='sepcut'){knife=true;scOn=true}else if(t==='sculpt')sculptOn=true;else if(t==='joint')jointOn=true;else if(t==='paint')paintOn=true;else if(t==='wpaint'){paintOn=true;wpOn=true}else{editMode=true;sub=t;if(xf==='select')setXf('move')}}
  $('#tpt').classList.toggle('on',editMode&&sub==='pt');$('#tfc').classList.toggle('on',editMode&&sub==='face');$('#tkn').classList.toggle('on',knife);$('#tdg').classList.toggle('on',editMode&&sub==='edge');$('#tlp').classList.toggle('on',editMode&&sub==='loop');$('#tpn').classList.toggle('on',paintOn&&!wpOn);ringPrev=null;hoverK=null;if(typeof syncSelPanel==='function')syncSelPanel()}
@@ -1320,6 +1320,9 @@ document.addEventListener('click',e=>{const t=e.target,d=t.dataset,o=objs[sel];
  else if(d.add){centerNew(addObj(d.add,0));all()}
  else if(t.id==='del'&&o){delObj()}
  else if(t.id==='opadd'&&o){const nn=mk($('#opsel').value),L=o.nodes.length-1;if(o.nodes[L].type==='Edit'){o.nodes.splice(L,0,nn);dirtyFrom(o,L)}else o.nodes.push(nn);all()}
+ else if(t.id==='teye'){eyeToggle()}
+ else if(t.id==='tsf'){selectFacesMode()}
+ else if(t.id==='tpn'&&o&&paintSelNow()){}
  else if((t.id==='tpt'||t.id==='tfc'||t.id==='tkn'||t.id==='tdg'||t.id==='tlp'||t.id==='tpn')&&o){setTool({tpt:'pt',tfc:'face',tkn:'knife',tdg:'edge',tlp:'loop',tpn:'paint'}[t.id]);all()}
  else if(t.id==='dup'&&o){objs.push({name:o.name+'_copy',pos:[o.pos[0]+1.5,o.pos[1],o.pos[2]],rot:[...o.rot],sc:[...(o.sc||[1,1,1])],hue:0,color:o.color,fc:{...o.fc},hf:{...(o.hf||{})},cl:(o.cl||[]).map(c=>({name:c.name,f:c.f.slice()})),cnm:{...(o.cnm||{})},nodes:o.nodes.map(n=>({...n,p:{...n.p},off:n.off?JSON.parse(JSON.stringify(n.off)):null,out:null,dirty:true}))});sel=objs.length-1;osel.clear();selPts.clear();all()}
  else if(d.sa){const en=editNode(o);if(en&&en.rep){if(sub==='face')en.out.f.forEach((_,i)=>selPts.add(i));else en.rep.forEach((r,i)=>r===i&&selPts.add(i))}all()}
@@ -2147,6 +2150,35 @@ function loopSelected(){const o=objs[sel],m=symEdit?baseMesh(o):null,done=new Se
   [...selEdges].slice(0,cap).forEach(k=>{const[a,b]=k.split('_').map(Number);
   if(m){const r=ringOf(m,a,b);if(r){const kk=ek(r.c[a],r.c[b]);if(done.has(kk))return;r.R.forEach((_,x)=>done.add(x));const mi=symMirrorIdx(m,symAxis()),a2=mi(a),b2=mi(b);if(a2!==undefined&&b2!==undefined&&a2!==b2){const r2=ringOf(m,a2,b2);if(r2)r2.R.forEach((_,x)=>done.add(x))}}}
   loopInsert({a,b})});all()}
+/* Select faces, then Paint: colour every selected face in one go (undoable) */
+function paintSelNow(){const o=objs[sel];if(!o||!editMode||sub!=='face'||!selPts.size)return false;const c=$('#pcol').value;if(!o.fc)o.fc={};const fs=symFaces(o,selPts);fs.forEach(i=>{o.fc[i]=c});all();commit();
+ toast('Painted '+fs.size.toLocaleString()+' face'+(fs.size===1?'':'s')+'. Select more faces and press Paint again, or pick another colour first.');return true}
+let fselOn=false,fsDrag=null;
+function selectFacesMode(){const o=objs[sel];if(!o){toast('Select an object first');return}if(fselOn&&editMode&&sub==='face'){fselOn=false;syncShelf();toast('Select faces off');return}if(!(editMode&&sub==='face'))setTool('face');fselOn=true;all();syncShelf();
+ toast('Select faces: click or drag across faces to add them (Ctrl+drag removes). Drag on empty space for a box. Then press Paint selected to colour them all. Esc clears the selection.',8000)}
+function fsFacesAt(x,y){if(draw.hed){const w=hugeFacesInRect(x-6,y-6,x+6,y+6,true);if(w&&w.length)return w;const q=hugeFaceAt(x,y);return q?[q.fi]:[]}
+ for(let k=draw.polys.length-1;k>=0;k--){const p=draw.polys[k];if(p.oi===sel&&inPoly(x,y,p.pts))return[p.fi]}return[]}
+function fsApply(x,y){const L=fsFacesAt(x,y);L.forEach(i=>{if(fsDrag.rm)selPts.delete(i);else selPts.add(i)});return L.length}
+addEventListener('pointerdown',e=>{if(!fselOn||!editMode||sub!=='face'||e.button!==0||e.altKey||e.target!==cv||eyeOn)return;const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
+ if(gizmoHit(x,y))return;fsDrag={rm:e.ctrlKey||e.metaKey,x,y};if(!fsApply(x,y)){fsDrag=null;return}/* empty space: normal box select */
+ e.preventDefault();e.stopImmediatePropagation();draw();syncSelPanel&&syncSelPanel()},true);
+addEventListener('pointermove',e=>{if(!fsDrag)return;e.stopImmediatePropagation();const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,d=Math.hypot(x-fsDrag.x,y-fsDrag.y),n=Math.max(1,Math.ceil(d/5));
+ for(let k=1;k<=n;k++)fsApply(fsDrag.x+(x-fsDrag.x)*k/n,fsDrag.y+(y-fsDrag.y)*k/n);fsDrag.x=x;fsDrag.y=y;draw();$('#stat').textContent+=' · '+selPts.size+' face(s) selected'},true);
+addEventListener('pointerup',e=>{if(!fsDrag)return;e.stopImmediatePropagation();fsDrag=null;syncSelPanel&&syncSelPanel();toast(selPts.size+' face'+(selPts.size===1?'':'s')+' selected. Press Paint selected to colour them.')},true);
+/* Eyedropper (works everywhere, unlike the browser's own picker): the next click in a viewport takes a colour */
+let eyeOn=false;
+function setPaintColor(c){const i=$('#pcol');if(!i||!c)return;i.value=c;i.dispatchEvent(new Event('input',{bubbles:true}));i.dispatchEvent(new Event('change',{bubbles:true}));['s_brush','fpaint'].forEach(id=>{const b=document.getElementById(id);if(b&&b!==i)b.value=c})}
+function eyeToggle(on){eyeOn=on===undefined?!eyeOn:on;const b=$('#teye');if(b)b.classList.toggle('on',eyeOn);document.querySelectorAll('#vps canvas').forEach(c=>c.style.cursor=eyeOn?'crosshair':'');
+ if(eyeOn)toast('Eyedropper: click a face to take its colour, or click anything in the viewport (the rotoscope image too). Esc cancels.',7000)}
+const hex2=n=>n.toString(16).padStart(2,'0');
+function eyePick(e){const c=e.target,r=c.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;let col=null;
+ if(c===cv&&draw.polys&&!e.shiftKey){let h=null;if(draw.hed){const q=hugeFaceAt(x,y);if(q)h={oi:sel,fi:q.fi}}else for(let k=draw.polys.length-1;k>=0&&!h;k--){const p=draw.polys[k];if(inPoly(x,y,p.pts))h=p}
+  if(h){const o=objs[h.oi];if(o)col=((o.fc&&o.fc[h.fi])||o.color||'').toLowerCase()}}
+ if(!col){try{if(c===cv)draw();const k=c.width/r.width,px=Math.floor(x*k),py=Math.floor(y*k),t=document.createElement('canvas');t.width=t.height=1;const tg=t.getContext('2d');
+   const gl=c.previousElementSibling;if(gl&&gl.tagName==='CANVAS'&&gl.style.display==='block'&&gl.width)tg.drawImage(gl,px,py,1,1,0,0,1,1);tg.drawImage(c,px,py,1,1,0,0,1,1);const d=tg.getImageData(0,0,1,1).data;col='#'+hex2(d[0])+hex2(d[1])+hex2(d[2])}catch(_){}}
+ eyeToggle(false);if(col){setPaintColor(col);toast('Colour picked: '+col+'. Select faces and press Paint.')}else toast('Could not read a colour there')}
+addEventListener('pointerdown',e=>{if(!eyeOn||e.button!==0)return;const c=e.target;if(!(c&&c.tagName==='CANVAS'&&c.closest&&c.closest('#vps')))return;e.preventDefault();e.stopImmediatePropagation();eyePick(e)},true);
+addEventListener('keydown',e=>{if(eyeOn&&e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();eyeToggle(false);toast('Eyedropper cancelled')}},true);
 function paintFaces(clear){const o=objs[sel];if(!o)return;if(clear){o.fc={};draw();return}const c=($('#pcol')||{}).value||'#e5484d';symFaces(o,selPts).forEach(i=>{o.fc[i]=c});draw()}
 function resetEdits(){const o=objs[sel],en=editNode(o);if(!en)return;en.off={};dirtyFrom(o,o.nodes.indexOf(en));all()}
 /* Affect Front Vertices: while on, selecting points or faces only picks what faces the camera (what is visible, not hidden behind other surfaces) */
@@ -2242,7 +2274,7 @@ const CMDS=[
  {g:'Modeling',l:'Soft select',k:'Alt+B',en:need,f:softToggle,on:()=>softOn},
  {g:'Modeling',l:'Bevel faces or edges',k:'Shift+B',en:()=>inEd()&&(sub==='face'||sub==='edge')&&selPts.size>0,f:()=>sub==='edge'?edgeBevel():faceOp('Bevel')},
  {g:'Modeling',l:'Loop cut selected edges',k:'Shift+L',en:()=>inEd()&&sub==='edge'&&selPts.size>0,f:loopSelected},
- {g:'Modeling',l:'Paint selected faces',k:'Alt+P',en:()=>inEd()&&sub==='face'&&selPts.size>0,f:()=>paintFaces(false)},
+ {g:'Modeling',l:'Paint selected faces',k:'Alt+P',en:()=>inEd()&&sub==='face'&&selPts.size>0,f:()=>paintSelNow()},
  {g:'Modeling',l:'Clear face paint',k:'Shift+P',en:need,f:()=>paintFaces(true)},
  {g:'Modeling',l:'Reset point edits',k:'Shift+R',en:inEd,f:resetEdits},
  {g:'Modeling',l:'Mirror polygons',k:'Alt+X',en:need,f:mirrorPolys,on:()=>symEdit},
@@ -2262,6 +2294,9 @@ const CMDS=[
  {g:'Modeling',l:'Mirror',k:'Ctrl+Alt+M',en:need,f:mirrorGeo},
  {g:'Modeling',l:'Mirror copy (separate object)',en:need,f:mirrorObj},
  {g:'Modeling',l:'Paint tool (click or drag faces)',k:'B',en:need,f:pick('paint'),on:()=>paintOn},
+ {g:'Modeling',l:'Select faces to paint',en:need,f:selectFacesMode,on:()=>fselOn&&editMode&&sub==='face'},
+ {g:'Modeling',l:'Paint the selected faces',en:()=>inEd()&&sub==='face'&&selPts.size>0,f:()=>paintSelNow()},
+ {g:'Modeling',l:'Eyedropper (pick a colour)',f:()=>eyeToggle(),on:()=>eyeOn},
  {g:'Object',l:'Add sphere',k:'Shift+S',f:addO('Sphere')},
  {g:'Object',l:'Add cube',k:'Shift+C',f:addO('Cube')},
  {g:'Object',l:'Add torus',k:'Shift+T',f:addO('Torus')},
@@ -3272,7 +3307,7 @@ const SHELVES=[
   {n:'Rotoscope',items:[{rwin:1},{c:'Rotoscope: load image',t:'Load image…'},{c:'Rotoscope: move and scale',t:'Move / Scale'},{c:'Rotoscope: show or hide',t:'Visible'},{c:'Rotoscope: remove image',t:'Remove'},{c:'Rotoscope: scale to match',t:'Scale rotoscope'},{roto:'op'},{roto:'size'},{roto:'x'},{roto:'y'},{rname:1}]},
   {n:'File',items:[{c:'New file',t:'New File'},{c:'Open file',t:'Open File'},{c:'Save file',t:'Save'},{c:'Save file as',t:'Save As'},{fname:1},{c:'Export file',t:'Export File'},{c:'Create new model',t:'Create New Model'},{sp:1},{c:'Record video (MP4)',t:'Record',id:'rec'},{sp:1},{symsel:1},{sp:1},{c:'Object wireframe',t:'Wireframe'},{c:'Object shaded',t:'Shaded'},{c:'Object wireframe + shaded',t:'Wireframe + Shaded'},{vp:'op'}]}]},
  {n:'Coloring and Rendering',rows:[
-  {n:'Coloring',items:[{gl:'Paint'},{c:'Paint tool (click or drag faces)',t:'Paint'},{c:'Paint selected faces',t:'Paint selected'},{c:'Clear face paint',t:'Clear paint'},{c:'Clusters',t:'Clusters'},{c:'Cluster picker',t:'Cluster picker'},{sp:1},{gl:'Brush'},{brush:1},{c:'Add color',t:'Add color'},{sw:'brush'},{sp:1},{gl:'Object'},{objc:1},{sw:'obj'},{sp:1},{gl:'Display'},{c:'Shaded'},{c:'Shaded + wire'},{c:'Wire'}]},
+  {n:'Coloring',items:[{gl:'Paint'},{c:'Select faces to paint',t:'Select faces'},{c:'Paint the selected faces',t:'Paint selected'},{c:'Eyedropper (pick a colour)',t:'Eyedropper'},{c:'Paint tool (click or drag faces)',t:'Paint brush'},{c:'Clear face paint',t:'Clear paint'},{c:'Clusters',t:'Clusters'},{c:'Cluster picker',t:'Cluster picker'},{sp:1},{gl:'Brush'},{brush:1},{c:'Add color',t:'Add color'},{sw:'brush'},{sp:1},{gl:'Object'},{objc:1},{sw:'obj'},{sp:1},{gl:'Display'},{c:'Shaded'},{c:'Shaded + wire'},{c:'Wire'}]},
   {n:'Render 2K',items:[{gl:'Aspect'},{rsel:'asp'},{gl:'Quality'},{rsel:'q'},{sp:1},{c:'Highlight to render',t:'Highlight to Render'},{c:'Render 2K (GPU)',t:'Render 2K · GPU'},{c:'Render 2K with wireframe',t:'Render 2K · Wireframe'},{c:'Ray trace 2K (CPU)',t:'Ray Trace 2K · CPU'},{sp:1},{c:'Show last render',t:'Show Render'},{c:'Save last render',t:'Save Render'}]}]},
  {n:'Navigating',items:[{gl:'Camera'},{c:'Front view',t:'Front'},{c:'Back view',t:'Back'},{c:'Left view',t:'Left'},{c:'Right view',t:'Right'},{c:'Top view',t:'Top'},{c:'Bottom view',t:'Bottom'},{c:'Zoom in'},{c:'Zoom out'},{c:'Reset camera',t:'Reset'},{sp:1},{gl:'Cameras'},{c:'Add camera',t:'Add Camera'},{c:'Look through camera',t:'Look Through'},{c:'Back to perspective view',t:'Persp. View'}]},
  {n:'Rigging',items:[{gl:'Skeleton'},{c:'Auto-rig biped',t:'Auto-Rig Biped'},{c:'Joint tool (click to place)',t:'Joint'},{c:'Delete joint'},{c:'Clear rig',t:'Clear Rig'},{sp:1},{gl:'Skin'},{c:'Bind skin to skeleton',t:'Bind skin'},{c:'Paint weights',t:'Paint Weights'},{c:'Smooth weights'},{c:'Reset weights to automatic',t:'Reset Weights'},{c:'Remove skin'},{sp:1},{gl:'Pose'},{c:'Reset pose'},{c:'Mirror pose L to R',t:'Mirror L → R'},{c:'Mirror pose R to L',t:'Mirror R → L'},{sp:1},{gl:'Animate'},{c:'Pose mode (IK)',t:'Pose (IK)'},{c:'Timeline'},{c:'Set key'},{c:'Play / stop animation',t:'Play'},{c:'Make cycle (mirror at halfway)',t:'Make Cycle'},{c:'Record animation (MP4)',t:'Record Animation'},{sp:1},{gl:'Face'},{c:'Set up mouth',t:'Mouth Setup'},{c:'Lip-sync from text',t:'Lip-Sync'}]},
