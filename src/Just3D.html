@@ -1877,7 +1877,7 @@ $('#selPanel').addEventListener('click',e=>{if(e.target.closest('#spRoto')){roto
 function rotoAny(){return VW.some((w,i)=>w.ortho&&['front','side','top'].some(pl=>rotoOf(i)[pl]))}
 function rotoSelect(){if(rotoEdit){rotoEdit=false;rotoSync();draw();syncSelPanel();return}if(!VW[curV].ortho||!ROTO[rotoPlane()]){const k=VW.findIndex((w,i)=>w.ortho&&w.cam&&rotoOf(i)[rotoPlaneOf(i===curV?{yaw,pitch}:w.cam)]);if(k>=0&&k!==curV){activate(k);all()}}
  const s=ROTO[rotoPlane()];if(!s){toast('There is no rotoscope image in this window. Load one in the Rotoscope tab.');return}if(paintOn||knife||odOn||sculptOn||jointOn||wpOn||drawOn||ceOn)setTool(null);if(!s.vis)s.vis=true;rotoEdit=true;rotoSync();draw();syncSelPanel();toast('Rotoscope selected: drag it to move it anywhere, drag a yellow corner to scale it. Click Rotoscope or Object to finish.')}
-function startBox(e,x,y){const cu=e.ctrlKey||e.metaKey,ad=add(e)||cu;box={x0:x,y0:y,x1:x,y1:y,add:ad,sub:cu,sh:e.shiftKey||cu};drag.box=true}
+function startBox(e,x,y){const cu=e.ctrlKey||e.metaKey,ad=add(e)||cu;box={x0:x,y0:y,x1:x,y1:y,add:ad,sub:cu,sh:e.shiftKey||multiPick||cu};drag.box=true}
 /* crossing selection: anything the box touches is picked, not only things fully inside it */
 function segHitsRect(ax,ay,bx,by,x0,y0,x1,y1){let t0=0,t1=1;const dx=bx-ax,dy=by-ay;
  for(const [pp,qq] of [[-dx,ax-x0],[dx,x1-ax],[-dy,ay-y0],[dy,y1-ay]]){if(pp===0){if(qq<0)return false}else{const r=qq/pp;if(pp<0){if(r>t1)return false;if(r>t0)t0=r}else{if(r<t0)return false;if(r<t1)t1=r}}}return true}
@@ -4144,18 +4144,18 @@ if(e.button===2){if(e.altKey){drag.zm=true;e.preventDefault();return}drag.rc=tru
  if(sampleOn&&editMode&&(sub==='pt'||sub==='face'||sub==='edge')&&e.button===0){drag.smp=true;if(!add(e)){selPts.clear();selEdges.clear()}sampleAt(e);return}
  if(editMode&&sub==='face'&&draw.polys){const x=e.clientX-r0.left,y=e.clientY-r0.top;let h=null;
   if(draw.hed){const q=hugeFaceAt(x,y);if(q)h=q}else for(let k=draw.polys.length-1;k>=0&&!h;k--){const p=draw.polys[k];if(p.oi===sel&&inPoly(x,y,p.pts))h=p}
-  if(h){if(add(e)){selPts.has(h.fi)?selPts.delete(h.fi):selPts.add(h.fi)}else if(!selPts.has(h.fi)){selPts.clear();selPts.add(h.fi)}drag.pt={z:h.z};draw()}
+  if(h){let mpd=null;if(add(e)){if(selPts.has(h.fi)){if(multiPick&&!e.shiftKey)mpd=()=>selPts.delete(h.fi);else selPts.delete(h.fi)}else selPts.add(h.fi)}else if(!selPts.has(h.fi)){selPts.clear();selPts.add(h.fi)}drag.pt={z:h.z};drag.mpDrop=mpd;draw()}
   else startBox(e,x,y)}
  else if(editMode&&(sub==='edge'||sub==='loop'||sub==='av')&&draw.edges){const x=e.clientX-r0.left,y=e.clientY-r0.top,h=nearEdge(x,y);
   if(sub==='av'){if(h)drag.av={h,x,y}}
   else if(sub==='loop'){if(h){const L={x1:h.x1,y1:h.y1,x2:h.x2,y2:h.y2,fwd:h.ra===h.a},t=loopT(L,x,y),N=loopInsert(h,t);L.nodes=N;drag.lcs=L;const o=objs[sel];evaluate(o);draw();$('#stat').textContent='Loop cut at '+Math.round(t*100)+'% · drag along the edge to slide it, release to keep it'}}
   else{if(!selPts.size)selEdges.clear();
-   if(h){if(add(e)){selEdges.has(h.k)?selEdges.delete(h.k):selEdges.add(h.k)}else if(!selEdges.has(h.k)||!selPts.size){selEdges.clear();selEdges.add(h.k)}lastEdge=h;syncEdges();drag.pt={z:h.z};draw()}
+   if(h){let mpd=null;if(add(e)){if(selEdges.has(h.k)){if(multiPick&&!e.shiftKey)mpd=()=>{selEdges.delete(h.k);syncEdges()};else selEdges.delete(h.k)}else selEdges.add(h.k)}else if(!selEdges.has(h.k)||!selPts.size){selEdges.clear();selEdges.add(h.k)}lastEdge=h;syncEdges();drag.pt={z:h.z};drag.mpDrop=mpd;draw()}
    else startBox(e,x,y)}}
  else if(editMode&&draw.pts){const r=r0,x=e.clientX-r.left,y=e.clientY-r.top;let h=null;
   if(draw.hed&&draw.hed.pb)h=hugePick(x,y);else for(const p of draw.pts)if(Math.hypot(p.x-x,p.y-y)<11&&(!h||p.z<h.z))h=p;
   if(h&&tw){drag.tw=h;if(twSrc==null){twSrc=h.i;selPts.clear();selPts.add(h.i);draw()}else if(h.i!==twSrc){twDo(twSrc,h.i);drag.tw=null;drag.moved=99}}
-  else if(h){if(ptHist[ptHist.length-1]!==h.i){ptHist.push(h.i);if(ptHist.length>4)ptHist.shift()}if(e.ctrlKey||e.metaKey){selPts.delete(h.i)}else if(e.shiftKey){selPts.add(h.i)}else if(add(e)){selPts.has(h.i)?selPts.delete(h.i):selPts.add(h.i)}else if(!selPts.has(h.i)){selPts.clear();selPts.add(h.i)}drag.pt=h;draw()}
+  else if(h){if(ptHist[ptHist.length-1]!==h.i){ptHist.push(h.i);if(ptHist.length>4)ptHist.shift()}if(e.ctrlKey||e.metaKey){selPts.delete(h.i)}else if(e.shiftKey){selPts.add(h.i)}else if(add(e)){if(selPts.has(h.i)){if(multiPick)drag.mpDrop=()=>selPts.delete(h.i);else selPts.delete(h.i)}else selPts.add(h.i)}else if(!selPts.has(h.i)){selPts.clear();selPts.add(h.i)}drag.pt=h;draw()}
   else startBox(e,x,y)}
  else if(!editMode&&draw.polys){const x=e.clientX-r0.left,y=e.clientY-r0.top;if(objs[sel]&&xf!=='select')for(let k=draw.polys.length-1;k>=0;k--){const p=draw.polys[k];if(inPoly(x,y,p.pts)){if(p.oi===sel||osel.has(objs[p.oi]))drag.ot={z:p.z};break}}if(!drag.ot&&objs[sel]&&xf!=='select'&&draw.heavy&&draw.heavy.includes(sel)){const hh=heavyHit(x,y);if(hh&&hh.oi===sel)drag.ot={z:hh.z}}
   /* not on the selected object: drag a box to select every object it touches (Shift adds, Ctrl removes) */
@@ -4218,7 +4218,8 @@ cv.addEventListener('pointerup',e=>{if(drag&&drag.sbx){const b=box;box=null;drag
  if(drag&&drag.box&&box&&box.obj){const b=box;box=null;if(drag.moved<5){drag.box=false;draw()}else{objBoxSelect(b);drag=null;all();return}}
  else if(drag&&drag.box){boxSelect();box=null;drag=null;all();return}
  if(drag&&(drag.pt||drag.ot||drag.gz))panels();
- if(drag&&drag.clr){if(drag.moved<5&&!add(e)){selPts.clear();selEdges.clear();all()}}else if(drag&&!editMode&&drag.moved<5&&draw.centers){const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
+ if(drag&&drag.mpDrop&&(drag.moved||0)<5){drag.mpDrop();all()}
+  if(drag&&drag.clr){if(drag.moved<5&&!add(e)){selPts.clear();selEdges.clear();all()}}else if(drag&&!editMode&&drag.moved<5&&draw.centers){const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
   const ch=(draw.camPts||[]).find(c=>Math.hypot(c.x-x,c.y-y)<14);if(ch){camSel=ch.i;panels();draw();drag=null;return}
   let best=-1,bd=0;if(selFilt!=='center'){if(draw.polys)for(let k=draw.polys.length-1;k>=0;k--){const pp=draw.polys[k];if(inPoly(x,y,pp.pts)){best=pp.oi;break}}
   if(best<0&&draw.heavy&&draw.heavy.length){const hh=heavyHit(x,y);if(hh)best=hh.oi}}

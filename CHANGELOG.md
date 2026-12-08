@@ -4,6 +4,11 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v232
+- Multi pick fixes:
+  - A click that just missed an edge or a face (or landed between them) started a tiny box, and that cleared the whole selection, even with Multi pick on. Now a missed click keeps the selection, just as holding Shift does.
+  - Pressing on a face, edge or point that's already selected and dragging it moves the whole selection instead of dropping that item. A plain click on it, without dragging, still drops it.
+
 ## v231
 - Undo and redo are much faster on models with a long history. They used to recompute every step from scratch (about 3 seconds per undo on the turtle in testing). Now they keep the computed result of every unchanged step and only recompute from the first step that differs, so each undo takes under 0.1 seconds. Results are checked to be identical to a full rebuild.
 
