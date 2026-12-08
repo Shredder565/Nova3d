@@ -4,6 +4,14 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v224 — Loops, Slide, Spread, Smooth preview
+- **Loops** (Modeling tools): shows the model's lines as whole edge loops, each in its own color. Hover a line to light up its loop, click once to select the whole loop (Shift adds, Ctrl removes). **Delete** removes the selected loops: the quads on both sides join, and the leftover points are removed, so the model stays all quads with fewer polygons. The gizmo moves, rotates and scales selected loops.
+- **Slide:** with loops selected, drag in the viewport to slide them along the surface toward the next loop. The shape doesn't change.
+- **Spread:** spaces the selected loops evenly between their neighbouring loops.
+- **Smooth preview:** shows the low-poly model as a smooth, rounded surface (like Maya's 3 key) while you edit the cage. In edit mode the cage lines are drawn over it. Only the display changes, and clicks and colors still go to the cage faces. Press it again for the plain view. The setting is kept with the object (undo, save).
+- Deleting edges anywhere now also removes points left in the middle of a joined polygon's side.
+- Tested: on a 576-face sphere, deleting one loop gives 552 quads. On the turtle, 260 loops are found in about 1 s.
+
 ## v223 — Clean simplified: even, smooth lines
 - **Clean** now only moves points and never adds or removes them. Crooked lines are evened out and smoothed so they follow the surface like the lines on a sphere, evenly apart. Small lumps are smoothed away while the overall shape stays. Sharp creases, open borders and color outlines are kept.
 - With points selected, only those move, and the selection stays. Pressing Clean again makes it stronger. The Clean card has **Even spacing**, **Smooth shape** and **Straighten** sliders.

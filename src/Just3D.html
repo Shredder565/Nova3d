@@ -351,6 +351,8 @@ FOPS.AddVertex={p:{},fn:(m,p,n)=>{if(!n.edge||!(n.t>0&&n.t<1))return m;const[a,b
  const t=n.t,nv=m.v.length,V=m.v.concat([[A[0]+(B[0]-A[0])*t,A[1]+(B[1]-A[1])*t,A[2]+(B[2]-A[2])*t]]),F=m.f.map(f=>{const L=f.length;for(let k=0;k<L;k++){const u=c[f[k]],w=c[f[(k+1)%L]];if((u===cx&&w===cy)||(u===cy&&w===cx)){const g=f.slice(0,k+1);g.push(nv);return g.concat(f.slice(k+1))}}return f});
  return{v:V,f:F,src:m.f.map((_,i)=>i)}}};
 /* Delete: removes the selected faces and nothing else. Vertex numbers stay the same so point edits made later still line up. */
+/* DropVerts: the listed points are taken out of the sides of the faces they sit on (the faces themselves stay), used for points left in the middle of a side */
+FOPS.DropVerts={p:{},fn:(m,p,n)=>{const d=new Set(n.fl||[]);if(!d.size)return m;const rp=weldRep(m),R=i=>rp[i]>=0?rp[i]:i;return{v:m.v,f:m.f.map(f=>{const g=f.filter(i=>!d.has(R(i)));return g.length>=3?g:f}),src:m.f.map((_,i)=>i)}}};
 FOPS.Delete={p:{},fn:(m,p,n)=>{const d=new Set(n.fl||[]),F=[],src=[];m.f.forEach((f,i)=>{if(!d.has(i)){F.push(f);src.push(i)}});return{v:m.v,f:F,src}}};
 /* Dissolve edges / points: removing an edge joins the two polygons on either side of it into one; removing a point joins every polygon around it into one. Only what was selected goes: every other point, edge and polygon stays, and vertex numbers don't change. dissolveEdges / dissolveVerts also return, for each resulting polygon, the old polygon whose colour it keeps. */
 function dissolveEdges(m,list){const c=canonOf(m),W=m.f.map((f,i)=>({p:f.slice(),src:i}));let done=0,gone=0;
@@ -746,7 +748,7 @@ function addObj(type,x,ops=[]){const o={name:type+(++uid),pos:[x,0,0],rot:[0,0,0
 function dirtyFrom(o,i){for(let j=i;j<o.nodes.length;j++)o.nodes[j].dirty=true}
 const editNode=o=>{const n=o&&o.nodes[o.nodes.length-1];return n&&n.type==='Edit'?n:undefined};
 function ensureEdit(o){let n=editNode(o);if(!n){n=mk('Edit');o.nodes.push(n)}return n}
-function setTool(t){if(typeof fhOn!=='undefined'&&fhOn&&t!==null)fhEnd();/* picking any tool ends the Cluster picker and lets go of a selected rotoscope, so they never catch clicks meant for the tool */if(typeof cpOn!=='undefined'&&cpOn&&!setTool.keepCp)cpOn=false;if(rotoEdit&&t!==null){rotoEdit=false}if(t==='ce'&&objs[sel]){const m=evaluate(objs[sel]);if(m&&m.f&&m.f.length>=HEAVY_MIN&&gpuOn&&GL&&!GL.lost){toast('This model has '+m.f.length.toLocaleString()+' polygons, which is too many for '+'Add loop edge'+' to stay responsive. Use Loop cut (Component mode) to add loops on a model this size.');return}}
+function setTool(t){if(typeof loopOn!=='undefined'&&t!=='edge'){loopOn=false;slideOn=false;loopHov=null}if(typeof fhOn!=='undefined'&&fhOn&&t!==null)fhEnd();/* picking any tool ends the Cluster picker and lets go of a selected rotoscope, so they never catch clicks meant for the tool */if(typeof cpOn!=='undefined'&&cpOn&&!setTool.keepCp)cpOn=false;if(rotoEdit&&t!==null){rotoEdit=false}if(t==='ce'&&objs[sel]){const m=evaluate(objs[sel]);if(m&&m.f&&m.f.length>=HEAVY_MIN&&gpuOn&&GL&&!GL.lost){toast('This model has '+m.f.length.toLocaleString()+' polygons, which is too many for '+'Add loop edge'+' to stay responsive. Use Loop cut (Component mode) to add loops on a model this size.');return}}
  const same=t==='sepcut'?scOn:t==='ce'?ceOn:t==='karea'?knife&&kaOn:t==='odraw'?odOn&&!odFree:t==='fdraw'?odOn&&odFree:t==='draw'?drawOn:t==='knife'?knife&&!kaOn&&!scOn:t==='paint'?paintOn&&!wpOn:t==='wpaint'?wpOn:t==='joint'?jointOn:t==='sculpt'?sculptOn:(editMode&&sub===t);editMode=false;knife=false;kaOn=false;scOn=false;paintOn=false;wpOn=false;jointOn=false;sculptOn=false;kn=null;drawOn=false;dw=null;odOn=false;odFree=false;od=null;odCand=null;ceOn=false;ce=null;ceCand=null;selPts.clear();
  if(!same&&t){if(t==='ce')ceOn=true;else if(t==='odraw')odOn=true;else if(t==='fdraw'){odOn=true;odFree=true}else if(t==='draw')drawOn=true;else if(t==='knife')knife=true;else if(t==='karea'){knife=true;kaOn=true}else if(t==='sepcut'){knife=true;scOn=true}else if(t==='sculpt')sculptOn=true;else if(t==='joint')jointOn=true;else if(t==='paint')paintOn=true;else if(t==='wpaint'){paintOn=true;wpOn=true}else{editMode=true;sub=t;if(xf==='select')setXf('move')}}
  $('#tpt').classList.toggle('on',editMode&&sub==='pt');$('#tfc').classList.toggle('on',editMode&&sub==='face');$('#tkn').classList.toggle('on',knife);$('#tdg').classList.toggle('on',editMode&&sub==='edge');$('#tlp').classList.toggle('on',editMode&&sub==='loop');$('#tpn').classList.toggle('on',paintOn&&!wpOn);ringPrev=null;hoverK=null;if(typeof syncSelPanel==='function')syncSelPanel()}
@@ -854,7 +856,7 @@ GP.line=(a,za,b,zb,c)=>{GP.L.push(a[0],a[1],gpuZ(za),c[0],c[1],c[2],c[3],b[0],b[
 /* per-object viewport settings: o.dm = 0 shaded / 1 shaded+wire / 2 wireframe (unset = follow the global View mode), o.op = opacity 0.05-1 */
 const om=o=>o.dm!==undefined?o.dm:mode,oa=o=>o.op!==undefined?o.op:1;
 function gpuPolys(polys,acc){const A=hexRgb(acc).map(v=>v/255);
- for(const p of polys){const o=objs[p.oi],isel=p.oi===sel||osel.has(o),m=om(o),al=oa(o),wire=m>0||editMode||knife||ceOn,fill=m<2||sculptOn||(editMode&&m!==2);
+ for(const p of polys){const o=objs[p.oi],isel=p.oi===sel||osel.has(o),m=om(o),al=oa(o),wire=(m>0||editMode||knife||ceOn)&&!p.pv,fill=m<2||sculptOn||(editMode&&m!==2);
   if(fill){let c;if(m===2)c=[6/255,6/255,6/255,al];else{const C=hexRgb(fcol(o,p.fi)),f=(.3+.7*p.sh)*(isel?1:.88);c=[Math.min(1,C[0]*f/255),Math.min(1,C[1]*f/255),Math.min(1,C[2]*f/255),al]}
    if(editMode&&sub==='face'&&p.oi===sel&&selPts.has(p.fi))c=[c[0]*.4+A[0]*.6,c[1]*.4+A[1]*.6,c[2]*.4+A[2]*.6,al];GP.tri(p.pts,p.zs,c,p.tri)}
   else if(editMode&&m===2&&sub==='face'&&p.oi===sel&&selPts.has(p.fi))GP.tri(p.pts,p.zs,[A[0],A[1],A[2],.45*al],p.tri);
@@ -1102,24 +1104,24 @@ function draw(){
  const polys=[],centers=[];
  objs.forEach((o,oi)=>{
   if(o.hid){centers.push([-1e9,-1e9]);return}
-  const m=evaluate(o);
+  const m0=evaluate(o),pvm=prevMesh(o,m0),m=pvm||m0,FS=pvm?pvm.src:null;
   if((heavyOn||hedOK)&&m.f.length>=HEAVY_MIN){const fs=hedOK&&editMode&&oi===sel&&sub==='face'?[...selPts].filter(i=>i<m.f.length):null,he=heavyEntry(o,m,oi,cy,sy,cp,sp,fs);if(he){if(Array.isArray(he))GP.H.push(...he);else GP.H.push(he);draw.heavy.push(oi);heavyN+=m.f.length;if(hedOK){const rec={o,m,oi};hvAll.push(rec);if(oi===sel)hedO=rec}centers.push(scr(view(...o.pos)));return}}
   const M=mulM(rotMat(o.rot),diag(o.sc||[1,1,1])),V=m.v.map(v=>{const q=mulv(M,v);return view(q[0]+o.pos[0],q[1]+o.pos[1],q[2]+o.pos[2])}),S=V.map(scr);let frontFlips=null;
   centers.push(scr(view(...o.pos)));
   const HF=o.hf&&Object.keys(o.hf).length?o.hf:null;
-  m.f.forEach((f,fi)=>{if(HF&&HF[fi])return;if(!ortho&&f.some(i=>V[i][2]+dist<.05))return;const a=V[f[0]],b=V[f[1]],c=V[f[2]];
+  m.f.forEach((f,fi_)=>{const fi=FS?FS[fi_]:fi_;if(HF&&HF[fi])return;if(!ortho&&f.some(i=>V[i][2]+dist<.05))return;const a=V[f[0]],b=V[f[1]],c=V[f[2]];
    let nx=(b[1]-a[1])*(c[2]-a[2])-(b[2]-a[2])*(c[1]-a[1]),ny=(b[2]-a[2])*(c[0]-a[0])-(b[0]-a[0])*(c[2]-a[2]),nz=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
    nx=ny=nz=0;for(let k=0;k<f.length;k++){const u=V[f[k]],w=V[f[(k+1)%f.length]];nx+=(u[1]-w[1])*(u[2]+w[2]);ny+=(u[2]-w[2])*(u[0]+w[0]);nz+=(u[0]-w[0])*(u[1]+w[1])}
    if(frontOnly&&editMode&&oi===sel){/* Affect Front Vertices: hide the polygons that face away from the camera (the viewer looks along +z in this space; in perspective the camera sits at z = -dist) */
     let cx=0,cy=0,cz=0;f.forEach(i=>{cx+=V[i][0];cy+=V[i][1];cz+=V[i][2]});cx/=f.length;cy/=f.length;cz/=f.length;
     const fl=((frontFlips||(frontFlips=faceFlips(m)))[fi]?-1:1)*((o.sc||[1,1,1]).filter(q=>q<0).length%2?-1:1);if((ortho?nz:nx*cx+ny*cy+nz*(cz+dist))*BACKSIGN*fl/((Math.hypot(nx,ny,nz)||1)*(ortho?1:Math.hypot(cx,cy,cz+dist)||1))>-.001)return} /* a polygon seen exactly edge-on counts as facing away */
    const nl=Math.hypot(nx,ny,nz)||1,sh=Math.abs((-.4*nx+.6*ny-.7*nz)/nl);
-   polys.push({z:f.reduce((s,i)=>s+V[i][2],0)/f.length,pts:f.map(i=>S[i]),zs:f.map(i=>V[i][2]),sh,oi,fi,tri:f.length>4?triFace(f,m.v):null})})});
+   polys.push({z:f.reduce((s,i)=>s+V[i][2],0)/f.length,pts:f.map(i=>S[i]),zs:f.map(i=>V[i][2]),sh,oi,fi,pv:FS?1:0,tri:f.length>4?triFace(f,m.v):null})})});
  polys.sort((p,q)=>q.z-p.z);const bigD=hvAll.map(r=>{r.P=projAll(r.o,r.m);return{PX:r.P.PX,PY:r.P.PY,PZ:r.P.PZ,f:r.m.f}});if((editMode||sculptOn||paintOn)&&!((sculptOn||paintOn)&&drag&&(drag.sc||drag.pn)&&draw.zb&&bigD.length&&draw.zb.big))buildDepth(polys,W,H,bigD);else if(!(editMode||sculptOn||paintOn))draw.zb=null;
  g.lineJoin='round';
  if(useGPU)gpuPolys(polys,acc);else for(const p of polys){const o=objs[p.oi],m=om(o),al=oa(o);g.globalAlpha=al;g.beginPath();p.pts.forEach((s,i)=>i?g.lineTo(s[0],s[1]):g.moveTo(s[0],s[1]));g.closePath();
   if(m<2||sculptOn||(editMode&&m!==2)){const C=hexRgb(fcol(o,p.fi)),f=(.3+.7*p.sh)*(p.oi===sel||osel.has(o)?1:.88);g.fillStyle=m===2?'#060606':`rgb(${C[0]*f|0},${C[1]*f|0},${C[2]*f|0})`;g.fill()}
-  if(m>0||editMode||knife||ceOn){g.strokeStyle=(p.oi===sel||osel.has(o))?acc:'rgba(160,170,180,.55)';g.lineWidth=.6;g.stroke()}
+  if((m>0||editMode||knife||ceOn)&&!p.pv){g.strokeStyle=(p.oi===sel||osel.has(o))?acc:'rgba(160,170,180,.55)';g.lineWidth=.6;g.stroke()}
   else if(m===0){g.strokeStyle=g.fillStyle;g.lineWidth=.5;g.stroke()}
   if(editMode&&sub==='face'&&p.oi===sel&&selPts.has(p.fi)){g.globalAlpha=.6*al;g.fillStyle=acc;g.fill()}g.globalAlpha=1}
  if(useGPU)gpuFlush(W,H,dpr);
@@ -1155,12 +1157,18 @@ function draw(){
  if(odOn)odOverlay(g,acc,view,scr);
  if(ceOn)ceOverlay(g,acc,view,scr);
  brushRing();
+ /* Smooth preview while editing: the low-poly cage is drawn as lines over the smooth surface (front-facing cage faces brighter) */
+ if(editMode&&so&&so.preview&&!so.hid){const enc=editNode(so);if(enc&&enc.out&&enc.rep){const Vc=enc.out.v.map(v=>{const q=mulv(Ms,v);return view(q[0]+so.pos[0],q[1]+so.pos[1],q[2]+so.pos[2])}),Sc=Vc.map(scr),rp=enc.rep,seen=new Set();
+   g.save();g.lineWidth=1;visF(so,enc.out).forEach(f=>{let n=0;for(let k=0;k<f.length;k++){const u=Sc[f[k]],w=Sc[f[(k+1)%f.length]];n+=(u[0]-w[0])*(u[1]+w[1])}const front=n<0;
+    for(let k=0;k<f.length;k++){const a=f[k],b=f[(k+1)%f.length],kk=ek(rp[a],rp[b]);if(seen.has(kk))continue;seen.add(kk);if(!ortho&&(Vc[a][2]+dist<.05||Vc[b][2]+dist<.05))continue;g.strokeStyle=front?'rgba(76,141,255,.9)':'rgba(76,141,255,.18)';g.beginPath();g.moveTo(Sc[a][0],Sc[a][1]);g.lineTo(Sc[b][0],Sc[b][1]);g.stroke()}});g.restore()}}
  draw.edges=null;draw.edgesAll=null;
  if(editMode&&(sub==='edge'||sub==='loop'||sub==='av')){const en2=editNode(so);
   draw.edgeCap=false;if(en2&&en2.out&&en2.rep){const bigE=hedE&&hedE.m===en2.out,rp=en2.rep,P=bigE?new Proxy({},{get:(_,k)=>[hedE.P.PX[k],hedE.P.PY[k],hedE.P.PZ[k]]}):en2.out.v.map(v=>{const q=mulv(Ms,v),w=view(q[0]+so.pos[0],q[1]+so.pos[1],q[2]+so.pos[2]),s=scr(w);return[s[0],s[1],w[2]]}),seen=new Set(),E=[],EA=[];
    if(bigE)draw.hed.en=en2;else visF(so,en2.out).forEach(f=>f.forEach((a,k)=>{const ra=rp[a],rb=rp[f[(k+1)%f.length]];if(ra===rb||ra<0||rb<0)return;const kk=ek(ra,rb);if(seen.has(kk))return;seen.add(kk);
     const A=P[ra],B=P[rb],en={k:kk,a:Math.min(ra,rb),b:Math.max(ra,rb),ra,rb,x1:A[0],y1:A[1],x2:B[0],y2:B[1],z:(A[2]+B[2])/2,z1:A[2],z2:B[2]};EA.push(en);if(vis((A[0]+B[0])/2,(A[1]+B[1])/2,(A[2]+B[2])/2))E.push(en)}));
    draw.edges=E;draw.edgesAll=EA;
+   if(loopOn&&sub==='edge'&&!bigE){const LI=loopIds(en2);if(LI){g.save();g.lineWidth=2;for(const e of E){const id=LI.id.get(e.k);if(id===undefined)continue;g.strokeStyle='hsl('+((id*137.5)%360)+',75%,62%)';g.beginPath();g.moveTo(e.x1,e.y1);g.lineTo(e.x2,e.y2);g.stroke()}
+     if(loopHov!=null){const LS=LI.loops[loopHov]||[],S2=new Set(LS);g.strokeStyle='#fff';g.lineWidth=4;g.beginPath();for(const e of E)if(S2.has(e.k)){g.moveTo(e.x1,e.y1);g.lineTo(e.x2,e.y2)}g.stroke()}g.restore()}}
    if(bigE&&sub==='edge'&&selPts.size&&selEdges.size){let c=0;g.strokeStyle=acc;g.lineWidth=3.5;g.beginPath();const PX=hedE.P.PX,PY=hedE.P.PY;for(const k of selEdges){if(++c>20000)break;const[a,b]=k.split('_');g.moveTo(PX[a],PY[a]);g.lineTo(PX[b],PY[b])}g.stroke()}
    for(const e of E){const sl=sub==='edge'&&selPts.size&&selEdges.has(e.k);if(!sl)continue;
     g.strokeStyle=acc;g.lineWidth=3.5;g.beginPath();g.moveTo(e.x1,e.y1);g.lineTo(e.x2,e.y2);g.stroke()}
@@ -1242,6 +1250,7 @@ function colorSig(o){const m=evaluate(o);return sel+'|'+m.f.length+'|'+o.color+'
 function refreshColors(){const o=objs[sel],el=document.getElementById('clrs');if(!o||!el)return;const sg=colorSig(o);if(sg===colorRows.sig)return;colorRows.sig=sg;el.innerHTML=colorInner(o,colorRows.ind)+clusterInner(o,colorRows.ind)}
 let cpOn=false;
 document.addEventListener('keydown',e=>{if(fhOn&&e.key==='Escape'){fhEnd('Fill Hole finished')}});
+cv.addEventListener('pointermove',e=>{if(!loopOn||drag||!editMode||sub!=='edge')return;const r=cv.getBoundingClientRect(),h=nearEdge(e.clientX-r.left,e.clientY-r.top),en=editNode(objs[sel]);const LI=en&&loopIds(en),id=h&&LI?LI.id.get(h.k):null;if(id!==loopHov){loopHov=id==null?null:id;draw()}});
 cv.addEventListener('pointermove',e=>{if(!fhOn||drag)return;const r=cv.getBoundingClientRect(),i=fhAt(e.clientX-r.left,e.clientY-r.top);if(i!==fhHov){fhHov=i;draw()}});
 document.addEventListener('keydown',e=>{if(cpOn&&e.key==='Escape'){cpOn=false;syncShelf();toast('Cluster picker off')}});
 /* Cluster picker (as in Softimage): click a face and every face of the same color on that object is selected */
@@ -1962,6 +1971,42 @@ function gizmoDrag(e){const g=draw.gz,h=drag.gz,so=objs[sel];if(!g||!so)return;
 const SW=['#3aa393','#c9783a','#4a7fd1','#c9a93a','#b5559c','#d9d9d9','#e5484d','#5b6572'],hexRgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
 function nearEdge(x,y){let best=null,bd=8;(draw.hed&&draw.hed.en?hugeEdgesIn(x-10,y-10,x+10,y+10,true):(draw.edges||[])).forEach(e=>{const vx=e.x2-e.x1,vy=e.y2-e.y1,l2=vx*vx+vy*vy||1,t=Math.max(0,Math.min(1,((x-e.x1)*vx+(y-e.y1)*vy)/l2)),d=Math.hypot(x-(e.x1+vx*t),y-(e.y1+vy*t));if(d<bd){bd=d;best=e}});return best}
 function syncEdges(){selPts.clear();selEdges.forEach(k=>{const[a,b]=k.split('_');selPts.add(+a);selPts.add(+b)})}
+/* ---- Loops: the model's lines shown as whole edge loops (each in its own colour). Hover a line to light up its loop, click to select the whole loop
+   (Shift adds, Ctrl removes), Delete removes the selected loops (the quads on both sides join, so it stays all quads), the gizmo moves/rotates/scales them,
+   Slide drags them along the surface between their neighbouring loops, Spread spaces the selected loops evenly. ---- */
+let loopOn=false,loopHov=null,slideOn=false;const _lp=new WeakMap();
+function loopIds(en){if(!en||!en.out||!en.rep)return null;let c=_lp.get(en.out);if(c&&c.rp===en.rep)return c;const{eF}=edgeGraph(en),id=new Map(),loops=[];
+ for(const k of eF.keys()){if(id.has(k))continue;const[a,b]=k.split('_').map(Number);const L=edgeLoop(en,a,b),n=loops.length;let mine=[];L.forEach(q=>{if(!id.has(q)){id.set(q,n);mine.push(q)}});loops.push(mine)}
+ c={rp:en.rep,id,loops};_lp.set(en.out,c);return c}
+function loopsMode(){const o=objs[sel];if(!o){toast('Select an object first');return}if(loopOn){loopOn=false;slideOn=false;loopHov=null;draw();syncShelf();toast('Loops off');return}
+ if(!(editMode&&sub==='edge')){if(editMode)setTool(sub);setTool('edge')}all();const en=editNode(o);const L=en?loopIds(en):null;loopOn=true;syncShelf();draw();
+ toast('Loops: '+(L?L.loops.length.toLocaleString()+' loops, each in its own colour. ':'')+'Hover a line to see its loop, click to select it (Shift adds, Ctrl removes). Delete removes the selected loops. Move/Rotate/Scale them with the gizmo, or use Slide and Spread.',9000)}
+function loopPick(e){const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;if(gizmoHit(x,y))return false;const h=nearEdge(x,y);const o=objs[sel],en=editNode(o);if(!h||!en)return false;
+ const L=edgeLoop(en,h.a,h.b);if(!e.shiftKey&&!e.ctrlKey){selEdges.clear()}L.forEach(k=>{if(e.ctrlKey)selEdges.delete(k);else selEdges.add(k)});syncEdges();draw();syncSelPanel&&syncSelPanel();
+ const nl=new Set([...selEdges].map(k=>(loopIds(en)||{id:new Map()}).id.get(k))).size;toast(nl+' loop'+(nl>1?'s':'')+' selected ('+selEdges.size+' edges)');return true}
+/* the points of the selected loops and, for each, the two neighbours across the loop (one on each side) */
+function loopCross(o,en){const{vN}=edgeGraph(en),inSel=new Set(selEdges),pts=new Set();selEdges.forEach(k=>k.split('_').forEach(v=>pts.add(+v)));
+ const out=[];pts.forEach(v=>{const nb=[...(vN.get(v)||[])].filter(u=>!inSel.has(ek(v,u)));out.push({v,nb})});return out}
+function setPt(en,v,P){const cur=en.out.v[v],o=en.off[v]||(en.off[v]=[0,0,0]);o[0]+=P[0]-cur[0];o[1]+=P[1]-cur[1];o[2]+=P[2]-cur[2]}
+function spreadLoops(){const o=objs[sel];if(!o||!editMode||!selEdges.size){toast('Select two or more loops first (Loops, then click them)');return}const en=ensureEdit(o);evaluate(o);
+ const X=loopCross(o,en).filter(q=>q.nb.length===2);if(!X.length){toast('These loops have no neighbours to space them between');return}
+ for(let it=0;it<40;it++){evaluate(o);const V=en.out.v,moves=[];X.forEach(({v,nb})=>{const a=V[nb[0]],b=V[nb[1]],p=V[v],m=[(a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2];
+   /* stay on the surface: keep the move in the plane the point sits in */const d=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],dl=Math.hypot(...d)||1,u=[d[0]/dl,d[1]/dl,d[2]/dl],t=(m[0]-p[0])*u[0]+(m[1]-p[1])*u[1]+(m[2]-p[2])*u[2];moves.push([v,[p[0]+u[0]*t*.6,p[1]+u[1]*t*.6,p[2]+u[2]*t*.6]])});
+  moves.forEach(([v,P])=>setPt(en,v,P));o.nodes.forEach(n=>{if(n===en)n.dirty=true});dirtyFrom(o,o.nodes.indexOf(en))}
+ all();toast('Spread: the selected loops are now evenly spaced between their neighbouring loops');return true}
+function slideToggle(){if(!objs[sel]||!editMode||!selEdges.size){toast('Select loops first (Loops, then click them), then Slide');return}slideOn=!slideOn;syncShelf();draw();
+ toast(slideOn?'Slide on: drag in the viewport to slide the selected loops along the surface (they stop before reaching the next loop). Click Slide again when done.':'Slide off')}
+function slideStart(e){const o=objs[sel],en=ensureEdit(o);evaluate(o);const r=cv.getBoundingClientRect(),M=mulM(rotMat(o.rot),diag(o.sc||[1,1,1])),W=p=>{const q=mulv(M,p);return w2s([q[0]+o.pos[0],q[1]+o.pos[1],q[2]+o.pos[2]])};
+ const V=en.out.v,items=loopCross(o,en).map(({v,nb})=>({v,s:V[v].slice(),ss:W(V[v]),nb:nb.map(u=>({p:V[u].slice(),sp:W(V[u])}))}));drag={lsl:{x0:e.clientX-r.left,y0:e.clientY-r.top,items,en,o}};return true}
+function slideMove(e){const D=drag.lsl,r=cv.getBoundingClientRect(),dx=e.clientX-r.left-D.x0,dy=e.clientY-r.top-D.y0,dl=Math.hypot(dx,dy);if(dl<1)return;
+ D.items.forEach(it=>{let best=null,bs=0;it.nb.forEach(n=>{const vx=n.sp[0]-it.ss[0],vy=n.sp[1]-it.ss[1],l=Math.hypot(vx,vy)||1,c=(vx*dx+vy*dy)/(l*dl);if(c>bs){bs=c;best={n,l,vx,vy}}});
+  let P=it.s;if(best){const t=Math.max(0,Math.min(.95,(best.vx*dx+best.vy*dy)/(best.l*best.l)));P=[it.s[0]+(best.n.p[0]-it.s[0])*t,it.s[1]+(best.n.p[1]-it.s[1])*t,it.s[2]+(best.n.p[2]-it.s[2])*t]}
+  evaluate(D.o);setPt(D.en,it.v,P)});dirtyFrom(D.o,D.o.nodes.indexOf(D.en));all()}
+/* Smooth preview (like Maya's 3 key): the object is shown as a smooth, rounded surface (two levels of subdivision) while you edit its low-poly cage. Only the display changes. */
+const _prev=new WeakMap();
+function prevMesh(o,m){if(!o.preview||!m||!m.f.length)return null;const lv=m.f.length*16<HEAVY_MIN?2:m.f.length*4<HEAVY_MIN?1:0;if(!lv)return null;let c=_prev.get(m);if(c)return c;let cur=m,src=m.f.map((_,i)=>i);for(let k=0;k<lv;k++){const r=catmullClark(cur,1,true);src=r.src.map(i=>src[i]);cur=r}c={v:cur.v,f:cur.f,src};_prev.set(m,c);return c}
+function previewToggle(){const L=osel.size?[...osel].map(i=>objs[i]).filter(Boolean):(objs[sel]?[objs[sel]]:[]);if(!L.length){toast('Select an object first');return}const on=!L[0].preview;L.forEach(o=>{o.preview=on});all();syncShelf();
+ toast(on?'Smooth preview on: shown smooth while you edit the cage. Press Smooth preview again for the plain view.':'Smooth preview off')}
 /* Mirror Polygons for tools that change the shape: finds the point on the other side of the plane (same place mirrored, measured on the shape before manual point edits) */
 function baseMesh(o){const en=editNode(o),i=en?o.nodes.indexOf(en):-1;return i>0?o.nodes[i-1].out:null}
 function symMirrorIdx(m,ax){const key=v=>v.map(t=>Math.round(t*1e4)).join(','),c=canonOf(m),K=new Map();m.v.forEach((v,i)=>{if(c[i]===i)K.set(key(v),i)});
@@ -2126,7 +2171,11 @@ function deleteEdges(){const o=objs[sel];if(!inEd()||!selEdges.size)return;const
  [...selEdges].forEach(k=>{const[a,b]=k.split('_').map(Number);add(a,b);if(symEdit)symSubsets().forEach(ss=>{const ma=mirPt(a,ss),mb=mirPt(b,ss);if(ma!==undefined&&mb!==undefined)add(ma,mb)})});
  const m=evaluate(o),r=dissolveEdges(m,list);
  if(!r.done){toast('Nothing deleted: those edges could not be removed.');return}
- const nn=mk('DissolveEdges');nn.fl=list;placeNode(o,nn);selPts.clear();selEdges.clear();ringPrev=null;
+ const nn=mk('DissolveEdges');nn.fl=list;placeNode(o,nn);dirtyFrom(o,o.nodes.indexOf(nn));
+ /* points of the removed edges that are now left in the middle of a joined polygon's side (only two lines) are removed as well, so deleting a loop leaves clean quads */
+ {const m2=evaluate(o),cnt=new Map(),fc=new Map(),rp2=weldRep(m2),W=i=>rp2[i]>=0?rp2[i]:i;m2.f.forEach(f=>{for(let k=0;k<f.length;k++){const a=W(f[k]),b=W(f[(k+1)%f.length]);cnt.set(a,(cnt.get(a)||new Set()).add(b));cnt.set(b,(cnt.get(b)||new Set()).add(a));fc.set(a,(fc.get(a)||0)+1)}});
+  const ends=new Set(list),lone=[...ends].filter(v=>cnt.get(v)&&cnt.get(v).size===2&&(fc.get(v)||0)===2);if(lone.length){const dv=mk('DropVerts');dv.fl=lone;placeNode(o,dv);dirtyFrom(o,o.nodes.indexOf(dv))}}
+ selPts.clear();selEdges.clear();ringPrev=null;
  toast('Deleted '+r.done+' edge'+(r.done>1?'s':'')+(r.gone?(r.gone===r.done?' (on the border, so the polygon holding '+(r.done>1?'each':'it')+' was removed)':' ('+r.gone+' on the border, so the polygon holding '+(r.gone>1?'each':'it')+' was removed; the rest joined the polygons beside them)'):' (the polygons beside '+(r.done>1?'each':'it')+' were joined)')+'. Ctrl+Z brings '+(r.done>1?'them':'it')+' back.');all()}
 function deletePoints(){const o=objs[sel];if(!inEd()||!selPts.size)return;const list=[],seen=new Set(),add=a=>{if(a===undefined||seen.has(a))return;seen.add(a);list.push(a)};
  [...selPts].forEach(a=>{add(a);if(symEdit)symSubsets().forEach(ss=>add(mirPt(a,ss)))});
@@ -2181,6 +2230,10 @@ const CMDS=[
  {g:'Modeling',l:'Relax',en:need,f:relaxSharp},
  {g:'Modeling',l:'Clean',en:need,f:evenLines},
  {g:'Modeling',l:'Quad fix',en:need,f:cleanTopo},
+ {g:'Modeling',l:'Loops',en:need,f:loopsMode,on:()=>loopOn},
+ {g:'Modeling',l:'Slide loops',en:need,f:slideToggle,on:()=>slideOn},
+ {g:'Modeling',l:'Spread loops',en:need,f:()=>{spreadLoops();commit()}},
+ {g:'Modeling',l:'Smooth preview',en:need,f:previewToggle,on:()=>!!(objs[sel]&&objs[sel].preview)},
  {g:'Modeling',l:'Mirror',k:'Ctrl+Alt+M',en:need,f:mirrorGeo},
  {g:'Modeling',l:'Mirror copy (separate object)',en:need,f:mirrorObj},
  {g:'Modeling',l:'Paint tool (click or drag faces)',k:'B',en:need,f:pick('paint'),on:()=>paintOn},
@@ -2315,10 +2368,11 @@ function paintAt(e){const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.cl
 function bigGraph(m,rp){const T=canonCSR(m),F=m.f,nbc=new Map(),efc=new Map();
  return{eF:{get:k=>{let s=efc.get(k);if(!s){const[x,y]=k.split('_').map(Number);s=new Set();for(let q=T.start[x];q<T.start[x+1];q++){const fi=T.list[q],f=F[fi],L=f.length;for(let j=0;j<L;j++){const a=rp[f[j]],b=rp[f[(j+1)%L]];if((a===x&&b===y)||(a===y&&b===x)){s.add(fi);break}}}efc.set(k,s)}return s}},
   vN:{get:i=>{let s=nbc.get(i);if(!s){s=new Set();for(let q=T.start[i];q<T.start[i+1];q++){const f=F[T.list[q]],L=f.length;for(let k=0;k<L;k++)if(rp[f[k]]===i){s.add(rp[f[(k+1)%L]]);s.add(rp[f[(k+L-1)%L]])}}s.delete(i);nbc.set(i,s)}return s}}}}
-function edgeGraph(en){const rp=en.rep;if(en.out.f.length>=HEAVY_MIN)return bigGraph(en.out,rp);const eF=new Map(),vN=new Map();
+const _eg=new WeakMap();
+function edgeGraph(en){const rp=en.rep;if(en.out.f.length>=HEAVY_MIN)return bigGraph(en.out,rp);{const c=_eg.get(en.out);if(c&&c.rp===rp)return c.g}const eF=new Map(),vN=new Map();
  en.out.f.forEach((f,fi)=>f.forEach((a,k)=>{const ra=rp[a],rb=rp[f[(k+1)%f.length]];if(ra===rb||ra<0||rb<0)return;
   const e=ek(ra,rb);(eF.get(e)||eF.set(e,new Set()).get(e)).add(fi);(vN.get(ra)||vN.set(ra,new Set()).get(ra)).add(rb);(vN.get(rb)||vN.set(rb,new Set()).get(rb)).add(ra)}));
- return{eF,vN}}
+ {const g={eF,vN};_eg.set(en.out,{rp,g});return g}}
 /* an edge loop keeps going through four-way vertices, always to the edge that shares no face with the one it came in on */
 /* edge loop: at a normal 4-line point the loop goes straight on (the edge that shares no face with the one it came along). At a point where 3 or 5 lines meet, or along an open border,
    it carries on along the edge that continues the line most nearly straight (within 35 degrees), so double-clicking a line selects the whole line */
@@ -2361,10 +2415,10 @@ const MREG=new Map(),MID=new WeakMap();let mseq=0;const BIGM=20000;
 function meshTok(m){let id=MID.get(m);if(!id){id=++mseq;MID.set(m,id)}MREG.set(id,m);return {$M:id}}
 function meshMem(){let t=0;MREG.forEach(m=>{t+=(m.v.length+m.f.length)*50});return t}
 function pruneMeshes(){if(!MREG.size&&!WREG.size)return;const um=new Set(),uw=new Set(),sc=x=>{const re=/"\$([MW])":(\d+)/g;let r;while((r=re.exec(x)))(r[1]==='M'?um:uw).add(+r[2])};undoSt.forEach(sc);redoSt.forEach(sc);sc(lastSnap);if(curFile&&curFile.saved)sc(curFile.saved);[...MREG.keys()].forEach(k=>{if(!um.has(k))MREG.delete(k)});[...WREG.keys()].forEach(k=>{if(!uw.has(k))WREG.delete(k)})}
-function snap(full){objs.forEach(o=>{try{evaluate(o)}catch(_){}});return JSON.stringify({v:1,rig:rig.joints,rigm:rig.meta,anim:anim&&Object.keys(anim.keys).length?anim:undefined,groups:groups,cams:cams,objs:objs.map(o=>({g:o.g||0,hid:!!o.hid,name:o.name,pos:o.pos,rot:o.rot,sc:o.sc||[1,1,1],color:o.color,fc:o.fc,hf:o.hf&&Object.keys(o.hf).length?o.hf:undefined,cl:o.cl&&o.cl.length?o.cl:undefined,sh:o.sh&&Object.keys(o.sh).length?o.sh:undefined,cnm:o.cnm&&Object.keys(o.cnm).length?o.cnm:undefined,dm:o.dm,op:o.op,
+function snap(full){objs.forEach(o=>{try{evaluate(o)}catch(_){}});return JSON.stringify({v:1,rig:rig.joints,rigm:rig.meta,anim:anim&&Object.keys(anim.keys).length?anim:undefined,groups:groups,cams:cams,objs:objs.map(o=>({g:o.g||0,hid:!!o.hid,preview:o.preview?1:undefined,name:o.name,pos:o.pos,rot:o.rot,sc:o.sc||[1,1,1],color:o.color,fc:o.fc,hf:o.hf&&Object.keys(o.hf).length?o.hf:undefined,cl:o.cl&&o.cl.length?o.cl:undefined,sh:o.sh&&Object.keys(o.sh).length?o.sh:undefined,cnm:o.cnm&&Object.keys(o.cnm).length?o.cnm:undefined,dm:o.dm,op:o.op,
  nodes:o.nodes.filter(n=>!(n.type==='Edit'&&!Object.keys(n.off).length)).map(n=>({type:n.type,on:n.on,p:n.p,off:n.off,fl:n.fl,edge:n.edge||null,mesh:n.mesh?(full||n.mesh.v.length+n.mesh.f.length<BIGM?n.mesh:meshTok(n.mesh)):null,path:n.path||null,pairs:n.pairs||null,t:n.t!=null?n.t:undefined,fg:n.fg||undefined,sw:n.type==='Skin'&&n.sw&&!n.sw.auto?(full?swPack(n.sw):swTok(n.sw)):undefined}))}))})}
 function restore(s){const sc=JSON.parse(s);if(!sc||!Array.isArray(sc.objs))throw new Error('bad scene');
- const next=sc.objs.map(o=>({g:o.g||0,hid:!!o.hid,name:o.name||'Object',pos:o.pos||[0,0,0],rot:o.rot||[0,0,0],sc:o.sc||[1,1,1],hue:0,color:o.color||'#3aa393',fc:o.fc||{},hf:o.hf||{},sh:o.sh&&typeof o.sh==='object'?o.sh:undefined,cl:Array.isArray(o.cl)?o.cl.map(c=>({name:String(c.name||'Cluster'),f:(c.f||[]).filter(Number.isInteger)})):[],cnm:o.cnm||{},dm:o.dm,op:o.op,
+ const next=sc.objs.map(o=>({g:o.g||0,hid:!!o.hid,preview:!!o.preview,name:o.name||'Object',pos:o.pos||[0,0,0],rot:o.rot||[0,0,0],sc:o.sc||[1,1,1],hue:0,color:o.color||'#3aa393',fc:o.fc||{},hf:o.hf||{},sh:o.sh&&typeof o.sh==='object'?o.sh:undefined,cl:Array.isArray(o.cl)?o.cl.map(c=>({name:String(c.name||'Cluster'),f:(c.f||[]).filter(Number.isInteger)})):[],cnm:o.cnm||{},dm:o.dm,op:o.op,
   nodes:(o.nodes||[]).filter(n=>TY[n.type]).map(n=>{const k=mk(n.type);Object.assign(k.p,n.p||{});k.on=n.on!==false;if(n.off)k.off=n.off;k.fl=n.fl||null;if(n.edge)k.edge=n.edge;if(n.mesh){if(n.mesh.$M){k.mesh=MREG.get(n.mesh.$M);if(!k.mesh)throw new Error('bad scene')}else k.mesh=n.mesh}if(n.path)k.path=n.path;if(n.pairs)k.pairs=n.pairs;if(Array.isArray(n.fg))k.fg=n.fg;if(typeof n.t==='number')k.t=n.t;else if(n.type==='AddVertex'){k.t=.5;k.tMiss=true}if(n.sw){k.sw=n.sw.$W?WREG.get(n.sw.$W):swUnpack(n.sw);if(!k.sw)throw new Error('bad scene')}return k})}));
  if(!next.every(o=>o.nodes.length&&GEN[o.nodes[0].type]))throw new Error('bad scene');
  objs.length=0;next.forEach(o=>objs.push(o));rig.joints=(sc.rig||[]).map(j=>({...j,rot:j.rot||[0,0,0]}));rig.meta=sc.rigm||null;anim=sc.anim?{fps:24,len:48,frame:0,keys:{},loop:true,ease:'smooth',...sc.anim}:{fps:24,len:48,frame:0,keys:{},loop:true,ease:'smooth'};animRev++;tlStop();groups=(sc.groups||[]).map(g=>({id:g.id,name:g.name,open:g.open!==false}));gid2=groups.reduce((m,g)=>Math.max(m,g.id),0);cams=(sc.cams||[]).map(c=>({name:c.name||'camera',tgt:c.tgt||[0,0,0],yaw:c.yaw||0,pitch:c.pitch||0,dist:c.dist||9,pan:c.pan||[0,0],f:c.f||35}));if(camSel>=cams.length)camSel=-1;if(camAct>=cams.length){camAct=-1;tgt=[0,0,0]}osel.clear();rigSel=-1;sel=Math.min(sel,Math.max(0,objs.length-1));selPts.clear();selEdges.clear();ringPrev=null;all()}
@@ -3189,7 +3243,7 @@ const SHELVES=[
  {n:'Basic Modeling Tools',rows:[
   {n:'Primitives',items:[{c:'Add cube',t:'Cube',ic:'cube'},{c:'Add sphere',t:'Sphere',ic:'sphere'},{c:'Add torus',t:'Torus',ic:'torus'},{c:'Add trapezoid',t:'Trapezoid',ic:'trap'},{c:'Add teapot',t:'Teapot',ic:'teapot'},{c:'Add tree',t:'Tree',ic:'tree'}]},
   {n:'Transform and scene',items:[{gl:'Tools'},{c:'Select'},{c:'Move',ic:'move'},{c:'Rotate',ic:'rotate'},{c:'Scale',ic:'scale'},{c:'Toggle grid',t:'Grid',ic:'grid'},{sp:1},{gl:'Component'},{c:'Object mode',t:'Object'},{c:'Points',ic:'points'},{c:'Edges',ic:'edges'},{c:'Faces',ic:'faces'},{c:'Clusters',t:'Clusters'},{c:'Symmetrize',t:'Symmetry'},{sp:1},{gl:'Pivot'},{c:'Center pivot',t:'Center Pivot'},{c:'Freeze (delete history)',t:'Freeze'},{c:'Center to object',t:'Center to Object'},{sp:1},{gl:'Axis lock'},{c:'Lock to X axis',t:'X',ic:'axX'},{c:'Lock to Y axis',t:'Y',ic:'axY'},{c:'Lock to Z axis',t:'Z',ic:'axZ'},{c:'World (free move)',t:'World',ic:'world'},{sp:1},{gl:'Scene'},{c:'Hide selected',t:'Hide'},{c:'Unhide all',t:'Unhide'},{c:'Remove object',t:'Remove object'},{c:'Clear selection',t:'Clear'},{c:'Undo'},{c:'Redo'},{c:'Save file',t:'Save'},{c:'Open file',t:'Load'}]},
-  {n:'Modeling tools',items:[{gl:'Mesh'},{c:'Combine'},{c:'Merge',t:'Merge'},{c:'Separate'},{c:'Extract'},{c:'Mirror'},{c:'Smooth surface',t:'Smooth'},{c:'Relax',t:'Relax'},{c:'Clean',t:'Clean'},{c:'Quad fix',t:'Quad fix'},{c:'Freeze (delete history)',t:'Freeze',ic:'freeze'},{sp:1},{gl:'Components'},{c:'Extrude faces',t:'Extrude'},{c:'Bridge'},{c:'Bevel faces or edges',t:'Bevel'},{c:'Merge points',t:'Merge Points'},{c:'Merge to center',t:'Merge To Center'},{c:'Collapse'},{c:'Duplicate face',t:'Duplicate Face'},{c:'Fill hole',t:'Fill Hole'},{sp:1},{gl:'Tools'},{c:'Knife Area',t:'Knife Area',ic:'karea'},{c:'Add vertex',t:'Add Vertex',ic:'points'},{c:'Group weld',t:'Group Vertex Weld',ic:'bullseye'},{c:'Insert edge loop',t:'Insert Edge Loop'},{c:'Target weld',t:'Target Weld'},{c:'Free Draw',t:'Free Draw',ic:'fdraw'},{sp:1},{gl:'Soft select'},{c:'Soft select',t:'Soft Select',ic:'soft'},{soft:'mode'},{soft:'curve'},{soft:'r'}]},
+  {n:'Modeling tools',items:[{gl:'Mesh'},{c:'Combine'},{c:'Merge',t:'Merge'},{c:'Separate'},{c:'Extract'},{c:'Mirror'},{c:'Smooth surface',t:'Smooth'},{c:'Relax',t:'Relax'},{c:'Clean',t:'Clean'},{c:'Quad fix',t:'Quad fix'},{c:'Loops',t:'Loops'},{c:'Slide loops',t:'Slide'},{c:'Spread loops',t:'Spread'},{c:'Smooth preview',t:'Smooth preview'},{c:'Freeze (delete history)',t:'Freeze',ic:'freeze'},{sp:1},{gl:'Components'},{c:'Extrude faces',t:'Extrude'},{c:'Bridge'},{c:'Bevel faces or edges',t:'Bevel'},{c:'Merge points',t:'Merge Points'},{c:'Merge to center',t:'Merge To Center'},{c:'Collapse'},{c:'Duplicate face',t:'Duplicate Face'},{c:'Fill hole',t:'Fill Hole'},{sp:1},{gl:'Tools'},{c:'Knife Area',t:'Knife Area',ic:'karea'},{c:'Add vertex',t:'Add Vertex',ic:'points'},{c:'Group weld',t:'Group Vertex Weld',ic:'bullseye'},{c:'Insert edge loop',t:'Insert Edge Loop'},{c:'Target weld',t:'Target Weld'},{c:'Free Draw',t:'Free Draw',ic:'fdraw'},{sp:1},{gl:'Soft select'},{c:'Soft select',t:'Soft Select',ic:'soft'},{soft:'mode'},{soft:'curve'},{soft:'r'}]},
   {n:'Rotoscope',items:[{rwin:1},{c:'Rotoscope: load image',t:'Load image…'},{c:'Rotoscope: move and scale',t:'Move / Scale'},{c:'Rotoscope: show or hide',t:'Visible'},{c:'Rotoscope: remove image',t:'Remove'},{c:'Rotoscope: scale to match',t:'Scale rotoscope'},{roto:'op'},{roto:'size'},{roto:'x'},{roto:'y'},{rname:1}]},
   {n:'File',items:[{c:'New file',t:'New File'},{c:'Open file',t:'Open File'},{c:'Save file',t:'Save'},{c:'Save file as',t:'Save As'},{fname:1},{c:'Export file',t:'Export File'},{c:'Create new model',t:'Create New Model'},{sp:1},{c:'Record video (MP4)',t:'Record',id:'rec'},{sp:1},{symsel:1},{sp:1},{c:'Object wireframe',t:'Wireframe'},{c:'Object shaded',t:'Shaded'},{c:'Object wireframe + shaded',t:'Wireframe + Shaded'},{vp:'op'}]}]},
  {n:'Coloring and Rendering',rows:[
@@ -4000,6 +4054,8 @@ if(e.button===2){if(e.altKey){drag.zm=true;e.preventDefault();return}drag.rc=tru
  if(ortho&&rotoEdit&&!paintOn&&!wpOn&&!sculptOn&&e.button===0&&draw.roto&&draw.roto.s.vis){const h=rotoHit(e.clientX-r0.left,e.clientY-r0.top);if(h){drag.ro=h;return}}
  if(drawOn&&e.button===0&&!e.altKey){dwDown(e);return}
  if(ceOn&&e.button===0&&!e.altKey){ceDown(e);return}
+ if(slideOn&&editMode&&selEdges.size&&e.button===0&&!e.altKey){slideStart(e);return}
+ if(loopOn&&editMode&&sub==='edge'&&e.button===0&&!e.altKey&&!e.metaKey){if(loopPick(e))return}
  if(fhOn&&e.button===0&&!e.altKey){fhPick(e);return}
  if(cpOn&&!paintOn&&e.button===0&&!e.altKey){cpPick(e);return}
  if(odOn&&e.button===0&&!e.altKey){odDown(e);return}
@@ -4039,6 +4095,7 @@ cv.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag.x,
  if(drag.ro){rotoDrag(e);return}
  if(drag.sc){sculptMove(e);return}
  if(drag.wp){wpMove(e);return}
+ if(drag.lsl){slideMove(e);return}
  if(drag.lcs){const r=cv.getBoundingClientRect(),L=drag.lcs,t=loopT(L,e.clientX-r.left,e.clientY-r.top),o=objs[sel];if(o&&L.nodes.length&&L.nodes[0].p.pos!==t){L.nodes.forEach(n=>{n.p.pos=t;const i=o.nodes.indexOf(n);if(i>=0)dirtyFrom(o,i)});evaluate(o);draw()}$('#stat').textContent='Loop cut at '+Math.round(t*100)+'% · release to keep it';return}
  if(drag.smp){sampleAt(e);return}
  if(drag.rc||drag.orb){if(ortho){panX+=dx;panY+=dy;drag.x=e.clientX;drag.y=e.clientY;draw();return}orbitBy(dx,dy,.008,drag.rc);drag.x=e.clientX;drag.y=e.clientY;draw();return}
@@ -4080,6 +4137,7 @@ cv.addEventListener('pointerup',e=>{if(drag&&drag.sbx){const b=box;box=null;drag
  if(drag&&drag.jn){const mv=(drag.jm||drag.ik)&&drag.moved>2,ik=!!drag.ik;if(drag.jm&&mv)skinDirty();drag=null;if(mv&&ik)tlAutoKey();panels();if(mv)commit();return}
  if(drag&&drag.pn){drag=null;return}
  if(drag&&drag.kn){knifeCut();kn=null;drag=null;all();return}
+ if(drag&&drag.lsl){drag=null;all();commit();return}
  if(drag&&drag.lcs){drag=null;all();commit();return}
  if(drag&&drag.loop){if(drag.moved<5)loopInsert(drag.loop);drag=null;all();return}
  if(drag&&drag.av){const d=drag.av;if(drag.moved<5)avInsert(d.h,d.x,d.y);drag=null;all();return}
