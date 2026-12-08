@@ -2174,12 +2174,12 @@ function setPaintColor(c){const i=$('#pcol');if(!i||!c)return;i.value=c;i.dispat
 function eyeToggle(on){eyeOn=on===undefined?!eyeOn:on;const b=$('#teye');if(b)b.classList.toggle('on',eyeOn);document.querySelectorAll('#vps canvas').forEach(c=>c.style.cursor=eyeOn?'crosshair':'');
  if(eyeOn)toast('Eyedropper: click a face to take its colour, or click anything in the viewport (the rotoscope image too). Esc cancels.',7000)}
 const hex2=n=>n.toString(16).padStart(2,'0');
-function eyePick(e){const c=e.target,r=c.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;let col=null;
+function eyePick(e){{const k=VW.findIndex(w=>w.cv===e.target);if(k>=0&&k!==curV){activate(k);draw()}}const c=e.target,r=c.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;let col=null;
  if(c===cv&&draw.polys&&!e.shiftKey){let h=null;if(draw.hed){const q=hugeFaceAt(x,y);if(q)h={oi:sel,fi:q.fi}}else for(let k=draw.polys.length-1;k>=0&&!h;k--){const p=draw.polys[k];if(inPoly(x,y,p.pts))h=p}
   if(h){const o=objs[h.oi];if(o)col=((o.fc&&o.fc[h.fi])||o.color||'').toLowerCase()}}
  if(!col){try{if(c===cv)draw();const k=c.width/r.width,px=Math.floor(x*k),py=Math.floor(y*k),t=document.createElement('canvas');t.width=t.height=1;const tg=t.getContext('2d');
    const gl=c.previousElementSibling;if(gl&&gl.tagName==='CANVAS'&&gl.style.display==='block'&&gl.width)tg.drawImage(gl,px,py,1,1,0,0,1,1);tg.drawImage(c,px,py,1,1,0,0,1,1);const d=tg.getImageData(0,0,1,1).data;col='#'+hex2(d[0])+hex2(d[1])+hex2(d[2])}catch(_){}}
- eyeToggle(false);if(col){setPaintColor(col);toast('Colour picked: '+col+'. Select faces and press Paint.')}else toast('Could not read a colour there')}
+ eyeToggle(false);if(col){setPaintColor(col);syncShelf();draw();toast('Colour picked: '+col+'. Select faces and press Paint.')}else toast('Could not read a colour there')}
 addEventListener('pointerdown',e=>{if(!eyeOn||e.button!==0)return;const c=e.target;if(!(c&&c.tagName==='CANVAS'&&c.closest&&c.closest('#vps')))return;e.preventDefault();e.stopImmediatePropagation();eyePick(e)},true);
 addEventListener('keydown',e=>{if(eyeOn&&e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();eyeToggle(false);toast('Eyedropper cancelled')}},true);
 function paintFaces(clear){const o=objs[sel];if(!o)return;if(clear){o.fc={};draw();return}const c=($('#pcol')||{}).value||'#e5484d';symFaces(o,selPts).forEach(i=>{o.fc[i]=c});draw()}
@@ -2425,7 +2425,7 @@ function paintAt(e){const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.cl
  if(draw.hed){const q=hugeFaceAt(x,y);if(q){h={oi:sel,fi:q.fi};wide=hugeFacesInRect(x-10,y-10,x+10,y+10,true)}}
  else for(let k=draw.polys.length-1;k>=0&&!h;k--){const p=draw.polys[k];if(inPoly(x,y,p.pts))h=p}
  if(!h)return;const o=objs[h.oi];
- if(e.ctrlKey||e.metaKey){$('#pcol').value=(o.fc&&o.fc[h.fi])||o.color;return}
+ if(e.ctrlKey||e.metaKey){const c=((o.fc&&o.fc[h.fi])||o.color||'').toLowerCase();setPaintColor(c);syncShelf();toast('Brush colour: '+c);return}
  const fs=symFaces(o,new Set(wide&&wide.length?wide:[h.fi]));if(e.shiftKey)fs.forEach(i=>delete o.fc[i]);else fs.forEach(i=>{o.fc[i]=$('#pcol').value});draw()}
 /* ---- edge loops, rings and edge bevel ---- */
 /* big models: edge to faces and point to neighbours are looked up on demand from the compact table, not built for every edge up front */

@@ -4,6 +4,10 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v230
+- Eyedropper: the picked colour now always updates the Brush colour swatch in the shelf right away. Ctrl+click with the Paint brush (the quick eyedropper) used to change the paint colour without updating the swatch, so it looked broken. It now updates the swatch and says which colour it took.
+- Eyedropper in the right-hand window now takes the face's exact colour too, not the shaded pixel.
+
 ## v229
 - **Multi pick** moved to tab 3 (Modeling tools, under Components) and removed from Coloring and tab 2. It now stands in for holding Shift everywhere you select: points, edges and faces, box selection, loops, double-click rows, the cluster picker, objects in the outliner, and clicking empty space (it no longer clears the selection).
 
