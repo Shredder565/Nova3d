@@ -476,7 +476,8 @@ function catmullClark(m,cont,keepB){const nv=m.v.length,rep=weldRep(m),R=new Int
   return[S[0]+(q[0]-S[0])*cont,S[1]+(q[1]-S[1])*cont,S[2]+(q[2]-S[2])*cont]});
  const V=VP.concat(EP),fb=V.length;FP.forEach(c=>V.push(c));const NF=[],src=[];
  F.forEach((f,fi)=>{const n=f.length;for(let k=0;k<n;k++){const a=f[k],b=f[(k+1)%n],z=f[(k+n-1)%n];NF.push([a,E.get(eid(a,b)).i,fb+fi,E.get(eid(z,a)).i]);src.push(fi)}});
- return{v:V,f:NF,src,fsrc:F.length===m.f.length?null:true}}
+ const vmI=i=>{const r=rep[i]>=0?rep[i]:i;return R[r]},emI=(a,b)=>{const x=vmI(a),y=vmI(b);if(x<0||y<0)return -1;const e=E.get(eid(x,y));return e?e.i:-1};
+ return{v:V,f:NF,src,fsrc:F.length===m.f.length?null:true,vm:vmI,em:emI}}
 FOPS.MeshSmooth={p:{divisions:[1,0,4,.1],continuity:[1,0,1,.05],keepBorder:[1,0,1,1]},fn:(m,p)=>{if(!m.f.length)return m;const dv=Math.max(0,Math.min(4,+p.divisions||0)),full=Math.floor(dv+1e-6),frac=dv-full,cont=Math.max(0,Math.min(1,p.continuity));if(dv<.01)return m;
  /* divisions below a whole number: the last level splits the faces but rounds them only that much (0.9 = split and 90% rounded) */
  const lv=[];for(let k=0;k<full;k++)lv.push(cont);if(frac>.01)lv.push(cont*frac);
@@ -1167,8 +1168,14 @@ function draw(){
    if(bigE)draw.hed.en=en2;else visF(so,en2.out).forEach(f=>f.forEach((a,k)=>{const ra=rp[a],rb=rp[f[(k+1)%f.length]];if(ra===rb||ra<0||rb<0)return;const kk=ek(ra,rb);if(seen.has(kk))return;seen.add(kk);
     const A=P[ra],B=P[rb],en={k:kk,a:Math.min(ra,rb),b:Math.max(ra,rb),ra,rb,x1:A[0],y1:A[1],x2:B[0],y2:B[1],z:(A[2]+B[2])/2,z1:A[2],z2:B[2]};EA.push(en);if(vis((A[0]+B[0])/2,(A[1]+B[1])/2,(A[2]+B[2])/2))E.push(en)}));
    draw.edges=E;draw.edgesAll=EA;
-   if(loopOn&&sub==='edge'&&!bigE){const LI=loopIds(en2);if(LI){g.save();g.lineWidth=2;for(const e of E){const id=LI.id.get(e.k);if(id===undefined)continue;g.strokeStyle='hsl('+((id*137.5)%360)+',75%,62%)';g.beginPath();g.moveTo(e.x1,e.y1);g.lineTo(e.x2,e.y2);g.stroke()}
-     if(loopHov!=null){const LS=LI.loops[loopHov]||[],S2=new Set(LS);g.strokeStyle='#fff';g.lineWidth=4;g.beginPath();for(const e of E)if(S2.has(e.k)){g.moveTo(e.x1,e.y1);g.lineTo(e.x2,e.y2)}g.stroke()}g.restore()}}
+   if(loopOn&&sub==='edge'&&!bigE){const LI=loopIds(en2);if(LI){
+     /* with the smooth preview on, every edge is drawn as a curve along the smooth surface (and clicked there) */
+     const pc=so.preview?prevMesh(so,evaluate(so)):null,useC=pc&&pc.base===en2.out,PJ=new Map(),pj=i=>{let q=PJ.get(i);if(!q){const v=pc.v[i],w=mulv(Ms,v),vw=view(w[0]+so.pos[0],w[1]+so.pos[1],w[2]+so.pos[2]);q=scr(vw);PJ.set(i,q)}return q};
+     const path=e=>{if(useC){const ch=prevChain(pc,e.ra,e.rb);if(ch){const p0=pj(ch[0]);g.moveTo(p0[0],p0[1]);for(let k=1;k<ch.length;k++){const q=pj(ch[k]);g.lineTo(q[0],q[1])}return}}g.moveTo(e.x1,e.y1);g.lineTo(e.x2,e.y2)};
+     if(useC)for(const e of E){const ch=prevChain(pc,e.ra,e.rb);if(ch){const a=pj(ch[0]),b=pj(ch[ch.length-1]),mi=pj(ch[ch.length>>1]);e.x1=a[0];e.y1=a[1];e.x2=b[0];e.y2=b[1];e.mx=mi[0];e.my=mi[1]}}
+     g.save();g.lineWidth=2;for(const e of E){const id=LI.id.get(e.k);if(id===undefined)continue;g.strokeStyle='hsl('+((id*137.5)%360)+',75%,62%)';g.beginPath();path(e);g.stroke()}
+     if(selEdges.size){g.strokeStyle=acc;g.lineWidth=4;g.beginPath();for(const e of E)if(selEdges.has(e.k))path(e);g.stroke()}
+     if(loopHov!=null){const LS=LI.loops[loopHov]||[],S2=new Set(LS);g.strokeStyle='#fff';g.lineWidth=4;g.beginPath();for(const e of E)if(S2.has(e.k))path(e);g.stroke()}g.restore()}}
    if(bigE&&sub==='edge'&&selPts.size&&selEdges.size){let c=0;g.strokeStyle=acc;g.lineWidth=3.5;g.beginPath();const PX=hedE.P.PX,PY=hedE.P.PY;for(const k of selEdges){if(++c>20000)break;const[a,b]=k.split('_');g.moveTo(PX[a],PY[a]);g.lineTo(PX[b],PY[b])}g.stroke()}
    for(const e of E){const sl=sub==='edge'&&selPts.size&&selEdges.has(e.k);if(!sl)continue;
     g.strokeStyle=acc;g.lineWidth=3.5;g.beginPath();g.moveTo(e.x1,e.y1);g.lineTo(e.x2,e.y2);g.stroke()}
@@ -1969,7 +1976,7 @@ function gizmoDrag(e){const g=draw.gz,h=drag.gz,so=objs[sel];if(!g||!so)return;
   const sv=axisK;axisK=h.k;if(editMode)rotPts(t/.01,0);else objXform(t/.01,0);axisK=sv}
  drag.x=e.clientX;drag.y=e.clientY;draw()}
 const SW=['#3aa393','#c9783a','#4a7fd1','#c9a93a','#b5559c','#d9d9d9','#e5484d','#5b6572'],hexRgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
-function nearEdge(x,y){let best=null,bd=8;(draw.hed&&draw.hed.en?hugeEdgesIn(x-10,y-10,x+10,y+10,true):(draw.edges||[])).forEach(e=>{const vx=e.x2-e.x1,vy=e.y2-e.y1,l2=vx*vx+vy*vy||1,t=Math.max(0,Math.min(1,((x-e.x1)*vx+(y-e.y1)*vy)/l2)),d=Math.hypot(x-(e.x1+vx*t),y-(e.y1+vy*t));if(d<bd){bd=d;best=e}});return best}
+function nearEdge(x,y){let best=null,bd=8;(draw.hed&&draw.hed.en?hugeEdgesIn(x-10,y-10,x+10,y+10,true):(draw.edges||[])).forEach(e=>{const sd=(x1,y1,x2,y2)=>{const vx=x2-x1,vy=y2-y1,l2=vx*vx+vy*vy||1,t=Math.max(0,Math.min(1,((x-x1)*vx+(y-y1)*vy)/l2));return Math.hypot(x-(x1+vx*t),y-(y1+vy*t))};const d=e.mx!==undefined?Math.min(sd(e.x1,e.y1,e.mx,e.my),sd(e.mx,e.my,e.x2,e.y2)):sd(e.x1,e.y1,e.x2,e.y2);if(d<bd){bd=d;best=e}});return best}
 function syncEdges(){selPts.clear();selEdges.forEach(k=>{const[a,b]=k.split('_');selPts.add(+a);selPts.add(+b)})}
 /* ---- Loops: the model's lines shown as whole edge loops (each in its own colour). Hover a line to light up its loop, click to select the whole loop
    (Shift adds, Ctrl removes), Delete removes the selected loops (the quads on both sides join, so it stays all quads), the gizmo moves/rotates/scales them,
@@ -1979,7 +1986,7 @@ function loopIds(en){if(!en||!en.out||!en.rep)return null;let c=_lp.get(en.out);
  for(const k of eF.keys()){if(id.has(k))continue;const[a,b]=k.split('_').map(Number);const L=edgeLoop(en,a,b),n=loops.length;let mine=[];L.forEach(q=>{if(!id.has(q)){id.set(q,n);mine.push(q)}});loops.push(mine)}
  c={rp:en.rep,id,loops};_lp.set(en.out,c);return c}
 function loopsMode(){const o=objs[sel];if(!o){toast('Select an object first');return}if(loopOn){loopOn=false;slideOn=false;loopHov=null;draw();syncShelf();toast('Loops off');return}
- if(!(editMode&&sub==='edge')){if(editMode)setTool(sub);setTool('edge')}all();const en=editNode(o);const L=en?loopIds(en):null;loopOn=true;syncShelf();draw();
+ if(!(editMode&&sub==='edge')){if(editMode)setTool(sub);setTool('edge')}all();const en=editNode(o);const L=en?loopIds(en):null;loopOn=true;if(o.preview===undefined||o.preview===false&&!o._pvOff)o.preview=true;syncShelf();all();
  toast('Loops: '+(L?L.loops.length.toLocaleString()+' loops, each in its own colour. ':'')+'Hover a line to see its loop, click to select it (Shift adds, Ctrl removes). Delete removes the selected loops. Move/Rotate/Scale them with the gizmo, or use Slide and Spread.',9000)}
 function loopPick(e){const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;if(gizmoHit(x,y))return false;const h=nearEdge(x,y);const o=objs[sel],en=editNode(o);if(!h||!en)return false;
  const L=edgeLoop(en,h.a,h.b);if(!e.shiftKey&&!e.ctrlKey){selEdges.clear()}L.forEach(k=>{if(e.ctrlKey)selEdges.delete(k);else selEdges.add(k)});syncEdges();draw();syncSelPanel&&syncSelPanel();
@@ -2004,8 +2011,10 @@ function slideMove(e){const D=drag.lsl,r=cv.getBoundingClientRect(),dx=e.clientX
   evaluate(D.o);setPt(D.en,it.v,P)});dirtyFrom(D.o,D.o.nodes.indexOf(D.en));all()}
 /* Smooth preview (like Maya's 3 key): the object is shown as a smooth, rounded surface (two levels of subdivision) while you edit its low-poly cage. Only the display changes. */
 const _prev=new WeakMap();
-function prevMesh(o,m){if(!o.preview||!m||!m.f.length)return null;const lv=m.f.length*16<HEAVY_MIN?2:m.f.length*4<HEAVY_MIN?1:0;if(!lv)return null;let c=_prev.get(m);if(c)return c;let cur=m,src=m.f.map((_,i)=>i);for(let k=0;k<lv;k++){const r=catmullClark(cur,1,true);src=r.src.map(i=>src[i]);cur=r}c={v:cur.v,f:cur.f,src};_prev.set(m,c);return c}
-function previewToggle(){const L=osel.size?[...osel].map(i=>objs[i]).filter(Boolean):(objs[sel]?[objs[sel]]:[]);if(!L.length){toast('Select an object first');return}const on=!L[0].preview;L.forEach(o=>{o.preview=on});all();syncShelf();
+function prevMesh(o,m){if(!o.preview||!m||!m.f.length)return null;const lv=m.f.length*16<HEAVY_MIN?2:m.f.length*4<HEAVY_MIN?1:0;if(!lv)return null;let c=_prev.get(m);if(c)return c;let cur=m,src=m.f.map((_,i)=>i);const L=[];for(let k=0;k<lv;k++){const r=catmullClark(cur,1,true);src=r.src.map(i=>src[i]);cur=r;L.push({vm:r.vm,em:r.em})}c={v:cur.v,f:cur.f,src,L,base:m};_prev.set(m,c);return c}
+/* the points of the smooth preview that follow one edge of the cage (a,b), from a to b: the edge drawn as a curve lying on the smooth surface */
+function prevChain(c,a,b){let ch=[a,b];for(const l of c.L){const n=[];for(let k=0;k<ch.length-1;k++){const x=ch[k],y=ch[k+1],vx=l.vm(x),ex=l.em(x,y);if(vx<0||ex<0)return null;n.push(vx,ex)}const vl=l.vm(ch[ch.length-1]);if(vl<0)return null;n.push(vl);ch=n}return ch}
+function previewToggle(){const L=osel.size?[...osel].map(i=>objs[i]).filter(Boolean):(objs[sel]?[objs[sel]]:[]);if(!L.length){toast('Select an object first');return}const on=!L[0].preview;L.forEach(o=>{o.preview=on;o._pvOff=!on});all();syncShelf();
  toast(on?'Smooth preview on: shown smooth while you edit the cage. Press Smooth preview again for the plain view.':'Smooth preview off')}
 /* Mirror Polygons for tools that change the shape: finds the point on the other side of the plane (same place mirrored, measured on the shape before manual point edits) */
 function baseMesh(o){const en=editNode(o),i=en?o.nodes.indexOf(en):-1;return i>0?o.nodes[i-1].out:null}

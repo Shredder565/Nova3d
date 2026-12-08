@@ -4,6 +4,9 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v225 — Loops drawn as curves
+- **Loops** now turns on Smooth preview by default and draws every loop as a smooth curve lying on the rounded surface, instead of straight cage lines. Hover, selection and clicking all follow the curves. Turn Smooth preview off to see the straight cage lines again; it then stays off for that object.
+
 ## v224 — Loops, Slide, Spread, Smooth preview
 - **Loops** (Modeling tools): shows the model's lines as whole edge loops, each in its own color. Hover a line to light up its loop, click once to select the whole loop (Shift adds, Ctrl removes). **Delete** removes the selected loops: the quads on both sides join, and the leftover points are removed, so the model stays all quads with fewer polygons. The gizmo moves, rotates and scales selected loops.
 - **Slide:** with loops selected, drag in the viewport to slide them along the surface toward the next loop. The shape doesn't change.
