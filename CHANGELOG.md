@@ -4,6 +4,9 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v228
+- New **Multi pick** button (tab 2 next to Faces, and tab 4 Coloring). While it's on, every click adds a face, point or edge to the selection without holding Shift. Clicking a selected one again drops it, and a box drag adds to the selection. Press it again to turn it off.
+
 ## v227
 - Coloring tab: new **Select faces** button. Click or drag across faces to add them (Ctrl+drag removes, drag on empty space for a box). Then press **Paint selected** to colour them all at once. It's one undo step.
 - Coloring tab: new **Eyedropper**. Click a face to take its exact colour, or click anything in the viewport (the rotoscope image too). It replaces the browser picker's eyedropper, which doesn't work inside the app. Esc cancels.
