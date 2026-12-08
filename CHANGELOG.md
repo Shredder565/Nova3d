@@ -4,6 +4,9 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v229
+- **Multi pick** moved to tab 3 (Modeling tools, under Components) and removed from Coloring and tab 2. It now stands in for holding Shift everywhere you select: points, edges and faces, box selection, loops, double-click rows, the cluster picker, objects in the outliner, and clicking empty space (it no longer clears the selection).
+
 ## v228
 - New **Multi pick** button (tab 2 next to Faces, and tab 4 Coloring). While it's on, every click adds a face, point or edge to the selection without holding Shift. Clicking a selected one again drops it, and a box drag adds to the selection. Press it again to turn it off.
 
