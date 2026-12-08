@@ -4,6 +4,11 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v226
+- Loops: a "Loops on · click or Esc to turn off" button now shows at the top of the viewport while Loops is active. Esc also turns Loops off (you stay in Edges mode).
+- Loops: while active, only the loops and their points are shown. The object's own wire and the straight cage lines are hidden, and selected loops are drawn as curves only.
+- Deleting loops: a leftover 2-line point between two quads now joins them into one quad, instead of leaving a triangle. Scenes saved before keep their old result, so colours don't shift on load.
+
 ## v225 — Loops drawn as curves
 - **Loops** now turns on Smooth preview by default and draws every loop as a smooth curve lying on the rounded surface, instead of straight cage lines. Hover, selection and clicking all follow the curves. Turn Smooth preview off to see the straight cage lines again; it then stays off for that object.
 

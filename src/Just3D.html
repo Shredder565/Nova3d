@@ -127,7 +127,7 @@ aside{padding:6px 4px!important;overflow-x:hidden}
  <div id="numTabs" role="tablist" aria-label="Shelves"></div>
  <div id="custShelf" role="toolbar" aria-label="Custom shelf"></div>
  <aside><div id="sideTabs" role="region" aria-label="Shelf tools"></div></aside>
- <div id="vps"><div id="vp"><canvas id="glc" aria-hidden="true"></canvas><canvas id="cv"></canvas><div id="stat" class="stat"></div><span class="vlab" data-vl="0" role="button" tabindex="0" title="Click: make this window Perspective or Orthographic, or show only this window">Perspective</span><button class="vnav vn0" data-w="0" data-d="up" style="top:6px;right:76px" aria-label="Top view">▲</button><button class="vnav vn0" data-w="0" data-d="down" style="top:142px;right:76px" aria-label="Bottom view">▼</button><button class="vnav vn0" data-w="0" data-d="left" style="top:74px;right:144px" aria-label="Previous side view">◀</button><button class="vnav vn0" data-w="0" data-d="right" style="top:74px;right:8px" aria-label="Next side view">▶</button><canvas id="vcube" class="vcube" aria-label="Perspective view cube: click a face to look from that side, drag to orbit"></canvas></div><div id="vp2"><canvas id="glcB" aria-hidden="true"></canvas><canvas id="cvB"></canvas><div id="statB" class="stat"></div><span class="vlab" data-vl="1" role="button" tabindex="0" title="Click: make this window Perspective or Orthographic, or show only this window">Orthographic</span><button class="vnav" data-d="up" style="top:6px;right:76px" aria-label="Top view">▲</button><button class="vnav" data-d="down" style="top:142px;right:76px" aria-label="Bottom view">▼</button><button class="vnav" data-d="left" style="top:74px;right:144px" aria-label="Previous side view">◀</button><button class="vnav" data-d="right" style="top:74px;right:8px" aria-label="Next side view">▶</button><canvas id="vcubeB" class="vcube" aria-label="Orthographic view cube: click a face to look from that side, drag to orbit"></canvas></div></div>
+ <div id="vps"><div id="vp"><canvas id="glc" aria-hidden="true"></canvas><canvas id="cv"></canvas><div id="stat" class="stat"></div><button id="loopOff" hidden title="Turn Loops off (Esc)" style="position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:6;padding:6px 14px;border-radius:999px;border:1px solid var(--acc,#4c8dff);background:rgba(20,24,30,.88);color:#fff;font-weight:600;cursor:pointer">Loops on · click or Esc to turn off ✕</button><span class="vlab" data-vl="0" role="button" tabindex="0" title="Click: make this window Perspective or Orthographic, or show only this window">Perspective</span><button class="vnav vn0" data-w="0" data-d="up" style="top:6px;right:76px" aria-label="Top view">▲</button><button class="vnav vn0" data-w="0" data-d="down" style="top:142px;right:76px" aria-label="Bottom view">▼</button><button class="vnav vn0" data-w="0" data-d="left" style="top:74px;right:144px" aria-label="Previous side view">◀</button><button class="vnav vn0" data-w="0" data-d="right" style="top:74px;right:8px" aria-label="Next side view">▶</button><canvas id="vcube" class="vcube" aria-label="Perspective view cube: click a face to look from that side, drag to orbit"></canvas></div><div id="vp2"><canvas id="glcB" aria-hidden="true"></canvas><canvas id="cvB"></canvas><div id="statB" class="stat"></div><span class="vlab" data-vl="1" role="button" tabindex="0" title="Click: make this window Perspective or Orthographic, or show only this window">Orthographic</span><button class="vnav" data-d="up" style="top:6px;right:76px" aria-label="Top view">▲</button><button class="vnav" data-d="down" style="top:142px;right:76px" aria-label="Bottom view">▼</button><button class="vnav" data-d="left" style="top:74px;right:144px" aria-label="Previous side view">◀</button><button class="vnav" data-d="right" style="top:74px;right:8px" aria-label="Next side view">▶</button><canvas id="vcubeB" class="vcube" aria-label="Orthographic view cube: click a face to look from that side, drag to orbit"></canvas></div></div>
  <div id="rside"><div id="selPanel" role="group" aria-label="Select"><div class="sph">Select</div><div class="spg">
   <button data-sf="object" class="on wide" title="Select tool: click an object to select it. Shift adds to the selection, Ctrl removes.">Object</button><button id="spRoto" class="wide" title="Select the rotoscope image in an orthographic window: drag it to move it freely, drag a yellow corner to scale it. Click again (or Object) to finish.">Rotoscope</button></div></div><div id="explorerBox"><div class="sec" style="margin-top:0">Explorer</div><div id="tree"></div></div><div id="props"></div></div>
  <div id="ctx" role="menu" hidden></div>
@@ -352,7 +352,17 @@ FOPS.AddVertex={p:{},fn:(m,p,n)=>{if(!n.edge||!(n.t>0&&n.t<1))return m;const[a,b
  return{v:V,f:F,src:m.f.map((_,i)=>i)}}};
 /* Delete: removes the selected faces and nothing else. Vertex numbers stay the same so point edits made later still line up. */
 /* DropVerts: the listed points are taken out of the sides of the faces they sit on (the faces themselves stay), used for points left in the middle of a side */
-FOPS.DropVerts={p:{},fn:(m,p,n)=>{const d=new Set(n.fl||[]);if(!d.size)return m;const rp=weldRep(m),R=i=>rp[i]>=0?rp[i]:i;return{v:m.v,f:m.f.map(f=>{const g=f.filter(i=>!d.has(R(i)));return g.length>=3?g:f}),src:m.f.map((_,i)=>i)}}};
+FOPS.DropVerts={p:{},fn:(m,p,n)=>{const d=new Set(n.fl||[]);if(!d.size)return m;const rp=weldRep(m),R=i=>rp[i]>=0?rp[i]:i;
+ if(!(p&&p.mg))return{v:m.v,f:m.f.map(f=>{const g=f.filter(i=>!d.has(R(i)));return g.length>=3?g:f}),src:m.f.map((_,i)=>i)}; /* older scenes: kept exactly as they were saved */
+ const F=m.f.map(f=>f.slice()),alive=F.map(()=>true),vf=new Map();F.forEach((f,fi)=>f.forEach(i=>{const r=R(i);if(d.has(r))(vf.get(r)||vf.set(r,[]).get(r)).push(fi)}));
+ vf.forEach((fs,r)=>{const L=[...new Set(fs)].filter(fi=>alive[fi]);
+  /* a point left between two faces: if taking it out would leave a triangle, the two faces are joined into one (two quads make one quad) */
+  if(L.length===2){const[A,B]=L.map(fi=>F[fi]);const ia=A.findIndex(i=>R(i)===r),ib=B.findIndex(i=>R(i)===r);
+   if(ia>=0&&ib>=0&&(A.length<=4||B.length<=4)){const x=A[(ia+A.length-1)%A.length],y=A[(ia+1)%A.length];const bx=B[(ib+1)%B.length],by=B[(ib+B.length-1)%B.length];
+    if(R(bx)===R(x)&&R(by)===R(y)){const pa=[];for(let k=1;k<A.length;k++)pa.push(A[(ia+k)%A.length]);const pb=[];for(let k=1;k<B.length;k++)pb.push(B[(ib+k)%B.length]);
+     /* pa runs y..x, pb runs x..y: join them without repeating x and y */const merged=pa.concat(pb.slice(1,-1));if(merged.length>=3&&new Set(merged.map(R)).size===merged.length){F[L[0]]=merged;alive[L[1]]=false;return}}}}
+  L.forEach(fi=>{const g=F[fi].filter(i=>R(i)!==r);if(g.length>=3)F[fi]=g})});
+ const f2=[],src=[];F.forEach((f,i)=>{if(alive[i]){f2.push(f);src.push(i)}});return{v:m.v,f:f2,src}}};
 FOPS.Delete={p:{},fn:(m,p,n)=>{const d=new Set(n.fl||[]),F=[],src=[];m.f.forEach((f,i)=>{if(!d.has(i)){F.push(f);src.push(i)}});return{v:m.v,f:F,src}}};
 /* Dissolve edges / points: removing an edge joins the two polygons on either side of it into one; removing a point joins every polygon around it into one. Only what was selected goes: every other point, edge and polygon stays, and vertex numbers don't change. dissolveEdges / dissolveVerts also return, for each resulting polygon, the old polygon whose colour it keeps. */
 function dissolveEdges(m,list){const c=canonOf(m),W=m.f.map((f,i)=>({p:f.slice(),src:i}));let done=0,gone=0;
@@ -857,7 +867,7 @@ GP.line=(a,za,b,zb,c)=>{GP.L.push(a[0],a[1],gpuZ(za),c[0],c[1],c[2],c[3],b[0],b[
 /* per-object viewport settings: o.dm = 0 shaded / 1 shaded+wire / 2 wireframe (unset = follow the global View mode), o.op = opacity 0.05-1 */
 const om=o=>o.dm!==undefined?o.dm:mode,oa=o=>o.op!==undefined?o.op:1;
 function gpuPolys(polys,acc){const A=hexRgb(acc).map(v=>v/255);
- for(const p of polys){const o=objs[p.oi],isel=p.oi===sel||osel.has(o),m=om(o),al=oa(o),wire=(m>0||editMode||knife||ceOn)&&!p.pv,fill=m<2||sculptOn||(editMode&&m!==2);
+ for(const p of polys){const o=objs[p.oi],isel=p.oi===sel||osel.has(o),m=om(o),al=oa(o),wire=(m>0||editMode||knife||ceOn)&&!p.pv&&!(loopOn&&p.oi===sel),fill=m<2||sculptOn||(editMode&&m!==2);
   if(fill){let c;if(m===2)c=[6/255,6/255,6/255,al];else{const C=hexRgb(fcol(o,p.fi)),f=(.3+.7*p.sh)*(isel?1:.88);c=[Math.min(1,C[0]*f/255),Math.min(1,C[1]*f/255),Math.min(1,C[2]*f/255),al]}
    if(editMode&&sub==='face'&&p.oi===sel&&selPts.has(p.fi))c=[c[0]*.4+A[0]*.6,c[1]*.4+A[1]*.6,c[2]*.4+A[2]*.6,al];GP.tri(p.pts,p.zs,c,p.tri)}
   else if(editMode&&m===2&&sub==='face'&&p.oi===sel&&selPts.has(p.fi))GP.tri(p.pts,p.zs,[A[0],A[1],A[2],.45*al],p.tri);
@@ -1122,7 +1132,7 @@ function draw(){
  g.lineJoin='round';
  if(useGPU)gpuPolys(polys,acc);else for(const p of polys){const o=objs[p.oi],m=om(o),al=oa(o);g.globalAlpha=al;g.beginPath();p.pts.forEach((s,i)=>i?g.lineTo(s[0],s[1]):g.moveTo(s[0],s[1]));g.closePath();
   if(m<2||sculptOn||(editMode&&m!==2)){const C=hexRgb(fcol(o,p.fi)),f=(.3+.7*p.sh)*(p.oi===sel||osel.has(o)?1:.88);g.fillStyle=m===2?'#060606':`rgb(${C[0]*f|0},${C[1]*f|0},${C[2]*f|0})`;g.fill()}
-  if((m>0||editMode||knife||ceOn)&&!p.pv){g.strokeStyle=(p.oi===sel||osel.has(o))?acc:'rgba(160,170,180,.55)';g.lineWidth=.6;g.stroke()}
+  if((m>0||editMode||knife||ceOn)&&!p.pv&&!(loopOn&&p.oi===sel)){g.strokeStyle=(p.oi===sel||osel.has(o))?acc:'rgba(160,170,180,.55)';g.lineWidth=.6;g.stroke()}
   else if(m===0){g.strokeStyle=g.fillStyle;g.lineWidth=.5;g.stroke()}
   if(editMode&&sub==='face'&&p.oi===sel&&selPts.has(p.fi)){g.globalAlpha=.6*al;g.fillStyle=acc;g.fill()}g.globalAlpha=1}
  if(useGPU)gpuFlush(W,H,dpr);
@@ -1159,9 +1169,10 @@ function draw(){
  if(ceOn)ceOverlay(g,acc,view,scr);
  brushRing();
  /* Smooth preview while editing: the low-poly cage is drawn as lines over the smooth surface (front-facing cage faces brighter) */
- if(editMode&&so&&so.preview&&!so.hid){const enc=editNode(so);if(enc&&enc.out&&enc.rep){const Vc=enc.out.v.map(v=>{const q=mulv(Ms,v);return view(q[0]+so.pos[0],q[1]+so.pos[1],q[2]+so.pos[2])}),Sc=Vc.map(scr),rp=enc.rep,seen=new Set();
+ if(editMode&&so&&so.preview&&!so.hid&&!loopOn){const enc=editNode(so);if(enc&&enc.out&&enc.rep){const Vc=enc.out.v.map(v=>{const q=mulv(Ms,v);return view(q[0]+so.pos[0],q[1]+so.pos[1],q[2]+so.pos[2])}),Sc=Vc.map(scr),rp=enc.rep,seen=new Set();
    g.save();g.lineWidth=1;visF(so,enc.out).forEach(f=>{let n=0;for(let k=0;k<f.length;k++){const u=Sc[f[k]],w=Sc[f[(k+1)%f.length]];n+=(u[0]-w[0])*(u[1]+w[1])}const front=n<0;
     for(let k=0;k<f.length;k++){const a=f[k],b=f[(k+1)%f.length],kk=ek(rp[a],rp[b]);if(seen.has(kk))continue;seen.add(kk);if(!ortho&&(Vc[a][2]+dist<.05||Vc[b][2]+dist<.05))continue;g.strokeStyle=front?'rgba(76,141,255,.9)':'rgba(76,141,255,.18)';g.beginPath();g.moveTo(Sc[a][0],Sc[a][1]);g.lineTo(Sc[b][0],Sc[b][1]);g.stroke()}});g.restore()}}
+ {const lb=document.getElementById('loopOff');if(lb){const sh=!!(loopOn&&editMode);if(lb.hidden===sh)lb.hidden=!sh}}
  draw.edges=null;draw.edgesAll=null;
  if(editMode&&(sub==='edge'||sub==='loop'||sub==='av')){const en2=editNode(so);
   draw.edgeCap=false;if(en2&&en2.out&&en2.rep){const bigE=hedE&&hedE.m===en2.out,rp=en2.rep,P=bigE?new Proxy({},{get:(_,k)=>[hedE.P.PX[k],hedE.P.PY[k],hedE.P.PZ[k]]}):en2.out.v.map(v=>{const q=mulv(Ms,v),w=view(q[0]+so.pos[0],q[1]+so.pos[1],q[2]+so.pos[2]),s=scr(w);return[s[0],s[1],w[2]]}),seen=new Set(),E=[],EA=[];
@@ -1174,10 +1185,12 @@ function draw(){
      const path=e=>{if(useC){const ch=prevChain(pc,e.ra,e.rb);if(ch){const p0=pj(ch[0]);g.moveTo(p0[0],p0[1]);for(let k=1;k<ch.length;k++){const q=pj(ch[k]);g.lineTo(q[0],q[1])}return}}g.moveTo(e.x1,e.y1);g.lineTo(e.x2,e.y2)};
      if(useC)for(const e of E){const ch=prevChain(pc,e.ra,e.rb);if(ch){const a=pj(ch[0]),b=pj(ch[ch.length-1]),mi=pj(ch[ch.length>>1]);e.x1=a[0];e.y1=a[1];e.x2=b[0];e.y2=b[1];e.mx=mi[0];e.my=mi[1]}}
      g.save();g.lineWidth=2;for(const e of E){const id=LI.id.get(e.k);if(id===undefined)continue;g.strokeStyle='hsl('+((id*137.5)%360)+',75%,62%)';g.beginPath();path(e);g.stroke()}
+     /* the loop points: one dot where loops cross (on the smooth surface when the preview is on) */
+     {const dn=new Set();g.fillStyle='rgba(255,255,255,.9)';g.beginPath();for(const e of E)for(const[v,x,y]of[[e.ra,e.x1,e.y1],[e.rb,e.x2,e.y2]]){if(dn.has(v))continue;dn.add(v);g.moveTo(x+2.2,y);g.arc(x,y,2.2,0,TAU)}g.fill()}
      if(selEdges.size){g.strokeStyle=acc;g.lineWidth=4;g.beginPath();for(const e of E)if(selEdges.has(e.k))path(e);g.stroke()}
      if(loopHov!=null){const LS=LI.loops[loopHov]||[],S2=new Set(LS);g.strokeStyle='#fff';g.lineWidth=4;g.beginPath();for(const e of E)if(S2.has(e.k))path(e);g.stroke()}g.restore()}}
    if(bigE&&sub==='edge'&&selPts.size&&selEdges.size){let c=0;g.strokeStyle=acc;g.lineWidth=3.5;g.beginPath();const PX=hedE.P.PX,PY=hedE.P.PY;for(const k of selEdges){if(++c>20000)break;const[a,b]=k.split('_');g.moveTo(PX[a],PY[a]);g.lineTo(PX[b],PY[b])}g.stroke()}
-   for(const e of E){const sl=sub==='edge'&&selPts.size&&selEdges.has(e.k);if(!sl)continue;
+   if(!loopOn)for(const e of E){const sl=sub==='edge'&&selPts.size&&selEdges.has(e.k);if(!sl)continue;
     g.strokeStyle=acc;g.lineWidth=3.5;g.beginPath();g.moveTo(e.x1,e.y1);g.lineTo(e.x2,e.y2);g.stroke()}
    /* loop cut preview: a straight yellow line through the middle of each ring edge, drawn where the cut will go */
    if(sub==='loop'&&ringPrev){const md=k=>{const[a,b]=k.split('_').map(Number),A=P[a],B=P[b];return A&&B?[(A[0]+B[0])/2,(A[1]+B[1])/2,(A[2]+B[2])/2]:null};
@@ -1985,9 +1998,12 @@ let loopOn=false,loopHov=null,slideOn=false;const _lp=new WeakMap();
 function loopIds(en){if(!en||!en.out||!en.rep)return null;let c=_lp.get(en.out);if(c&&c.rp===en.rep)return c;const{eF}=edgeGraph(en),id=new Map(),loops=[];
  for(const k of eF.keys()){if(id.has(k))continue;const[a,b]=k.split('_').map(Number);const L=edgeLoop(en,a,b),n=loops.length;let mine=[];L.forEach(q=>{if(!id.has(q)){id.set(q,n);mine.push(q)}});loops.push(mine)}
  c={rp:en.rep,id,loops};_lp.set(en.out,c);return c}
-function loopsMode(){const o=objs[sel];if(!o){toast('Select an object first');return}if(loopOn){loopOn=false;slideOn=false;loopHov=null;draw();syncShelf();toast('Loops off');return}
+function loopsOff(){if(!loopOn)return;loopOn=false;slideOn=false;loopHov=null;all();syncShelf();toast('Loops off: the model\'s own lines are shown again')}
+addEventListener('keydown',e=>{if(!loopOn||e.key!=='Escape')return;const t=e.target;if(t&&t.matches&&t.matches('input,textarea,select'))return;e.preventDefault();e.stopImmediatePropagation();loopsOff()},true);
+document.getElementById('loopOff').addEventListener('click',e=>{e.stopPropagation();loopsOff()});
+function loopsMode(){const o=objs[sel];if(!o){toast('Select an object first');return}if(loopOn){loopsOff();return}
  if(!(editMode&&sub==='edge')){if(editMode)setTool(sub);setTool('edge')}all();const en=editNode(o);const L=en?loopIds(en):null;loopOn=true;if(o.preview===undefined||o.preview===false&&!o._pvOff)o.preview=true;syncShelf();all();
- toast('Loops: '+(L?L.loops.length.toLocaleString()+' loops, each in its own colour. ':'')+'Hover a line to see its loop, click to select it (Shift adds, Ctrl removes). Delete removes the selected loops. Move/Rotate/Scale them with the gizmo, or use Slide and Spread.',9000)}
+ toast('Loops: '+(L?L.loops.length.toLocaleString()+' loops, each in its own colour. ':'')+'Only the loops and their points are shown. Esc, or the Loops button again, turns them off. Hover a line to see its loop, click to select it (Shift adds, Ctrl removes). Delete removes the selected loops. Move/Rotate/Scale them with the gizmo, or use Slide and Spread.',9000)}
 function loopPick(e){const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;if(gizmoHit(x,y))return false;const h=nearEdge(x,y);const o=objs[sel],en=editNode(o);if(!h||!en)return false;
  const L=edgeLoop(en,h.a,h.b);if(!e.shiftKey&&!e.ctrlKey){selEdges.clear()}L.forEach(k=>{if(e.ctrlKey)selEdges.delete(k);else selEdges.add(k)});syncEdges();draw();syncSelPanel&&syncSelPanel();
  const nl=new Set([...selEdges].map(k=>(loopIds(en)||{id:new Map()}).id.get(k))).size;toast(nl+' loop'+(nl>1?'s':'')+' selected ('+selEdges.size+' edges)');return true}
@@ -2183,7 +2199,7 @@ function deleteEdges(){const o=objs[sel];if(!inEd()||!selEdges.size)return;const
  const nn=mk('DissolveEdges');nn.fl=list;placeNode(o,nn);dirtyFrom(o,o.nodes.indexOf(nn));
  /* points of the removed edges that are now left in the middle of a joined polygon's side (only two lines) are removed as well, so deleting a loop leaves clean quads */
  {const m2=evaluate(o),cnt=new Map(),fc=new Map(),rp2=weldRep(m2),W=i=>rp2[i]>=0?rp2[i]:i;m2.f.forEach(f=>{for(let k=0;k<f.length;k++){const a=W(f[k]),b=W(f[(k+1)%f.length]);cnt.set(a,(cnt.get(a)||new Set()).add(b));cnt.set(b,(cnt.get(b)||new Set()).add(a));fc.set(a,(fc.get(a)||0)+1)}});
-  const ends=new Set(list),lone=[...ends].filter(v=>cnt.get(v)&&cnt.get(v).size===2&&(fc.get(v)||0)===2);if(lone.length){const dv=mk('DropVerts');dv.fl=lone;placeNode(o,dv);dirtyFrom(o,o.nodes.indexOf(dv))}}
+  const ends=new Set(list),lone=[...ends].filter(v=>cnt.get(v)&&cnt.get(v).size===2&&(fc.get(v)||0)===2);if(lone.length){const dv=mk('DropVerts');dv.fl=lone;dv.p={mg:1};placeNode(o,dv);dirtyFrom(o,o.nodes.indexOf(dv))}}
  selPts.clear();selEdges.clear();ringPrev=null;
  toast('Deleted '+r.done+' edge'+(r.done>1?'s':'')+(r.gone?(r.gone===r.done?' (on the border, so the polygon holding '+(r.done>1?'each':'it')+' was removed)':' ('+r.gone+' on the border, so the polygon holding '+(r.gone>1?'each':'it')+' was removed; the rest joined the polygons beside them)'):' (the polygons beside '+(r.done>1?'each':'it')+' were joined)')+'. Ctrl+Z brings '+(r.done>1?'them':'it')+' back.');all()}
 function deletePoints(){const o=objs[sel];if(!inEd()||!selPts.size)return;const list=[],seen=new Set(),add=a=>{if(a===undefined||seen.has(a))return;seen.add(a);list.push(a)};
@@ -3396,6 +3412,7 @@ document.addEventListener('input',e=>{const t=e.target;if(!t||!t.dataset||t.data
 document.addEventListener('change',e=>{if(e.target&&e.target.id==='s_sym'){const v=e.target.value;if(v==='view'){if(!(symEdit&&symView))symSwitch()}else setSymMode(v);e.target.blur();return}});
 document.addEventListener('change',e=>{const t=e.target;if(t&&t.dataset&&(t.dataset.vp==='op'||t.dataset.jr!==undefined||t.dataset.hc!==undefined||t.dataset.jo!==undefined||t.dataset.mc!==undefined)){const S0=rig.joints[rigSel];if(t.dataset.mc!==undefined||(S0&&isFace(S0.name)&&(t.dataset.jr!==undefined||t.dataset.jo!==undefined)))tlAutoKey('face');else if(t.dataset.vp!=='op')tlAutoKey();commit()}if(t&&t.id==='rgmt')rigMouthTongue=t.checked;else if(t&&t.id==='liptext')lipText=t.value;else if(t&&t.id==='lipcps')lipCps=Math.max(4,Math.min(30,+t.value||12));if(t&&t.id==='rgf')rigOpts.fingers=+t.value;else if(t&&t.id==='rgb')rigOpts.bones=+t.value;else if(t&&t.id==='rgt')rigOpts.thumb=t.checked});
 function syncShelf(){
+ {const lb=document.getElementById('loopOff');if(lb)lb.hidden=!(loopOn&&editMode);}
  updateFname();syncSymSel();
  document.querySelectorAll('[data-vp="op"]').forEach(e=>{e.disabled=!objs[sel];if(+e.value!==vpOp())e.value=vpOp()});
  document.querySelectorAll('#shelf [data-sh],#fileBar [data-sh],.fpal [data-sh],#custShelf [data-sh]').forEach(b=>{const c=CMDS.find(x=>x.l===SHELVES[+b.dataset.ss].items[+b.dataset.sh].c);if(!c)return;b.classList.toggle('on',!!(c.on&&c.on()));b.disabled=!!(c.en&&!c.en())});
