@@ -4,6 +4,13 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v233
+- Extrude now opens a small **Extrude window** in the viewport, which you can drag by its title.
+  - **Distance** slider: how far the faces come out. Under it are **X / Y / Z / World** buttons. With none picked, faces extrude along their own direction, as before. Pick X, Y or Z to push them straight along that axis. **World** uses the scene's axes; off, it uses the selection's own axes, where Z is the way the faces point.
+  - **Scale** slider: grows or shrinks the extruded faces around their centre. Under it are **X / Y / Z / World** buttons that choose which axes get scaled (all three by default).
+  - **OK** (or ✕) keeps the extrusion, and **Cancel** removes it. Every change is undoable, and the settings are saved with the extrude step.
+- Old scenes extrude exactly as before.
+
 ## v232
 - Multi pick fixes:
   - A click that just missed an edge or a face (or landed between them) started a tiny box, and that cleared the whole selection, even with Multi pick on. Now a missed click keeps the selection, just as holding Shift does.

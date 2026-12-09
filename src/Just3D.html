@@ -100,7 +100,11 @@ aside{padding:6px 4px!important;overflow-x:hidden}
 .fpal{position:absolute;z-index:6;background:#2b2f35;border:1px solid #555c66;border-radius:6px;box-shadow:0 4px 14px #0008;color:#e6e9ee;user-select:none;touch-action:none}
 .fpal .fh{display:flex;align-items:center;gap:6px;padding:3px 6px;cursor:move;background:#3a4048;border-radius:5px 5px 0 0;font-size:11px}
 .fpal .fh b{font-weight:600}.fpal .fh button,.pop{padding:0 6px;font-size:12px;line-height:18px;cursor:pointer}.fpal .fh .sp{flex:1}
-.fpal .fb{display:flex;flex-wrap:wrap;align-items:center;gap:3px;padding:5px 10px 5px 5px;max-width:250px;box-sizing:border-box}.fpal .fgrip{position:absolute;top:24px;right:0;bottom:0;width:8px;cursor:ew-resize;border-radius:0 6px 6px 0;background:linear-gradient(90deg,transparent,#ffffff22)}.fpal .fgrip:hover{background:#9fc2ff66}.fpal .fh button.on{background:#2dc4ad;color:#10202c}.fpal .fb button.sb{padding:4px 10px;white-space:nowrap}.fpal .fb button:disabled{opacity:.35}
+.fpal .fb{display:flex;flex-wrap:wrap;align-items:center;gap:3px;padding:5px 10px 5px 5px;max-width:250px;box-sizing:border-box}.fpal .fgrip{position:absolute;top:24px;right:0;bottom:0;width:8px;cursor:ew-resize;border-radius:0 6px 6px 0;background:linear-gradient(90deg,transparent,#ffffff22)}.fpal .fgrip:hover{background:#9fc2ff66}.fpal .fh button.on{background:#2dc4ad;color:#10202c}
+#exPop{left:14px;top:44px;width:250px}#exPop .fb{display:block;padding:8px 10px;max-width:none}
+#exPop .exr{display:flex;align-items:center;gap:6px;font-size:12px}#exPop .exr span{width:56px}#exPop .exr input[type=range]{flex:1;min-width:0}#exPop .exr input[type=number]{width:52px}
+#exPop .exa{display:flex;gap:3px;margin:3px 0 9px 62px}#exPop .exa button{padding:1px 8px;font-size:11px;line-height:17px;border-radius:3px;cursor:pointer}#exPop .exa button.on{background:#2dc4ad;color:#10202c;border-color:#2dc4ad}
+#exPop .exh{font-size:10.5px;color:#aab3bf;margin:-6px 0 8px 62px}#exPop .exf{display:flex;gap:6px;justify-content:flex-end}#exPop .exf button{padding:3px 12px}.fpal .fb button.sb{padding:4px 10px;white-space:nowrap}.fpal .fb button:disabled{opacity:.35}
 .pop{margin-left:4px;cursor:grab;touch-action:none}
 #shelf .gl,#fileBar .gl{color:var(--mut);font-size:11px;margin-left:2px;white-space:nowrap}#shelf .vs,#fileBar .vs{width:1px;height:22px;background:var(--line);margin:0 6px}
 #fileBar .fname{font-weight:600;padding:3px 10px;border:1px solid var(--line);border-radius:6px;background:rgba(0,0,0,.2);max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--tx)}#fileBar .fname.dirty:after{content:' \2022';color:#f2b01e}
@@ -247,16 +251,28 @@ function regionSign(m,fl){let nx=0,ny=0,nz=0,cx=0,cy=0,cz=0,cn=0;
  return hits%2===1?-1:1}
 function extrude1(m,p0,fl,node){const q=prep(m,fl);if(!q.S.size)return m;const FLx=faceFlips(m);let fc=0;fl.forEach(i=>{if(m.f[i])fc+=FLx[i]?1:-1});const sg=fc>0?-1:1;if(node)node.sg=sg;const p={...p0};
   const V=m.v.slice(),top={},F=[],W=[],Ws=[],moved=new Set(),D=Math.max(1,Math.min(8,Math.round(p.divisions||1))),ring=[];
-  q.bnd.forEach(c=>{const P=m.v[c],nn=q.nrm(c),d=q.ds(c);top[c]=V.length;V.push([P[0]+nn[0]*p.dist+d[0]*p.inset,P[1]+nn[1]*p.dist+d[1]*p.inset,P[2]+nn[2]*p.dist+d[2]*p.inset])});
+  /* direction and scale options (extrude window): dax 0 = along the normals, 1/2/3 = X/Y/Z; dw = world axes (else the region's own axes); scale with sax (bits X=1,Y=2,Z=4) and sw */
+  const dax=Math.round(p.dax||0),dw=p.dw>.5,sc=p.scale==null?1:p.scale,sax=p.sax==null?7:Math.round(p.sax),sw=p.sw>.5;
+  let NN=[0,0,0];fl.forEach(fi=>{const f=m.f[fi];if(!f)return;for(let k=0;k<f.length;k++){const u=m.v[f[k]],w=m.v[f[(k+1)%f.length]];NN[0]+=(u[1]-w[1])*(u[2]+w[2]);NN[1]+=(u[2]-w[2])*(u[0]+w[0]);NN[2]+=(u[0]-w[0])*(u[1]+w[1])}});
+  {const c0=q.bnd.values().next().value;if(c0!==undefined){const a=q.nrm(c0);if(NN[0]*a[0]+NN[1]*a[1]+NN[2]*a[2]<0)NN=NN.map(x=>-x)}}
+  {const l=Math.hypot(...NN);NN=l>1e-12?NN.map(x=>x/l):[0,1,0]}
+  const ref=Math.abs(NN[1])<.9?[0,1,0]:[1,0,0],cr=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],nz=v=>{const l=Math.hypot(...v)||1;return v.map(x=>x/l)};
+  const T1=nz(cr(ref,NN)),T2=nz(cr(NN,T1)),LOC=[T1,T2,NN],WLD=[[1,0,0],[0,1,0],[0,0,1]];
+  let DV=null;if(dax>=1&&dax<=3){if(dw){const a=WLD[dax-1],sg=(NN[dax-1]<0?-1:1);DV=a.map(x=>x*sg)}else DV=LOC[dax-1]}
+  const offOf=c=>{if(DV)return DV;return q.nrm(c)};
+  q.bnd.forEach(c=>{const P=m.v[c],nn=offOf(c),d=q.ds(c);top[c]=V.length;V.push([P[0]+nn[0]*p.dist+d[0]*p.inset,P[1]+nn[1]*p.dist+d[1]*p.inset,P[2]+nn[2]*p.dist+d[2]*p.inset])});
+  fl.forEach(fi=>{const f=m.f[fi];if(!f)return;f.forEach(i=>{const c=q.canon[i];if(top[c]!==undefined||moved.has(i))return;moved.add(i);V[i]=V[i].slice();const nn=offOf(c);V[i][0]+=nn[0]*p.dist;V[i][1]+=nn[1]*p.dist;V[i][2]+=nn[2]*p.dist})});
+  if(Math.abs(sc-1)>1e-6&&sax){const cap=[...Object.values(top),...moved];const C=[0,0,0];cap.forEach(i=>{for(let k=0;k<3;k++)C[k]+=V[i][k]/cap.length});const A=sw?WLD:LOC;
+   cap.forEach(i=>{const d=[V[i][0]-C[0],V[i][1]-C[1],V[i][2]-C[2]],r=C.slice();for(let a=0;a<3;a++){const t=d[0]*A[a][0]+d[1]*A[a][1]+d[2]*A[a][2],f=(sax>>a)&1?sc:1;for(let k=0;k<3;k++)r[k]+=A[a][k]*t*f}V[i]=r})}
   for(let k=1;k<D;k++){ring[k]={};q.bnd.forEach(c=>{const P=m.v[c],T=V[top[c]];ring[k][c]=V.length;V.push([P[0]+(T[0]-P[0])*k/D,P[1]+(T[1]-P[1])*k/D,P[2]+(T[2]-P[2])*k/D])})}
   m.f.forEach((f,fi)=>{if(!q.S.has(fi)){F.push(f);return}
-   F.push(f.map(i=>{const c=q.canon[i];if(top[c]!==undefined)return top[c];if(!moved.has(i)){moved.add(i);V[i]=V[i].slice();const nn=q.nrm(c);V[i][0]+=nn[0]*p.dist;V[i][1]+=nn[1]*p.dist;V[i][2]+=nn[2]*p.dist}return i}));
+   F.push(f.map(i=>{const c=q.canon[i];if(top[c]!==undefined)return top[c];return i}));
    f.forEach((a,k)=>{const b=f[(k+1)%f.length],ca=q.canon[a],cb=q.canon[b];if(ca===cb)return;const r=q.ec.get(ca<cb?ca+'_'+cb:cb+'_'+ca);if(r[0]===1){
     for(let j=0;j<D;j++){const lA=j===0?a:ring[j][ca],lB=j===0?b:ring[j][cb],uA=j===D-1?top[ca]:ring[j+1][ca],uB=j===D-1?top[cb]:ring[j+1][cb];W.push([lA,lB,uB,uA]);Ws.push(fi)}}})});
   return{v:V,f:F.concat(W),src:m.f.map((_,i)=>i).concat(Ws)}}
 const FOPS={
  /* Extrude: pushes the selected faces out along their normals and builds walls on the boundary. Divisions splits the walls into rings; Keep faces together off extrudes every face on its own. */
- Extrude:{p:{dist:[.3,-5,5,.01],inset:[0,0,.8,.01],divisions:[1,1,8,1],together:[1,0,1,1]},fn:(m,p,n)=>{const fl=(n.fl||[]).filter(i=>m.f[i]);
+ Extrude:{p:{dist:[.3,-5,5,.01],inset:[0,0,.8,.01],divisions:[1,1,8,1],together:[1,0,1,1],scale:[1,0,3,.01],dax:[0,0,3,1,'h'],dw:[0,0,1,1,'h'],sax:[7,0,7,1,'h'],sw:[0,0,1,1,'h']},fn:(m,p,n)=>{const fl=(n.fl||[]).filter(i=>m.f[i]);
   if(p.together<.5&&fl.length>1){let cur=m;fl.forEach((fi,k)=>{cur=extrude1(cur,p,[fi],k?null:n)});return cur}return extrude1(m,p,fl,n)}},
  /* Bevel: chamfers the edges where the selection meets the rest of the mesh (width), and can raise or lower the selected region (depth) */
  Bevel:{p:{width:[.12,0,.6,.01],depth:[0,-.5,.5,.01],segs:[1,1,8,1],round:[1,0,1,.01]},fn:(m,p,n)=>{const q=prep(m,n.fl||[]);if(!q.S.size)return m;
@@ -1173,6 +1189,7 @@ function draw(){
    g.save();g.lineWidth=1;visF(so,enc.out).forEach(f=>{let n=0;for(let k=0;k<f.length;k++){const u=Sc[f[k]],w=Sc[f[(k+1)%f.length]];n+=(u[0]-w[0])*(u[1]+w[1])}const front=n<0;
     for(let k=0;k<f.length;k++){const a=f[k],b=f[(k+1)%f.length],kk=ek(rp[a],rp[b]);if(seen.has(kk))continue;seen.add(kk);if(!ortho&&(Vc[a][2]+dist<.05||Vc[b][2]+dist<.05))continue;g.strokeStyle=front?'rgba(76,141,255,.9)':'rgba(76,141,255,.18)';g.beginPath();g.moveTo(Sc[a][0],Sc[a][1]);g.lineTo(Sc[b][0],Sc[b][1]);g.stroke()}});g.restore()}}
  {const lb=document.getElementById('loopOff');if(lb){const sh=!!(loopOn&&editMode);if(lb.hidden===sh)lb.hidden=!sh}}
+ {const ep=document.getElementById('exPop');if(ep&&!ep.hidden){const so2=objs[sel];if(!exNode||!so2||!so2.nodes.includes(exNode))ep.hidden=true;else exPopSync()}}
  draw.edges=null;draw.edgesAll=null;
  if(editMode&&(sub==='edge'||sub==='loop'||sub==='av')){const en2=editNode(so);
   draw.edgeCap=false;if(en2&&en2.out&&en2.rep){const bigE=hedE&&hedE.m===en2.out,rp=en2.rep,P=bigE?new Proxy({},{get:(_,k)=>[hedE.P.PX[k],hedE.P.PY[k],hedE.P.PZ[k]]}):en2.out.v.map(v=>{const q=mulv(Ms,v),w=view(q[0]+so.pos[0],q[1]+so.pos[1],q[2]+so.pos[2]),s=scr(w);return[s[0],s[1],w[2]]}),seen=new Set(),E=[],EA=[];
@@ -1295,7 +1312,7 @@ function panels(){
  const nodeH=o.nodes.map((n,i)=>`<div class="card"><div class="hd">
   <input type="checkbox" aria-label="Enable ${n.type}" data-on="${i}" ${n.on?'checked':''} ${i?'':'disabled'}><b>${n.type}</b><span class="sp"></span>
   ${i?`<button data-up="${i}" title="Move up">↑</button><button data-dn="${i}" title="Move down">↓</button><button data-rm="${i}" title="Remove">✕</button>`:''}</div>
-  ${Object.entries(TY[n.type].p).map(([k,s])=>`<label>${k}<input type="range" data-i="${i}" data-k="${k}" min="${s[1]}" max="${s[2]}" step="${s[3]}" value="${n.p[k]}"><input type="number" class="nb" data-nk="${i}" data-kk="${k}" min="${s[1]}" max="${k==='res'?64:s[2]}" step="${s[3]}" value="${n.p[k]}" aria-label="${k} value"></label>`).join('')} ${n.type==='Edit'&&n===editNode(o)?editBits(n):''}</div>`);
+  ${Object.entries(TY[n.type].p).filter(([k,s])=>s[4]!=='h').map(([k,s])=>`<label>${k}<input type="range" data-i="${i}" data-k="${k}" min="${s[1]}" max="${s[2]}" step="${s[3]}" value="${n.p[k]}"><input type="number" class="nb" data-nk="${i}" data-kk="${k}" min="${s[1]}" max="${k==='res'?64:s[2]}" step="${s[3]}" value="${n.p[k]}" aria-label="${k} value"></label>`).join('')} ${n.type==='Edit'&&n===editNode(o)?editBits(n):''}</div>`);
  const emptyEdit=n=>n.type==='Edit'&&!Object.keys(n.off||{}).length,L=o.nodes.length-1,cur=emptyEdit(o.nodes[L])&&L>0&&!(editMode||sculptOn)?L-1:L,past=[];for(let i=cur-1;i>=0;i--)past.push(i);
  const nodes=`<div class="sec">Current change</div>${nodeH[cur]}`+(past.length?`<div class="sec">Past changes (${past.length}): click one to open it</div>`+past.map(i=>`<details class="pc" data-pc="${i}" ${openPC.has(o.nodes[i])?'open':''}><summary>${i+1}. ${o.nodes[i].type}${o.nodes[i].on?'':' (off)'}</summary>${nodeH[i]}</details>`).join(''):'');
  $('#props').innerHTML=`<div class="sec" style="margin-top:0">History</div>${nodes}
@@ -1336,7 +1353,7 @@ document.addEventListener('click',e=>{const t=e.target,d=t.dataset,o=objs[sel];
  else if(d.lc&&sub==='edge'&&selPts.size){loopSelected()}
  else if(d.be&&sub==='edge'&&selPts.size){edgeBevel()}
  else if(d.sl&&sub==='edge'&&selPts.size){edgeSel(d.sl)}
- else if(d.ex&&sub==='face'&&selPts.size){const nn=mk(d.ex),L=o.nodes.length-1;nn.fl=[...selPts];if(d.ex==='Extrude'){exNode=nn;exSel=new Set(selPts)}placeNode(o,nn);all()}
+ else if(d.ex&&sub==='face'&&selPts.size){const nn=mk(d.ex),L=o.nodes.length-1;nn.fl=[...selPts];if(d.ex==='Extrude'){exNode=nn;exSel=new Set(selPts)}placeNode(o,nn);all();if(d.ex==='Extrude')exOpen()}
  else if(t.id==='tq')setXf(xf==='select'?selXf:'select');
  else if(t.id==='tw')setXf('move');
  else if(t.id==='te')setXf('rot');
@@ -2068,8 +2085,39 @@ function ringKeys(h){const o=objs[sel],en=editNode(o),i=o.nodes.indexOf(en);if(!
  m.f.forEach(f=>{if(f.length!==4)return;const ks=[];for(let k=0;k<4;k++){const a=r.c[f[k]],b=r.c[f[(k+1)%4]];if(a!==b&&r.R.has(ek(a,b)))ks.push(ek(a,b))}if(ks.length===2)segs.push(ks)});
  return{keys:new Set(r.R.keys()),segs}}
 /* ---- commands shared by the keyboard and the right-click menu ---- */
+/* Extrude window: distance and scale sliders, each with X / Y / Z / World buttons under it */
+function exPopEl(){let f=document.getElementById('exPop');if(f)return f;f=document.createElement('div');f.id='exPop';f.className='fpal';f.hidden=true;f.setAttribute('role','dialog');f.setAttribute('aria-label','Extrude');
+ const ax=k=>'<div class="exa" data-g="'+k+'"><button data-a="1">X</button><button data-a="2">Y</button><button data-a="3">Z</button><button data-w="1" title="Use the world X/Y/Z axes (off: the selection\'s own axes, where Z is the face direction)">World</button></div>';
+ f.innerHTML='<div class="fh"><b>Extrude</b><span class="sp"></span><button data-x="close" title="Keep the extrusion and close">✕</button></div><div class="fb">'+
+  '<div class="exr"><span>Distance</span><input type="range" data-k="dist" min="-5" max="5" step=".01"><input type="number" data-n="dist" min="-5" max="5" step=".01"></div>'+ax('d')+'<div class="exh" data-h="d"></div>'+
+  '<div class="exr"><span>Scale</span><input type="range" data-k="scale" min="0" max="3" step=".01"><input type="number" data-n="scale" min="0" max="3" step=".01"></div>'+ax('s')+'<div class="exh" data-h="s"></div>'+
+  '<div class="exf"><button data-x="cancel" title="Remove this extrusion">Cancel</button><button data-x="ok">OK</button></div></div>';
+ $('#vps').appendChild(f);
+ const live=()=>{const o=objs[sel];if(!o||!exNode)return;const i=o.nodes.indexOf(exNode);if(i<0)return;dirtyFrom(o,i);evaluate(o);draw();exPopSync()};
+ f.addEventListener('input',e=>{const t=e.target;if(!exNode)return;const k=t.dataset.k||t.dataset.n;if(!k||t.value==='')return;exNode.p[k]=+t.value;live()});
+ f.addEventListener('change',e=>{if(exNode)commit()});
+ f.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!exNode)return;const x=b.dataset.x;
+  if(x==='ok'||x==='close'){exClose();return}
+  if(x==='cancel'){const o=objs[sel],i=o?o.nodes.indexOf(exNode):-1;if(i>=0){o.nodes.splice(i,1);dirtyFrom(o,Math.max(0,i-1));selPts.clear();exSel.forEach(v=>selPts.add(v))}exNode=null;f.hidden=true;all();commit();toast('Extrude cancelled');return}
+  const g=b.parentElement.dataset.g,P=exNode.p;if(!g)return;
+  if(g==='d'){if(b.dataset.w)P.dw=P.dw>.5?0:1;else{const a=+b.dataset.a;P.dax=Math.round(P.dax||0)===a?0:a}}
+  else{if(b.dataset.w)P.sw=P.sw>.5?0:1;else{const a=+b.dataset.a,m=P.sax==null?7:Math.round(P.sax);let n=m^(1<<(a-1));if(!n)n=m;P.sax=n}}
+  live();commit()});
+ /* drag the window by its title bar */
+ f.querySelector('.fh').addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;const r=f.getBoundingClientRect(),pr=f.offsetParent.getBoundingClientRect(),ox=e.clientX-r.left,oy=e.clientY-r.top;
+  const mv=ev=>{f.style.left=Math.max(0,ev.clientX-pr.left-ox)+'px';f.style.top=Math.max(0,ev.clientY-pr.top-oy)+'px'},up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up)};addEventListener('pointermove',mv);addEventListener('pointerup',up)});
+ return f}
+function exPopSync(){const f=document.getElementById('exPop');if(!f||f.hidden||!exNode)return;const P=exNode.p;
+ f.querySelectorAll('[data-k],[data-n]').forEach(i=>{if(document.activeElement===i)return;const k=i.dataset.k||i.dataset.n,v=P[k]==null?(k==='scale'?1:0):P[k];i.value=+(+v).toFixed(3)});
+ const dax=Math.round(P.dax||0),dw=P.dw>.5,sax=P.sax==null?7:Math.round(P.sax),sw=P.sw>.5;
+ f.querySelectorAll('.exa[data-g="d"] button').forEach(b=>b.classList.toggle('on',b.dataset.w?dw:+b.dataset.a===dax));
+ f.querySelectorAll('.exa[data-g="s"] button').forEach(b=>b.classList.toggle('on',b.dataset.w?sw:!!((sax>>(+b.dataset.a-1))&1)));
+ const nm=['X','Y','Z'];f.querySelector('[data-h="d"]').textContent=dax?('Straight along '+(dw?'world ':'its own ')+nm[dax-1]):'Along the faces\' direction (no axis picked)';
+ f.querySelector('[data-h="s"]').textContent='Scales '+[0,1,2].filter(a=>(sax>>a)&1).map(a=>nm[a]).join(', ')+(sw?' (world axes)':' (its own axes)')}
+function exClose(){const f=document.getElementById('exPop');if(f)f.hidden=true;if(exNode)commit()}
+function exOpen(){const f=exPopEl();f.hidden=false;exPopSync()}
 function faceOp(name){const o=objs[sel];if(!o||sub!=='face'||!selPts.size)return;const nn=mk(name),L=o.nodes.length-1;nn.fl=[...symFaces(o,selPts)];
- placeNode(o,nn);if(name==='Extrude'){exNode=nn;exSel=new Set(nn.fl)}all()}
+ placeNode(o,nn);if(name==='Extrude'){exNode=nn;exSel=new Set(nn.fl)}all();if(name==='Extrude')exOpen()}
 /* Mirror Polygons for faces: adds the face on the opposite side (same place mirrored across the plane) to a set, so deleting and painting are repeated there */
 function symFaces(o,set){if(!symEdit||!o)return set;const m=evaluate(o),en=editNode(o),ax=symAxis(),key=c=>c.map(t=>Math.round(t*1e4)).join(',');
  const bp=i=>{const v=m.v[i],q=en&&en.rep&&en.off[en.rep[i]];return q?[v[0]-q[0],v[1]-q[1],v[2]-q[2]]:v},cen=f=>{const c=[0,0,0];f.forEach(i=>{const b=bp(i);c[0]+=b[0]/f.length;c[1]+=b[1]/f.length;c[2]+=b[2]/f.length});return c};
