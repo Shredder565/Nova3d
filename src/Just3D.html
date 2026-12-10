@@ -2575,11 +2575,21 @@ function askName(def){return new Promise(res=>{const d=document.createElement('d
  const done=v=>{d.remove();res(v)};d.querySelector('#nmOk').onclick=()=>done(i.value.trim()||null);d.querySelector('#nmNo').onclick=()=>done(null);
  i.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Enter')done(i.value.trim()||null);else if(e.key==='Escape')done(null)});d.addEventListener('pointerdown',e=>e.stopPropagation())})}
 const objName=n=>{n=n.replace(/[\\/:*?"<>|]+/g,'_').trim();return/\.obj$/i.test(n)?n:n.replace(/\.[A-Za-z0-9]{1,4}$/,'')+'.obj'};
+/* Windows app: real Open / Save As dialogs. A file chosen there is remembered by its full path, so Save writes back to that same file in that folder */
+const NATIVE=()=>typeof window.j3dSaveDlg==='function'&&typeof window.j3dWrite==='function';
+const natCb=new Map();let natId=0;window.__j3dCb=(id,res)=>{const f=natCb.get(id);if(f){natCb.delete(id);f(res)}};
+function natDlg(kind,...a){return new Promise(res=>{const id=++natId;natCb.set(id,res);(kind==='save'?window.j3dSaveDlg(id,...a):window.j3dOpenDlg(id,...a)).catch(()=>{natCb.delete(id);res('')})})}
+const natDir=p=>p?p.replace(/[\\/][^\\/]*$/,''):'';
+function natHandle(path){const name=path.split(/[\\/]/).pop();return{kind:'file',name,path,native:true,requestPermission:async()=>'granted',
+ createWritable:async()=>{let buf='';return{write:async t=>{buf+=typeof t==='string'?t:new TextDecoder().decode(t)},close:async()=>{const e=await window.j3dWrite(path,buf);if(e)throw new Error(e)}}}}}
 async function saveAs(){if(!objs.length){toast('Nothing to save');return}const text=projectText(),sug=curFile.name||'model.obj';
+ if(NATIVE()){const cur=curFile.handle&&curFile.handle.path||'';const path=await natDlg('save',objName(sug),natDir(cur));if(!path)return;const h=natHandle(path);
+  try{await writeHandle(h,text);setFile(h.name,h);toast('Saved as '+path+'. Save now updates this file.')}catch(e){toast('Could not save '+path+': '+(e&&e.message||e))}return}
  if(window.showSaveFilePicker){try{const h=await showSaveFilePicker({suggestedName:sug,types:[{description:'NOVA 3D project (.obj)',accept:{'text/plain':['.obj']}}]});await writeHandle(h,text);setFile(h.name,h);toast('Saved as '+h.name);return}
   catch(e){if(e&&e.name==='AbortError')return}}
  const nm=await askName(sug);if(!nm)return;const name=objName(nm);anchorSave(name,text);setFile(name,null);toast('Saved as '+name+' (in your downloads folder). Save File now updates it.')}
 async function saveFile(){if(!objs.length){toast('Nothing to save');return}if(!curFile.name){saveAs();return}const text=projectText();
+ if(NATIVE()){if(!(curFile.handle&&curFile.handle.native)){saveAs();return}try{await writeHandle(curFile.handle,text);markSaved();toast('Saved '+curFile.handle.path)}catch(e){toast('Could not save '+curFile.handle.path+': '+(e&&e.message||e)+'. Use Save As to pick another place.')}return}
  if(curFile.handle){try{await writeHandle(curFile.handle,text);markSaved();toast('Saved '+curFile.name);return}
   catch(e){try{if(await curFile.handle.requestPermission({mode:'readwrite'})==='granted'){await writeHandle(curFile.handle,text);markSaved();toast('Saved '+curFile.name);return}}catch(_){}curFile.handle=null}}
  anchorSave(curFile.name,text);markSaved();toast('Saved '+curFile.name+' (downloaded again; your browser may add a number to the name)')}
@@ -2597,7 +2607,10 @@ async function openDropped(f,hp){if(!f)return false;if(!OPEN_EXT.test(f.name||''
  window.addEventListener('dragover',e=>{if(!hasFiles(e))return;e.preventDefault();e.dataTransfer.dropEffect='copy'});
  window.addEventListener('dragleave',e=>{if(!hasFiles(e))return;depth=Math.max(0,depth-1);if(!depth)hint().style.display='none'});
  window.addEventListener('drop',e=>{if(!hasFiles(e))return;e.preventDefault();depth=0;hint().style.display='none';const f=e.dataTransfer.files[0];if(isImg(f)){dropRoto(f,e);return}const it=e.dataTransfer.items&&e.dataTransfer.items[0];let hp=null;try{hp=it&&it.getAsFileSystemHandle?it.getAsFileSystemHandle():null}catch(_){}openDropped(f,hp)})})();
-async function openFile(){if(window.showOpenFilePicker){try{const[h]=await showOpenFilePicker({types:[{description:'NOVA 3D project, OBJ or Maya binary (.mb)',accept:{'text/plain':['.obj','.json'],'application/octet-stream':['.mb']}}]});await openFileObj(await h.getFile(),h);return}catch(e){if(e&&e.name==='AbortError')return}}
+async function natOpenPath(path){const r=await window.j3dRead(path);if(!r||r.err){toast('Could not open '+path+(r&&r.err?': '+r.err:''));return false}const h=natHandle(r.path||path);let f;
+ if(typeof r.b64==='string'){const bin=atob(r.b64),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);f=new File([u],h.name);return openFileObj(f,null)/* a Maya file is never overwritten: Save asks where to put the .obj */}f=new File([r.text],h.name);return openFileObj(f,h)}
+async function openFile(){if(NATIVE()&&typeof window.j3dOpenDlg==='function'&&typeof window.j3dRead==='function'){const cur=curFile.handle&&curFile.handle.path||'';const path=await natDlg('open',natDir(cur));if(path)await natOpenPath(path);return}
+if(window.showOpenFilePicker){try{const[h]=await showOpenFilePicker({types:[{description:'NOVA 3D project, OBJ or Maya binary (.mb)',accept:{'text/plain':['.obj','.json'],'application/octet-stream':['.mb']}}]});await openFileObj(await h.getFile(),h);return}catch(e){if(e&&e.name==='AbortError')return}}
  let i=document.getElementById('openIn');if(!i){i=document.createElement('input');i.type='file';i.id='openIn';i.accept='.obj,.json,.mb';i.hidden=true;document.body.appendChild(i);i.onchange=async()=>{const f=i.files[0];i.value='';if(!f)return;try{await openFileObj(f,null)}catch(_){toast('Could not read that file')}}}i.click()}
 function worldMeshes(){return objs.filter(o=>!o.hid).map(o=>{const m=evaluate(o),M=mulM(rotMat(o.rot),diag(o.sc||[1,1,1])),nv=m.v.length,used=new Uint8Array(nv),map=new Int32Array(nv).fill(-1),V=[];
   for(let i=0;i<m.f.length;i++){const f=m.f[i];for(let k=0;k<f.length;k++)used[f[k]]=1}
@@ -4357,7 +4370,7 @@ function showTip(){const t=$('#tip'),ok=$('#tipOk'),no=$('#tipNo'),L={};
 setSolo(1);$('#toast').hidden=true;
 /* a file dropped on the program icon: the launcher writes it next to the page as open-*.js and starts us with #open=<that file> */
 let launchOpen=null;try{const m=/[#&]open=([\w.\-]+\.js)$/.exec(location.hash);if(m)launchOpen=m[1]}catch(_){}
-if(launchOpen){const sc=document.createElement('script');sc.src=launchOpen;sc.onload=()=>{try{const o=window.__J3D_OPEN;if(o&&typeof o.b64==='string'){/* a binary file (Maya .mb) sent by the app as base64 */const bin=atob(o.b64),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);window.__J3D_OPEN=null;importMayaFile(o.name,u.buffer,null)}else if(o&&typeof o.text==='string'){if(!OPEN_EXT.test(o.name||''))toast('Drop an .obj, .mb or .json file');else openText(o.name,o.text,null)}}catch(_){toast('Could not open that file')}try{history.replaceState(null,'',location.pathname+location.search)}catch(_){}};sc.onerror=()=>toast('Could not open that file');document.head.appendChild(sc)}
+if(launchOpen){const sc=document.createElement('script');sc.src=launchOpen;sc.onload=()=>{try{const o=window.__J3D_OPEN;if(o&&typeof o.b64==='string'){/* a binary file (Maya .mb) sent by the app as base64 */const bin=atob(o.b64),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);window.__J3D_OPEN=null;importMayaFile(o.name,u.buffer,null)}else if(o&&typeof o.text==='string'){if(!OPEN_EXT.test(o.name||''))toast('Drop an .obj, .mb or .json file');else openText(o.name,o.text,o.path&&NATIVE()?natHandle(o.path):null)}}catch(_){toast('Could not open that file')}try{history.replaceState(null,'',location.pathname+location.search)}catch(_){}};sc.onerror=()=>toast('Could not open that file');document.head.appendChild(sc)}
 else (function(){let no=false;try{no=localStorage.getItem('simply3d.noTip')==='1'}catch(_){}if(!no)showTip()})();
 /* the native Windows app shows this page in its own window and exposes j3dTitle so the window title follows the page title */
 try{const tt=document.querySelector('title');if(tt)new MutationObserver(()=>{try{window.j3dTitle&&window.j3dTitle(document.title)}catch(_){}}).observe(tt,{childList:true,characterData:true,subtree:true})}catch(_){}

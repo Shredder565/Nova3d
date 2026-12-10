@@ -4,6 +4,12 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v234
+- Windows app: **Save As** now opens the real Windows Save dialog and remembers the full path you picked. **Save** then writes straight back to that same file in that folder, not to Downloads. Files are written through a temporary file, so a failed save never leaves a half-written project.
+- Windows app: **Open** uses the Windows Open dialog too, so a file you open is saved back where it came from. The same goes for a file opened by double-clicking it or dropping it on the program icon.
+- A Maya .mb file is never overwritten: Save asks where to put the .obj.
+- Save As starts in the folder of the current file.
+
 ## v233
 - Extrude now opens a small **Extrude window** in the viewport, which you can drag by its title.
   - **Distance** slider: how far the faces come out. Under it are **X / Y / Z / World** buttons. With none picked, faces extrude along their own direction, as before. Pick X, Y or Z to push them straight along that axis. **World** uses the scene's axes; off, it uses the selection's own axes, where Z is the way the faces point.

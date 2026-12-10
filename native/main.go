@@ -72,6 +72,8 @@ func main() {
 	defer wv.Destroy()
 	// the page tells us its title (file name, unsaved mark) so the window title follows it
 	_ = wv.Bind("j3dTitle", func(t string) { wv.Dispatch(func() { wv.SetTitle(t) }) })
+	// real Open / Save As dialogs and saving back to the same file on disk
+	bindFiles(wv)
 	wv.Navigate(url)
 	wv.Run()
 }
@@ -174,13 +176,17 @@ func openArg(dir string) string {
 		return ""
 	}
 	name, _ := json.Marshal(filepath.Base(path))
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	pj, _ := json.Marshal(path)
 	var js string
 	if strings.EqualFold(filepath.Ext(path), ".mb") {
 		// Maya binary files are not text: send them as base64 and let the page decode them
-		js = fmt.Sprintf("window.__J3D_OPEN={name:%s,b64:\"%s\"};\n", name, base64.StdEncoding.EncodeToString(data))
+		js = fmt.Sprintf("window.__J3D_OPEN={name:%s,path:%s,b64:\"%s\"};\n", name, pj, base64.StdEncoding.EncodeToString(data))
 	} else {
 		text, _ := json.Marshal(strings.ToValidUTF8(string(data), "�"))
-		js = fmt.Sprintf("window.__J3D_OPEN={name:%s,text:%s};\n", name, text)
+		js = fmt.Sprintf("window.__J3D_OPEN={name:%s,path:%s,text:%s};\n", name, pj, text)
 	}
 	fn := fmt.Sprintf("open-%d.js", time.Now().UnixNano())
 	if os.WriteFile(filepath.Join(dir, fn), []byte(js), 0o644) != nil {
