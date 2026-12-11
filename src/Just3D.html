@@ -2462,6 +2462,8 @@ const CMDS=[
  {g:'File',l:'Save or load scene',k:'Ctrl+Shift+O',f:openScene},
  {g:'File',l:'Open file',k:'Ctrl+L',k2:'Ctrl+O',f:openFile},
  {g:'File',l:'Save file as',k:'Ctrl+Shift+S',f:saveAs},
+ {g:'File',l:'Auto save every 5 minutes',f:()=>autoToggle(),on:()=>autoOn},
+ {g:'File',l:'Recover auto-save',f:()=>autoRecover()},
  {g:'File',l:'New file',k:'Shift+N',f:newFile},
  {g:'File',l:'Save file',k:'Ctrl+S',k2:'S',en:()=>!sculptOn,f:saveFile},
  {g:'File',l:'Export file',k:'Shift+X',f:()=>exportFile()},
@@ -2588,6 +2590,30 @@ async function saveAs(){if(!objs.length){toast('Nothing to save');return}const t
  if(window.showSaveFilePicker){try{const h=await showSaveFilePicker({suggestedName:sug,types:[{description:'NOVA 3D project (.obj)',accept:{'text/plain':['.obj']}}]});await writeHandle(h,text);setFile(h.name,h);toast('Saved as '+h.name);return}
   catch(e){if(e&&e.name==='AbortError')return}}
  const nm=await askName(sug);if(!nm)return;const name=objName(nm);anchorSave(name,text);setFile(name,null);toast('Saved as '+name+' (in your downloads folder). Save File now updates it.')}
+/* Auto save: every 5 minutes, in the background, when there are unsaved changes.
+   A file with a known place (Save As / Open in the Windows app, or a browser file you picked) is saved in place.
+   A file that has never been saved gets a recovery copy instead: in the app's auto-save folder (Windows app) or in the browser's storage. */
+const AUTO_MS=5*60*1000;let autoOn=true,autoLast=Date.now(),autoBusy=false,autoSnap=null;try{autoOn=localStorage.getItem('nova.autosave')!=='0'}catch(_){}
+function autoToggle(){autoOn=!autoOn;try{localStorage.setItem('nova.autosave',autoOn?'1':'0')}catch(_){}autoLast=Date.now();syncShelf();toast(autoOn?'Auto save on: every 5 minutes while there are unsaved changes':'Auto save off')}
+const autoDirty=()=>objs.length&&(!curFile.name||lastSnap!==curFile.saved);
+function idbOpen(){return new Promise((res,rej)=>{try{const r=indexedDB.open('nova3d',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}catch(e){rej(e)}})}
+async function idbPut(k,v){const db=await idbOpen();return new Promise((res,rej)=>{const t=db.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=()=>res();t.onerror=()=>rej(t.error)})}
+async function idbGet(k){const db=await idbOpen();return new Promise((res,rej)=>{const t=db.transaction('kv','readonly'),q=t.objectStore('kv').get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})}
+const hhmm=()=>new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+async function autoSaveNow(){if(autoBusy||!autoDirty())return;commit();if(lastSnap===autoSnap)return;autoBusy=true;try{autoSnap=lastSnap;const text=projectText(),h=curFile.handle;
+  if(h){let ok=true;if(!h.native&&h.queryPermission){try{ok=(await h.queryPermission({mode:'readwrite'}))==='granted'}catch(_){ok=false}}
+   if(ok){await writeHandle(h,text);markSaved();toast('Auto-saved '+(h.path||curFile.name)+' at '+hhmm());return}}
+  const base=objName(curFile.name||'Untitled').replace(/\.obj$/i,'');
+  if(NATIVE()&&window.j3dAppDir){const dir=await window.j3dAppDir();const path=dir+'\\autosave\\'+base+'.autosave.obj';const e=await window.j3dWrite(path,text);
+   if(!e){toast('Auto-saved a recovery copy at '+hhmm()+(curFile.name?' (Save As to choose where your file goes)':'. Use Save As to choose where your file goes'));return}}
+  await idbPut('autosave',{name:curFile.name||'Untitled.obj',text,time:Date.now()});toast('Auto-saved a recovery copy in this browser at '+hhmm()+' (File > Recover gets it back)')}
+ catch(e){console.warn('NOVA auto save:',e)}finally{autoBusy=false;autoLast=Date.now()}}
+setInterval(()=>{if(!autoOn||Date.now()-autoLast<AUTO_MS)return;if(typeof drag!=='undefined'&&drag)return;/* never in the middle of a drag */
+ (window.requestIdleCallback||setTimeout)(()=>autoSaveNow(),{timeout:4000})},15000);
+async function autoRecover(){try{if(NATIVE()&&window.j3dAppDir&&window.j3dOpenDlg){const dir=await window.j3dAppDir();const path=await natDlg('open',dir+'\\autosave');if(!path)return;const r=await window.j3dRead(path);
+   if(!r||r.err){toast('Could not open that recovery copy');return}if(loadScene(r.text)){setFile('',null);curFile.name='';updateFname();toast('Recovered '+r.name+'. Use Save As to keep it.')}return}
+  const a=await idbGet('autosave');if(!a){toast('No auto-saved copy in this browser yet');return}
+  if(loadScene(a.text)){setFile('',null);toast('Recovered the copy auto-saved '+new Date(a.time).toLocaleString()+'. Use Save As to keep it.')}}catch(e){toast('Could not recover: '+(e&&e.message||e))}}
 async function saveFile(){if(!objs.length){toast('Nothing to save');return}if(!curFile.name){saveAs();return}const text=projectText();
  if(NATIVE()){if(!(curFile.handle&&curFile.handle.native)){saveAs();return}try{await writeHandle(curFile.handle,text);markSaved();toast('Saved '+curFile.handle.path)}catch(e){toast('Could not save '+curFile.handle.path+': '+(e&&e.message||e)+'. Use Save As to pick another place.')}return}
  if(curFile.handle){try{await writeHandle(curFile.handle,text);markSaved();toast('Saved '+curFile.name);return}
@@ -3377,7 +3403,7 @@ const SHELVES=[
   {n:'Transform and scene',items:[{gl:'Tools'},{c:'Select'},{c:'Move',ic:'move'},{c:'Rotate',ic:'rotate'},{c:'Scale',ic:'scale'},{c:'Toggle grid',t:'Grid',ic:'grid'},{sp:1},{gl:'Component'},{c:'Object mode',t:'Object'},{c:'Points',ic:'points'},{c:'Edges',ic:'edges'},{c:'Faces',ic:'faces'},{c:'Clusters',t:'Clusters'},{c:'Symmetrize',t:'Symmetry'},{sp:1},{gl:'Pivot'},{c:'Center pivot',t:'Center Pivot'},{c:'Freeze (delete history)',t:'Freeze'},{c:'Center to object',t:'Center to Object'},{sp:1},{gl:'Axis lock'},{c:'Lock to X axis',t:'X',ic:'axX'},{c:'Lock to Y axis',t:'Y',ic:'axY'},{c:'Lock to Z axis',t:'Z',ic:'axZ'},{c:'World (free move)',t:'World',ic:'world'},{sp:1},{gl:'Scene'},{c:'Hide selected',t:'Hide'},{c:'Unhide all',t:'Unhide'},{c:'Remove object',t:'Remove object'},{c:'Clear selection',t:'Clear'},{c:'Undo'},{c:'Redo'},{c:'Save file',t:'Save'},{c:'Open file',t:'Load'}]},
   {n:'Modeling tools',items:[{gl:'Mesh'},{c:'Combine'},{c:'Merge',t:'Merge'},{c:'Separate'},{c:'Extract'},{c:'Mirror'},{c:'Smooth surface',t:'Smooth'},{c:'Relax',t:'Relax'},{c:'Clean',t:'Clean'},{c:'Quad fix',t:'Quad fix'},{c:'Loops',t:'Loops'},{c:'Slide loops',t:'Slide'},{c:'Spread loops',t:'Spread'},{c:'Smooth preview',t:'Smooth preview'},{c:'Freeze (delete history)',t:'Freeze',ic:'freeze'},{sp:1},{gl:'Components'},{c:'Multi pick',t:'Multi pick'},{c:'Extrude faces',t:'Extrude'},{c:'Bridge'},{c:'Bevel faces or edges',t:'Bevel'},{c:'Merge points',t:'Merge Points'},{c:'Merge to center',t:'Merge To Center'},{c:'Collapse'},{c:'Duplicate face',t:'Duplicate Face'},{c:'Fill hole',t:'Fill Hole'},{sp:1},{gl:'Tools'},{c:'Knife Area',t:'Knife Area',ic:'karea'},{c:'Add vertex',t:'Add Vertex',ic:'points'},{c:'Group weld',t:'Group Vertex Weld',ic:'bullseye'},{c:'Insert edge loop',t:'Insert Edge Loop'},{c:'Target weld',t:'Target Weld'},{c:'Free Draw',t:'Free Draw',ic:'fdraw'},{sp:1},{gl:'Soft select'},{c:'Soft select',t:'Soft Select',ic:'soft'},{soft:'mode'},{soft:'curve'},{soft:'r'}]},
   {n:'Rotoscope',items:[{rwin:1},{c:'Rotoscope: load image',t:'Load image…'},{c:'Rotoscope: move and scale',t:'Move / Scale'},{c:'Rotoscope: show or hide',t:'Visible'},{c:'Rotoscope: remove image',t:'Remove'},{c:'Rotoscope: scale to match',t:'Scale rotoscope'},{roto:'op'},{roto:'size'},{roto:'x'},{roto:'y'},{rname:1}]},
-  {n:'File',items:[{c:'New file',t:'New File'},{c:'Open file',t:'Open File'},{c:'Save file',t:'Save'},{c:'Save file as',t:'Save As'},{fname:1},{c:'Export file',t:'Export File'},{c:'Create new model',t:'Create New Model'},{sp:1},{c:'Record video (MP4)',t:'Record',id:'rec'},{sp:1},{symsel:1},{sp:1},{c:'Object wireframe',t:'Wireframe'},{c:'Object shaded',t:'Shaded'},{c:'Object wireframe + shaded',t:'Wireframe + Shaded'},{vp:'op'}]}]},
+  {n:'File',items:[{c:'New file',t:'New File'},{c:'Open file',t:'Open File'},{c:'Save file',t:'Save'},{c:'Save file as',t:'Save As'},{c:'Auto save every 5 minutes',t:'Auto save'},{c:'Recover auto-save',t:'Recover'},{fname:1},{c:'Export file',t:'Export File'},{c:'Create new model',t:'Create New Model'},{sp:1},{c:'Record video (MP4)',t:'Record',id:'rec'},{sp:1},{symsel:1},{sp:1},{c:'Object wireframe',t:'Wireframe'},{c:'Object shaded',t:'Shaded'},{c:'Object wireframe + shaded',t:'Wireframe + Shaded'},{vp:'op'}]}]},
  {n:'Coloring and Rendering',rows:[
   {n:'Coloring',items:[{gl:'Paint'},{c:'Select faces to paint',t:'Select faces'},{c:'Paint the selected faces',t:'Paint selected'},{c:'Eyedropper (pick a colour)',t:'Eyedropper'},{c:'Paint tool (click or drag faces)',t:'Paint brush'},{c:'Clear face paint',t:'Clear paint'},{c:'Clusters',t:'Clusters'},{c:'Cluster picker',t:'Cluster picker'},{sp:1},{gl:'Brush'},{brush:1},{c:'Add color',t:'Add color'},{sw:'brush'},{sp:1},{gl:'Object'},{objc:1},{sw:'obj'},{sp:1},{gl:'Display'},{c:'Shaded'},{c:'Shaded + wire'},{c:'Wire'}]},
   {n:'Render 2K',items:[{gl:'Aspect'},{rsel:'asp'},{gl:'Quality'},{rsel:'q'},{sp:1},{c:'Highlight to render',t:'Highlight to Render'},{c:'Render 2K (GPU)',t:'Render 2K · GPU'},{c:'Render 2K with wireframe',t:'Render 2K · Wireframe'},{c:'Ray trace 2K (CPU)',t:'Ray Trace 2K · CPU'},{sp:1},{c:'Show last render',t:'Show Render'},{c:'Save last render',t:'Save Render'}]}]},

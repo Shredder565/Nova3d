@@ -111,7 +111,9 @@ func fileDialog(owner uintptr, save bool, suggested, dir string) string {
 
 // bindFiles adds j3dSaveDlg, j3dOpenDlg, j3dWrite and j3dRead to the page.
 // The dialogs run on their own thread and answer through window.__j3dCb(id, result), so the window keeps painting.
-func bindFiles(wv webview2.WebView) {
+func bindFiles(wv webview2.WebView, appDir string) {
+	// where auto-save keeps recovery copies of files that have not been saved anywhere yet
+	_ = wv.Bind("j3dAppDir", func() string { return appDir })
 	cb := func(id int, res interface{}) {
 		wv.Dispatch(func() { wv.Eval("window.__j3dCb&&window.__j3dCb(" + jsJSON(id) + "," + jsJSON(res) + ")") })
 	}
@@ -128,6 +130,7 @@ func bindFiles(wv webview2.WebView) {
 		if path == "" {
 			return "no file name"
 		}
+		_ = os.MkdirAll(filepath.Dir(path), 0o755)
 		tmp := path + ".saving"
 		if err := os.WriteFile(tmp, []byte(text), 0o644); err != nil {
 			return err.Error()
@@ -136,7 +139,9 @@ func bindFiles(wv webview2.WebView) {
 			_ = os.Remove(tmp)
 			return err.Error()
 		}
-		lastDir = filepath.Dir(path)
+		if !strings.HasPrefix(strings.ToLower(path), strings.ToLower(appDir)) {
+			lastDir = filepath.Dir(path)
+		}
 		return ""
 	})
 	_ = wv.Bind("j3dRead", func(path string) map[string]string {

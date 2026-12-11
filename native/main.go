@@ -73,7 +73,7 @@ func main() {
 	// the page tells us its title (file name, unsaved mark) so the window title follows it
 	_ = wv.Bind("j3dTitle", func(t string) { wv.Dispatch(func() { wv.SetTitle(t) }) })
 	// real Open / Save As dialogs and saving back to the same file on disk
-	bindFiles(wv)
+	bindFiles(wv, dir)
 	wv.Navigate(url)
 	wv.Run()
 }

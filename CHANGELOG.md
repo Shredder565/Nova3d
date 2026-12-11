@@ -4,6 +4,13 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v235
+- **Auto save** (File tab, on by default): every 5 minutes, in the background, when there are unsaved changes. It never runs in the middle of a drag.
+  - A file that has a place on disk (after Save As or Open in the Windows app, or a file you picked in the browser) is saved right where it is.
+  - A file that was never saved gets a recovery copy instead: in the Windows app's auto-save folder (%LOCALAPPDATA%\Just3D\autosave), or in the browser's own storage.
+  - **Recover** (File tab) opens the recovery copy.
+  - Press **Auto save** to turn it off or on. The choice is remembered.
+
 ## v234
 - Windows app: **Save As** now opens the real Windows Save dialog and remembers the full path you picked. **Save** then writes straight back to that same file in that folder, not to Downloads. Files are written through a temporary file, so a failed save never leaves a half-written project.
 - Windows app: **Open** uses the Windows Open dialog too, so a file you open is saved back where it came from. The same goes for a file opened by double-clicking it or dropping it on the program icon.
