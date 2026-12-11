@@ -4,6 +4,18 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v237
+- **Fit to picture** rebuilt so the result is a regular grid that follows the drawing.
+  - Each object is now read as a stack of straight slices across its long direction. Every slice is moved and stretched so its two ends land on the drawing's outline, and each point keeps its place inside its slice. Lines stay lines: no more wavy or bunched loops.
+  - **Even spacing**: the cross loops are spread evenly between the two ends. **Straighten**: loops that run across the object become straight.
+  - **Lines**: when an object has too few lines to follow the drawing, whole loops are added through the middle of its widest bands, so the grid stays even (replaces the old "add loops where the error is biggest", which bunched lines up). They are stored as one "AddLines" step.
+  - Parts you haven't modelled are left alone: outline further away than **Reach** is ignored, and so is anything attached by a short stretch that sticks out (a bandana tail). A shape that is already close only uses outline about as far away as its typical gap.
+  - Where an object ends inside the figure (a leg under the body), it keeps its own end.
+  - Objects seen end-on in the window (an arm in the side view) are skipped.
+  - Long sideways objects (arms) are sliced the other way.
+  - A painted model starts with Lines, Even spacing and Straighten at 0, because those rearrange its lines.
+- The window's sliders are now Pull, Reach, Lines, Even spacing and Straighten.
+
 ## v236
 - New **Fit to picture** (Rotoscope tab): pulls the selected objects onto the rotoscope drawing in a Front, Side or Top window. First version.
   - It separates the drawn figure from its plain background, then slides each object's outline points onto the figure's outline. Only the two directions you see in that window change, so the depth stays as modelled.
