@@ -4,6 +4,15 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v236
+- New **Fit to picture** (Rotoscope tab): pulls the selected objects onto the rotoscope drawing in a Front, Side or Top window. First version.
+  - It separates the drawn figure from its plain background, then slides each object's outline points onto the figure's outline. Only the two directions you see in that window change, so the depth stays as modelled.
+  - The rest of each object follows smoothly. A point that would jump into a part you haven't modelled (an arm, a bandana tail) is held back, so no spikes.
+  - Selected objects share the figure: each takes the part nearest to it, so the head stops at the neck and the body at the legs.
+  - Where the outline can't follow the drawing, it adds whole edge loops (up to the "Add loops" setting per object) and fits again.
+  - It finishes by evening out the line spacing (the Clean step), and it's one undo step.
+  - The small window has **Pull**, **Add loops** and **Even lines** sliders. Fit the front window first, then the side.
+
 ## v235
 - **Auto save** (File tab, on by default): every 5 minutes, in the background, when there are unsaved changes. It never runs in the middle of a drag.
   - A file that has a place on disk (after Save As or Open in the Windows app, or a file you picked in the browser) is saved right where it is.
