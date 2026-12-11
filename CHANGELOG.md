@@ -4,6 +4,13 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v239
+- **Picture skin**: the pictures themselves are laid over the fitted model as a texture, so a low-poly model shows the drawing's full detail (eyes, mouth, belt buckle, plastron lines, shell plates). Faces that face the front take the front picture, faces that face left or right take the side picture, and faces that face the back take the back view when the sheet has one. Where a picture can't cover a face it keeps its own colour.
+  - On by default in the Fit window for unpainted shapes, and part of the same undo step. A **Picture skin** button on the Rotoscope tab switches it per selected object afterwards.
+  - It is a live projection: nothing is stored per point, so if you move points the picture stays put like a slide projector. It is saved with the scene, and hiding the rotoscope picture doesn't switch it off.
+  - While you drag, the skin is drawn as plain colours on machines without graphics-card drawing, and comes back when you let go.
+- **Back view from the sheet**: when the picture holds a back view (found by matching its outline against the mirrored front view), it is used for the skin of back-facing faces and for Colour from picture on the back, in place of the banded fallback colours.
+
 ## v238
 - **Fit to picture** now uses both pictures in one press. When the window has a front and a side picture, Fit turns to each in turn and fits them together, in one undo step. Each object takes its lengthwise lines from the picture it looks longest in and only its widths from the other, so the second picture no longer spoils the first. The side picture is looked at from whichever side the model covers it best.
 - **Colour from picture** (on by default for unpainted shapes): after the fit every face is painted with the picture's colour at that spot, from the window it faces. Colours are snapped to a small palette taken from the picture, so each area is one exact colour and the Cluster picker can select it. Faces on the far side take the colour at the object's outline. A model with your own paint is left alone unless you turn it on.

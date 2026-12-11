@@ -886,9 +886,11 @@ GP.line=(a,za,b,zb,c)=>{GP.L.push(a[0],a[1],gpuZ(za),c[0],c[1],c[2],c[3],b[0],b[
 const om=o=>o.dm!==undefined?o.dm:mode,oa=o=>o.op!==undefined?o.op:1;
 function gpuPolys(polys,acc){const A=hexRgb(acc).map(v=>v/255);
  for(const p of polys){const o=objs[p.oi],isel=p.oi===sel||osel.has(o),m=om(o),al=oa(o),wire=(m>0||editMode||knife||ceOn)&&!p.pv&&!(loopOn&&p.oi===sel),fill=m<2||sculptOn||(editMode&&m!==2);
+  const t0=GP.T.length;
   if(fill){let c;if(m===2)c=[6/255,6/255,6/255,al];else{const C=hexRgb(fcol(o,p.fi)),f=(.3+.7*p.sh)*(isel?1:.88);c=[Math.min(1,C[0]*f/255),Math.min(1,C[1]*f/255),Math.min(1,C[2]*f/255),al]}
    if(editMode&&sub==='face'&&p.oi===sel&&selPts.has(p.fi))c=[c[0]*.4+A[0]*.6,c[1]*.4+A[1]*.6,c[2]*.4+A[2]*.6,al];GP.tri(p.pts,p.zs,c,p.tri)}
   else if(editMode&&m===2&&sub==='face'&&p.oi===sel&&selPts.has(p.fi))GP.tri(p.pts,p.zs,[A[0],A[1],A[2],.45*al],p.tri);
+  if(p.sk&&fill&&m<2&&!(editMode&&sub==='face'&&p.oi===sel&&selPts.has(p.fi))&&skinPush(p,(.3+.7*p.sh)*(isel?1:.88),al))GP.T.length=t0;
   if(wire){const c=isel?[A[0],A[1],A[2],al]:[.63,.67,.72,.55*al],n=p.pts.length;for(let i=0;i<n;i++){const j=(i+1)%n;GP.line(p.pts[i],p.zs[i],p.pts[j],p.zs[j],c)}}}}
 /* ---- big models: a mesh with many faces is kept on the graphics card as ready-made triangles and moved/projected by the card itself, so turning the view stays fast. Used for plain viewing and moving (Object mode, shaded); editing, drawing and cutting tools on it fall back to the normal path. ---- */
 const HEAVY_MIN=60000;
@@ -990,6 +992,7 @@ function gpuFlush(W,H,dpr){const gl=GL.gl,vp=hexRgb(getComputedStyle(document.do
  gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.bindBuffer(gl.ARRAY_BUFFER,GL.vbo);
  gl.enableVertexAttribArray(0);gl.enableVertexAttribArray(1);gl.vertexAttribPointer(0,3,gl.FLOAT,false,28,0);gl.vertexAttribPointer(1,4,gl.FLOAT,false,28,12);
  if(GP.T.length){gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1,1);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(GP.T),gl.DYNAMIC_DRAW);gl.drawArrays(gl.TRIANGLES,0,GP.T.length/7);gl.disable(gl.POLYGON_OFFSET_FILL)}
+ if(GP.S&&GP.S.size)gpuSkin(gl,W,H);
  if(GP.L.length){gl.depthMask(false);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(GP.L),gl.DYNAMIC_DRAW);gl.drawArrays(gl.LINES,0,GP.L.length/7);gl.depthMask(true)}}
 function setGpu(on){if(!on&&GL&&!GL.lost){let big=0;try{objs.forEach(o=>{big=Math.max(big,evaluate(o).f.length)})}catch(e){}if(big>=HEAVY_MIN){toast('Graphics card rendering stays on: this model has '+big.toLocaleString()+' polygons, and drawing that many on the processor would take many seconds for every change.');return}}
  if(on&&!GL){initGL();if(!GL){toast('No graphics card rendering is available in this browser. Using the CPU.');on=false}}if(on)VW.forEach((w,i)=>{if(i!==curV&&!w.GL)w.GL=undefined});gpuOn=on;const b=document.getElementById('gpub');if(b){b.classList.toggle('on',gpuOn&&!!GL&&!GL.lost);b.textContent=gpuOn&&GL?'GPU: On':'GPU: Off';b.title=GL?'Graphics card rendering ('+gpuName+'). Click to switch to CPU rendering.':'No graphics card rendering available here; using the CPU.'}draw()}
@@ -1039,6 +1042,7 @@ function rotoLoad(file,plane){const url=URL.createObjectURL(file),im=new Image()
    Only the two directions seen in that window change: the depth stays as modelled. One undo step. */
 const FIT={strength:1,reach:.25,detail:20,even:1,straight:1,thin:.13,snap:1};
 FIT.paint=1;/* colour from picture: 1 = the fitted faces take the picture's colours */
+FIT.skin=1;/* picture skin: 1 = the fitted objects are shown with the pictures laid over them */
 function inv3(M){const[a,b,c]=M[0],[d,e,f]=M[1],[g,h,i]=M[2],A=e*i-f*h,B=-(d*i-f*g),C=d*h-e*g,det=a*A+b*B+c*C;if(Math.abs(det)<1e-12)return null;const k=1/det;
  return[[A*k,-(b*i-c*h)*k,(b*f-c*e)*k],[B*k,(a*i-c*g)*k,-(a*f-c*d)*k],[C*k,-(a*h-b*g)*k,(a*e-b*d)*k]]}
 function fitImageMask(rs){if(rs._fit&&rs._fit.img===rs.img)return rs._fit;const k=Math.min(1,1400/Math.max(rs.iw,rs.ih)),w=Math.max(8,Math.round(rs.iw*k)),h=Math.max(8,Math.round(rs.ih*k));
@@ -1328,6 +1332,7 @@ function fitRotoView(opt,ctl){opt=Object.assign({},FIT,opt||{});ctl=ctl||{};cons
  report.feat=[];report.snapped=0;L.forEach(o=>{const F2=o._fitSize&&o._fitSize.feat;if(F2){report.feat.push(Object.assign({name:o.name},F2));report.snapped+=F2.edges.filter(q=>q.on).length}});
  LF.forEach((o,j)=>{report.objects++;report.before+=E0[j]?E0[j].err:0;report.after+=E1[j]?E1[j].err:0;report.errs.set(o,[E0[j]?E0[j].err:0,E1[j]?E1[j].err:0]);if(o._fitSize&&roleOf(o)==='full')o._fitSize.capLock=1;if(ctl.mem&&o._fitSize)ctl.mem.set(o,o._fitSize)});L.forEach(o=>{delete o._fitSize});
  if(opt.paint>0&&!ctl.hold)report.painted=fitPaint(L,{rs,FM,R,Nn,P,toImg,worldPts});
+ if(!ctl.hold)fitSkin(L,opt.skin>0,{[R.pl]:yaw});
  if(report.objects){report.before/=report.objects;report.after/=report.objects}if(!ctl.hold){all();commit()}return report}
 /* One press of Fit uses BOTH pictures when this window has a front and a side picture showing.
    Heights are kept consistent like this: every object has ONE leading picture, the one in which it looks longest (a foot: the side; a body, a leg, a head
@@ -1348,6 +1353,7 @@ function fitMemGet(L,pl,o2){const M=new Map();L.forEach(o=>{const q=o._fitMemo;i
 function fitMemPut(L,mems,o2,rep){L.forEach(o=>{const FS={};for(const pl in mems){const q=mems[pl].get(o);if(q)FS[pl]=q}o._fitMemo={sig:fitSig(o,o2),FS,done:Object.keys(mems),rep}})}
 /* nothing selected has changed since the last Fit of these pictures: there is nothing to do (a fit of a fitted, unchanged model would only nudge points about) */
 function fitSame(L,pls,o2){if(o2.fresh||o2.again||!L.length)return null;let rep=null;for(const o of L){const q=o._fitMemo;if(!q||!q.rep||pls.some(pl=>!q.done.includes(pl))||q.sig!==fitSig(o,o2))return null;rep=rep||q.rep;if(q.rep!==rep)return null}
+ if(rep.n===L.length&&fitSkin(L,o2.skin>0)){all();commit()}
  if(rep.n!==L.length)return null;toast('Already fitted: nothing has changed since the last Fit. Move or edit an object, or change a setting, to fit again.',6000);return Object.assign({},rep,{before:rep.after,moved:0,lines:0,same:1})}
 /* opt (besides the FIT settings; for tests): both:0 = this window's picture only, again:1 = fit even if nothing changed, fresh:1 = forget what earlier fits settled */
 function fitRoto(opt){const o2=Object.assign({},FIT,opt||{});if(!ortho)return fitRotoView(opt);
@@ -1384,6 +1390,7 @@ function fitRoto(opt){const o2=Object.assign({},FIT,opt||{});if(!ortho)return fi
   if(o2.paint>0)for(const pl of['front','side']){yaw=cam[pl][0];pitch=cam[pl][1];draw();fitRotoView(opt,{paintOnly:1})}}
  finally{yaw=cam[plA][0];pitch=cam[plA][1];draw()}
  const report={objects:E.size,moved,lines,snapped,before:0,after:0,skipped:L.length-E.size,both:1,rounds};E.forEach(e=>{report.before+=e[0];report.after+=e[1]});if(E.size){report.before/=E.size;report.after/=E.size}
+ fitSkin(L,o2.skin>0,{[plA]:cam[plA][0],[plB]:cam[plB][0]});
  report.n=L.length;fitMemPut(L,mem,o2,report);all();commit();return E.size?report:null}
 
 /* Colour from picture: every face takes the picture's colour at its centre, as this window shows it.
@@ -1419,8 +1426,9 @@ function fitPaint(L,C){const{rs,FM,R,Nn,P,toImg,worldPts}=C,{w:MW,h:MH,k}=FM,iw=
   let u0=1e9,u1=-1e9;G.forEach(g=>g.pts.forEach(p=>{u0=Math.min(u0,p[0]);u1=Math.max(u1,p[0])}));const nb=Math.ceil(Math.sqrt(nf)),cw=(u1-u0)/nb||1,col=u=>Math.max(0,Math.min(nb-1,Math.floor((u-u0)/cw))),B=Array.from({length:nb},()=>[]);
   if(!both)G.forEach((g,j)=>{let a=1e9,b=-1e9;g.pts.forEach(p=>{a=Math.min(a,p[0]);b=Math.max(b,p[0])});for(let c=col(a);c<=col(b);c++)B[c].push(j)});
   const facing=i=>{const g=G[i];let cnt=0;for(const j of B[col(g.u)]){if(j===i)continue;const h=G[j],t=sg*dot(h.N,Nn);if(Math.abs(t)<1e-12||!inPoly(g.u,g.v,h.pts))continue;if(h.q-(dot(h.N,U)*(g.u-h.u)+dot(h.N,V)*(g.v-h.v))/t>g.q)cnt++}return!(cnt&1)};
+  let BK=null;if(R.pl==='front'){const cn=new Map();let lf=-1,ln=0;G.forEach(g=>{const X=g.x*k|0,Y=g.y*k|0,l=X>=0&&Y>=0&&X<MW&&Y<MH?FM.lab[Y*MW+X]:-1;if(l>=0){const q=(cn.get(l)||0)+1;cn.set(l,q);if(q>ln){ln=q;lf=l}}});if(lf>=0)BK=fitBack(rs,lf)}
   const back=[];G.forEach((g,i)=>{const a=Math.abs(dot(g.N,Nn)),has=!!fc[i];if(has&&!oth.every(N2=>a>=Math.abs(dot(g.N,N2))))return;
-   if(both||facing(i)){const c=vote([g.x,g.y]);if(c){fc[i]=c;n++}}else if(!has)back.push(i)});
+   if(both||facing(i)){const c=vote([g.x,g.y]);if(c){fc[i]=c;n++}}else if(BK){const c=vote(BK.map(g.x,g.y));if(c){fc[i]=c;n++}}else if(!has)back.push(i)});
   /* turned away and still without a colour: the colour just inside the object's outline at both ends of its slice (slices run across the object's long side) */
   if(back.length){let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;m.f.forEach(f=>f.forEach(a=>{const p=I[a];x0=Math.min(x0,p[0]);x1=Math.max(x1,p[0]);y0=Math.min(y0,p[1]);y1=Math.max(y1,p[1])}));
    const hz=(x1-x0)>1.5*(y1-y0)?1:0,t0=Math.floor(hz?x0:y0),nt=Math.ceil(hz?x1:y1)-t0+2,lo=new Float32Array(nt).fill(1e9),hi=new Float32Array(nt).fill(-1e9);
@@ -1430,6 +1438,87 @@ function fitPaint(L,C){const{rs,FM,R,Nn,P,toImg,worldPts}=C,{w:MW,h:MH,k}=FM,iw=
  return n}
 /* paint that Fit made itself is remembered (as a checksum), so it is not taken for the user's own paint the next time the Fit window opens */
 FIT._made=new Set();function fitPaintSig(fc){let h=0,n=0;for(const i in fc){h=(Math.imul(h,31)+Math.imul(+i+1,parseInt(String(fc[i]).slice(1),16)+7))|0;n++}return n+':'+h}
+/* ---------- The back view on the same sheet ----------
+   A model sheet often holds a back view next to the front one. It is found by shape: among the picture's other large pieces, the one whose silhouette best
+   matches the mirror image of the front figure (piece lf, the one the model sits on) once their bounding boxes are lined up. Only a good match counts
+   (overlap of 0.8 or more), so a side view is never taken for it. Returns null, or {iou, map(x,y)}: map turns a point of the front figure into the point of the
+   back figure that lies behind it (mirrored left-right, scaled by the two boxes; picture pixels). Remembered per picture. */
+function fitBack(rs,lf){const FM=fitImageMask(rs);let C=rs._back;if(!C||C.img!==rs.img)C=rs._back={img:rs.img,m:new Map(),tried:[]};if(C.m.has(lf))return C.m.get(lf);
+ const{w,k,lab,nl}=FM,bx=Array.from({length:nl},()=>[1e9,1e9,-1,-1,0]);for(let i=0;i<lab.length;i++){const l=lab[i];if(l<0)continue;const b=bx[l],x=i%w,y=(i-x)/w;if(x<b[0])b[0]=x;if(y<b[1])b[1]=y;if(x>b[2])b[2]=x;if(y>b[3])b[3]=y;b[4]++}
+ const f=bx[lf];let best=null;if(f&&f[4])bx.forEach((b,l)=>{if(l===lf||b[4]<.5*f[4]||b[4]>2*f[4])return;const fw=f[2]-f[0]+1,fh=f[3]-f[1]+1,bw=b[2]-b[0]+1,bh=b[3]-b[1]+1;let a=0,u=0;
+   for(let y=0;y<bh;y++)for(let x=0;x<bw;x++){const p=lab[(b[1]+y)*w+b[0]+x]===l,q=lab[(f[1]+Math.min(fh-1,y*fh/bh|0))*w+f[2]-Math.min(fw-1,x*fw/bw|0)]===lf;if(p&&q)a++;if(p||q)u++}
+   /* the two boxes must have about the same proportions too: stretching a side view to the front view's box proves nothing */
+   const iou=Math.abs(Math.log(bw*fh/(bh*fw)))>.15?0:u?a/u:0;C.tried.push({piece:l,box:[b[0]/k|0,b[1]/k|0,b[2]/k|0,b[3]/k|0],iou:+(u?a/u:0).toFixed(3),ok:iou>=.8});
+   if(iou>=.8&&(!best||iou>best.iou)){const sx=bw/fw,sy=bh/fh,x0=(b[2]+1+f[0]*sx)/k,y0=(b[1]-f[1]*sy)/k;best={iou,piece:l,map:(x,y)=>[x0-sx*x,y0+sy*y]}}});
+ C.m.set(lf,best);return best}
+/* ---------- Picture skin ----------
+   An object with o.skin set is shown with the rotoscope pictures laid over it, like slides projected onto it: the front picture from the front, the side picture
+   from both sides, and the sheet's back view (if it has one) from behind. Nothing is stored but the flag: every corner of a face simply takes the place in the
+   picture it lies in front of, so the picture stays put when points are moved. Each face shows the picture it faces most squarely, judged by its outward
+   direction and not by the camera; a face the picture cannot cover (its place in the picture is background) keeps its own colour.
+   o.skin: 1 = on, +2 = the front picture is the one seen from behind (a Back window), +4 = the side picture is seen from the left. */
+/* the picture this window has on a plane, or another window's when it has none (hiding a picture does not matter) */
+function skinPic(pl){let s=rotoOf(curV)[pl];for(let k=0;k<VW.length&&!(s&&s.img);k++)s=rotoOf(k)[pl];return s&&s.img?s:null}
+/* where a world point lies in a picture, in picture pixels (flip: the picture is the one seen from the other side) */
+function skinPt(s,pl,flip,w){const A=RAX[pl],u=w[0]*A.u[0]+w[1]*A.u[1]+w[2]*A.u[2],v=w[0]*A.v[0]+w[1]*A.v[1]+w[2]*A.v[2];return[((u-s.ox)/s.w*(flip?-1:1)+.5)*s.iw,s.ih/2-(v-s.oy)*s.iw/s.w]}
+function skinWorld(o,m){const Mo=mulM(rotMat(o.rot),diag(o.sc||[1,1,1]));return m.v.map(v=>{const q=mulv(Mo,v);return[q[0]+o.pos[0],q[1]+o.pos[1],q[2]+o.pos[2]]})}
+/* switch the skin of objects on or off. Y = {front: yaw, side: yaw} says from which side each picture was looked at when it was fitted; without it the
+   objects keep the side they had, or take the side from which the picture covers them best as they stand. Returns true if anything changed. */
+function fitSkin(L,on,Y){Y=Y||{};let v=0;if(on){const had=L.find(o=>o.skin);v=1;[['front',2,y=>Math.cos(y)<0],['side',4,y=>Math.sin(y)<0]].forEach(([pl,bit,other])=>{
+   if(Y[pl]!==undefined){if(other(Y[pl]))v|=bit;return}if(had){v|=had.skin&bit;return}const s=skinPic(pl);if(!s)return;const FM=fitImageMask(s),n=[0,0];
+   L.forEach(o=>skinWorld(o,evaluate(o)).forEach(w=>{for(let q=0;q<2;q++){const p=skinPt(s,pl,q,w),x=p[0]*FM.k|0,y=p[1]*FM.k|0;if(x>=0&&y>=0&&x<FM.w&&y<FM.h&&FM.F[y*FM.w+x])n[q]++}}));if(n[1]>1.02*n[0])v|=bit})}
+ let ch=false;L.forEach(o=>{if((o.skin||0)!==v){o.skin=v;ch=true}});return ch}
+/* the command: skin on for the selected objects (off if they all have it) */
+function skinToggle(){const T=new Set(osel);if(objs[sel])T.add(objs[sel]);const L=[...T].filter(Boolean);if(!L.length){toast('Select the objects to show with the picture skin first');return}
+ const on=!L.every(o=>o.skin);if(on&&!skinPic('front')&&!skinPic('side')){toast('Picture skin shows the rotoscope pictures on the model: load a front or side picture first');return}
+ fitSkin(L,on);all();commit();toast(on?'Picture skin on: the front, side and back pictures are shown on the selected object'+(L.length>1?'s':'')+'. The picture stays where it is when you move points.':'Picture skin off: the object'+(L.length>1?'s show their':' shows its')+' own colours')}
+/* the figure of a picture without its rim (the outline stroke and the pale fringe beyond it): a face whose place in the picture touches the rim would smear
+   the stroke or the background over itself, so it keeps its own colour instead */
+function skinMask(s){const FM=fitImageMask(s);if(FM.E)return FM;const{w,h,F}=FM;let E=F;for(let r=0;r<3;r++){const B=new Uint8Array(w*h);for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x;B[i]=E[i]&E[i-1]&E[i+1]&E[i-w]&E[i+w]}E=B}FM.E=E;return FM}
+/* per mesh, remembered until the object or a picture moves: T[face] = 0 own colour / 1 front picture / 2 side picture / 3 back view, UV[face] = its corners in that picture (pixels) */
+function skinFaces(o,m){const F=skinPic('front'),S=skinPic('side'),sig=[o.skin,o.pos,o.rot,o.sc||1,F?[F.ox,F.oy,F.w]:0,S?[S.ox,S.oy,S.w]:0].join(),C=skinFaces.C||(skinFaces.C=new WeakMap());
+ let c=C.get(m);if(c&&c.sig===sig&&c.f===(F&&F.img)&&c.s===(S&&S.img))return c;
+ const nf=m.f.length,T=new Uint8Array(nf),UV=new Array(nf),W=skinWorld(o,m);c={sig,f:F&&F.img,s:S&&S.img,T,UV,img:[null,F&&F.img,S&&S.img,F&&F.img],n:0,back:null};C.set(m,c);if(!F&&!S)return c;
+ const fl=faceFlips(m),par=(o.sc||[1,1,1]).filter(q=>q<0).length%2?-1:1,fz=o.skin&2?1:-1,mn=[1e9,1e9,1e9],mx=[-1e9,-1e9,-1e9];m.f.forEach(f=>f.forEach(a=>{for(let q=0;q<3;q++){mn[q]=Math.min(mn[q],W[a][q]);mx[q]=Math.max(mx[q],W[a][q])}}));
+ /* a picture that looks along the object's length (an arm in the side picture) shows nothing of it */
+ const d=[mx[0]-mn[0],mx[1]-mn[1],mx[2]-mn[2]],uF=F&&!(d[2]>2.2*Math.max(d[0],d[1]))?skinMask(F):null,uS=S&&!(d[0]>2.2*Math.max(d[1],d[2]))?skinMask(S):null;
+ const PF=w=>skinPt(F,'front',o.skin&2,w),PS=w=>skinPt(S,'side',o.skin&4,w),at=(FM,A,p)=>{const x=p[0]*FM.k|0,y=p[1]*FM.k|0;return x>=0&&y>=0&&x<FM.w&&y<FM.h?A[y*FM.w+x]:-1};
+ /* the front figure = the piece of the front picture most of the object lies on; its back view, if the sheet has one */
+ let BK=null;if(uF){const cn=new Map();let lf=-1,ln=0;W.forEach(w=>{const l=at(uF,uF.lab,PF(w));if(l>=0){const q=(cn.get(l)||0)+1;cn.set(l,q);if(q>ln){ln=q;lf=l}}});if(lf>=0)BK=fitBack(F,lf)}c.back=BK;
+ m.f.forEach((f,i)=>{let nx=0,nz=0;for(let j=0;j<f.length;j++){const p=W[f[j]],s=W[f[(j+1)%f.length]];nx+=(p[1]-s[1])*(p[2]+s[2]);nz+=(p[0]-s[0])*(p[1]+s[1])}
+  let t=0,P=null,FM=null;if(Math.abs(nz)>=Math.abs(nx)){if(uF){FM=uF;if(nz*(fl[i]?-1:1)*par*fz>0){t=1;P=PF}else if(BK){t=3;P=w=>{const p=PF(w);return BK.map(p[0],p[1])}}}}else if(uS){t=2;P=PS;FM=uS}
+  if(!t)return;const n=f.length,uv=new Float32Array(n*2);let cx=0,cy=0,ok=true;for(let j=0;j<n&&ok;j++){const p=P(W[f[j]]);uv[2*j]=p[0];uv[2*j+1]=p[1];cx+=p[0]/n;cy+=p[1]/n;ok=at(FM,FM.E,p)===1}
+  if(ok&&at(FM,FM.E,[cx,cy])===1){T[i]=t;UV[i]=uv;c.n++}});
+ return c}
+/* draw(): mark the faces that are shown with a picture (not while painting colours or weights, which must stay visible). Without the graphics card a skinned
+   model takes about twice as long to draw, so while something is being dragged it is shown in its plain colours, and drawn with the pictures again once the drag ends */
+function skinPolys(polys){GP.S=null;if(paintOn||wpOn)return;if(drag&&!(gpuOn&&GL&&!GL.lost)){if(objs.some(o=>o.skin&&!o.hid)){clearTimeout(skinPolys.t);skinPolys.t=setTimeout(function again(){if(drag)skinPolys.t=setTimeout(again,150);else draw()},150)}return}
+ let oi=-1,c=null;for(const p of polys){if(p.oi!==oi){oi=p.oi;const o=objs[oi];c=null;if(o&&o.skin){const m=evaluate(o);if(m.f.length<HEAVY_MIN)c=skinFaces(o,m)}}if(c&&!p.pv&&c.T[p.fi])p.sk=c}}
+/* 2D canvas: the face is filled with the picture as a pattern, moved and sheared so its corners fall on their places (a flat four-sided face in one go,
+   anything else triangle by triangle), and the face's shade is laid over it as a veil of black. Leaves the face's outline as the current path. */
+function skinFill(g,p,sh){const c=p.sk,uv=c.UV[p.fi],img=c.img[c.T[p.fi]],P=p.pts,n=P.length,fs=g.fillStyle,PT=g._skp||(g._skp=new Map());let pat=PT.get(img);if(!pat)PT.set(img,pat=g.createPattern(img,'no-repeat'));
+ const M=(i,j,k)=>{const u0=uv[2*i],v0=uv[2*i+1],u1=uv[2*j]-u0,v1=uv[2*j+1]-v0,u2=uv[2*k]-u0,v2=uv[2*k+1]-v0,det=u1*v2-u2*v1;if(Math.abs(det)<1e-6)return null;
+  const A=P[i],x1=P[j][0]-A[0],y1=P[j][1]-A[1],x2=P[k][0]-A[0],y2=P[k][1]-A[1],a=(x1*v2-x2*v1)/det,e=(x2*u1-x1*u2)/det,b=(y1*v2-y2*v1)/det,d=(y2*u1-y1*u2)/det;return[a,b,e,d,A[0]-a*u0-e*v0,A[1]-b*u0-d*v0]};
+ const path=I=>{g.beginPath();I.forEach((q,i)=>i?g.lineTo(P[q][0],P[q][1]):g.moveTo(P[q][0],P[q][1]));g.closePath()},all=P.map((_,i)=>i);let m=n===4?M(0,1,2):null;
+ if(m&&Math.hypot(m[0]*uv[6]+m[2]*uv[7]+m[4]-P[3][0],m[1]*uv[6]+m[3]*uv[7]+m[5]-P[3][1])>.6)m=null;g.fillStyle=pat;
+ if(m){pat.setTransform(new DOMMatrix(m));path(all);g.fill()}else for(const t of p.tri||fanOf(n)){const q=M(t[0],t[1],t[2]);if(!q)continue;pat.setTransform(new DOMMatrix(q));path(t);g.fill();g.lineWidth=.5;g.strokeStyle=pat;g.stroke()}
+ path(all);g.fillStyle='rgba(0,0,0,'+Math.max(0,1-sh).toFixed(3)+')';g.fill();g.fillStyle=fs}
+/* graphics card: textured triangles with depth, one batch per picture. Each corner: x, y, depth, w (for a picture that does not swim in perspective), u, v, shade, opacity */
+function skinProg(){if(GL.sk!==undefined)return GL.sk;GL.sk=null;try{const gl=GL.gl,sh=(t,src)=>{const o=gl.createShader(t);gl.shaderSource(o,src);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(o));return o},pr=gl.createProgram();
+  gl.attachShader(pr,sh(gl.VERTEX_SHADER,'attribute vec4 p;attribute vec4 t;uniform vec2 res;varying vec4 vt;void main(){vt=t;gl_Position=vec4((p.x/res.x*2.0-1.0)*p.w,(1.0-p.y/res.y*2.0)*p.w,p.z*p.w,p.w);}'));
+  gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,'precision mediump float;varying vec4 vt;uniform sampler2D tx;void main(){vec4 c=texture2D(tx,vt.xy);gl_FragColor=vec4(c.rgb*vt.z,vt.w);}'));
+  gl.bindAttribLocation(pr,0,'p');gl.bindAttribLocation(pr,1,'t');gl.linkProgram(pr);if(!gl.getProgramParameter(pr,gl.LINK_STATUS))throw new Error('link');
+  GL.sk={pr,uRes:gl.getUniformLocation(pr,'res'),uTx:gl.getUniformLocation(pr,'tx'),buf:gl.createBuffer(),tex:new Map()}}catch(err){console.warn('NOVA: picture skin falls back to face colours',err)}return GL.sk}
+function skinPush(p,sh,al){if(!skinProg())return false;const c=p.sk,t=c.T[p.fi],uv=c.UV[p.fi],img=c.img[t],P=p.pts,S=GP.S||(GP.S=new Map());let A=S.get(img);if(!A)S.set(img,A=[]);
+ for(const tr of p.tri||fanOf(P.length))for(const j of tr){const w=ortho?1:p.zs[j]+dist;A.push(P[j][0],P[j][1],gpuZ(p.zs[j]),w,uv[2*j]/img.width,uv[2*j+1]/img.height,sh,al)}return true}
+function gpuSkin(gl,W,H){const K=GL.sk;try{gl.useProgram(K.pr);gl.uniform2f(K.uRes,W,H);gl.uniform1i(K.uTx,0);gl.bindBuffer(gl.ARRAY_BUFFER,K.buf);gl.vertexAttribPointer(0,4,gl.FLOAT,false,32,0);gl.vertexAttribPointer(1,4,gl.FLOAT,false,32,16);
+  gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1,1);gl.activeTexture(gl.TEXTURE0);
+  GP.S.forEach((A,img)=>{let t=K.tex.get(img);if(!t){t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    if(typeof WebGL2RenderingContext!=='undefined'&&gl instanceof WebGL2RenderingContext){gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR)}else gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);K.tex.set(img,t)}
+   gl.bindTexture(gl.TEXTURE_2D,t);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(A),gl.DYNAMIC_DRAW);gl.drawArrays(gl.TRIANGLES,0,A.length/8)})}catch(err){console.warn('NOVA: picture skin',err)}
+ /* back to the colour program, for the lines that follow */
+ gl.disable(gl.POLYGON_OFFSET_FILL);gl.useProgram(GL.prog);gl.bindBuffer(gl.ARRAY_BUFFER,GL.vbo);gl.vertexAttribPointer(0,3,gl.FLOAT,false,28,0);gl.vertexAttribPointer(1,4,gl.FLOAT,false,28,12)}
 function fitPop(){let f=document.getElementById('fitPop');if(!f){f=document.createElement('div');f.id='fitPop';f.className='fpal';f.style.cssText='left:14px;top:44px;width:280px';
   const row=(k,l,mn,mx,st,tip)=>'<div title="'+tip+'" style="display:flex;align-items:center;gap:6px;font-size:12px;margin-bottom:7px"><span style="width:76px">'+l+'</span><input type="range" data-k="'+k+'" min="'+mn+'" max="'+mx+'" step="'+st+'" style="flex:1;min-width:0"><b data-v="'+k+'" style="width:30px;text-align:right;font-weight:500"></b></div>';
   f.innerHTML='<div class="fh"><b>Fit to picture</b><span class="sp"></span><button data-x="close">✕</button></div><div class="fb" style="display:block;padding:8px 10px;max-width:none">'+
@@ -1440,6 +1529,7 @@ function fitPop(){let f=document.getElementById('fitPop');if(!f){f=document.crea
    row('straight','Straighten',0,1,.05,'Makes loops that run across the object straight (0 = off)')+
    row('snap','Follow picture lines',0,1,.05,'Puts the nearest cross line exactly on each line the picture has across the object (the edges of a belt, a headband, a knee band), so the faces between them can be painted cleanly (0 = off)')+
    '<label title="Paints the faces you see in this window with the colours of the picture (a side window paints both sides). Fit the front first, then the side: each face keeps the colour of the window it faces most" style="display:flex;align-items:center;gap:6px;font-size:12px;margin-bottom:7px;color:inherit;cursor:pointer"><input type="checkbox" data-c="paint" style="margin:0;accent-color:var(--acc)"><span>Colour from picture</span></label>'+
+   '<label title="Shows the fitted objects with the pictures themselves laid over them (front, both sides, and the back view if the sheet has one), so the drawing\'s detail shows on a low-poly model. The Picture skin button switches it per object afterwards" style="display:flex;align-items:center;gap:6px;font-size:12px;margin-bottom:7px;color:inherit;cursor:pointer"><input type="checkbox" data-c="skin" style="margin:0;accent-color:var(--acc)"><span>Picture skin</span></label>'+
    '<div data-note style="font-size:10.5px;color:#aab3bf;margin:0 0 8px;line-height:1.35"></div><div style="display:flex;gap:6px;justify-content:flex-end"><button data-x="close" style="padding:3px 12px">Close</button><button data-x="fit" style="padding:3px 12px">Fit</button></div></div>';
   f.addEventListener('change',e=>{const c=e.target.dataset.c;if(c)FIT[c]=e.target.checked?1:0});
   $('#vps').appendChild(f);const sync=()=>f.querySelectorAll('[data-k]').forEach(i=>{i.value=FIT[i.dataset.k];f.querySelector('[data-v="'+i.dataset.k+'"]').textContent=FIT[i.dataset.k]});
@@ -1450,6 +1540,7 @@ function fitPop(){let f=document.getElementById('fitPop');if(!f){f=document.crea
  {const T=new Set(osel);if(objs[sel])T.add(objs[sel]);const painted=[...T].some(o=>o&&o.fc&&Object.keys(o.fc).length>0&&!FIT._made.has(fitPaintSig(o.fc))),kind=painted?'d':'r';
   if(FIT._kind!==kind){FIT._kind=kind;FIT.detail=painted?0:20;FIT.even=painted?0:1;FIT.straight=painted?0:1;FIT.snap=painted?0:1}
   if(FIT._pk!==kind){FIT._pk=kind;FIT.paint=painted?0:1}
+  {const sk=kind+([...T].some(o=>o&&o.skin)?1:0);if(FIT._sk!==sk){FIT._sk=sk;FIT.skin=painted&&sk===kind+0?0:1}}
   f.querySelectorAll('[data-k]').forEach(i=>{i.value=FIT[i.dataset.k];f.querySelector('[data-v="'+i.dataset.k+'"]').textContent=FIT[i.dataset.k]});
   f.querySelector('[data-note]').textContent=(painted?'This model is painted, so Lines, Even spacing, Straighten and Follow picture lines start at 0 (they would rearrange its lines). ':'')+'Use a Front, Side or Top window. Each selected object is fitted as the whole outline of the part of the picture it covers; parts further away than Reach are left alone. If this window shows a front and a side picture, one press fits both: each object takes its lengthwise lines from the picture it looks longest in, and only its widths from the other.'}
  f.querySelectorAll('[data-c]').forEach(i=>{i.checked=FIT[i.dataset.c]>0});
@@ -1573,12 +1664,14 @@ function draw(){
     const fl=((frontFlips||(frontFlips=faceFlips(m)))[fi]?-1:1)*((o.sc||[1,1,1]).filter(q=>q<0).length%2?-1:1);if((ortho?nz:nx*cx+ny*cy+nz*(cz+dist))*BACKSIGN*fl/((Math.hypot(nx,ny,nz)||1)*(ortho?1:Math.hypot(cx,cy,cz+dist)||1))>-.001)return} /* a polygon seen exactly edge-on counts as facing away */
    const nl=Math.hypot(nx,ny,nz)||1,sh=Math.abs((-.4*nx+.6*ny-.7*nz)/nl);
    polys.push({z:f.reduce((s,i)=>s+V[i][2],0)/f.length,pts:f.map(i=>S[i]),zs:f.map(i=>V[i][2]),sh,oi,fi,pv:FS?1:0,tri:f.length>4?triFace(f,m.v):null})})});
+ skinPolys(polys);
  polys.sort((p,q)=>q.z-p.z);const bigD=hvAll.map(r=>{r.P=projAll(r.o,r.m);return{PX:r.P.PX,PY:r.P.PY,PZ:r.P.PZ,f:r.m.f}});if((editMode||sculptOn||paintOn)&&!((sculptOn||paintOn)&&drag&&(drag.sc||drag.pn)&&draw.zb&&bigD.length&&draw.zb.big))buildDepth(polys,W,H,bigD);else if(!(editMode||sculptOn||paintOn))draw.zb=null;
  g.lineJoin='round';
  if(useGPU)gpuPolys(polys,acc);else for(const p of polys){const o=objs[p.oi],m=om(o),al=oa(o);g.globalAlpha=al;g.beginPath();p.pts.forEach((s,i)=>i?g.lineTo(s[0],s[1]):g.moveTo(s[0],s[1]));g.closePath();
   if(m<2||sculptOn||(editMode&&m!==2)){const C=hexRgb(fcol(o,p.fi)),f=(.3+.7*p.sh)*(p.oi===sel||osel.has(o)?1:.88);g.fillStyle=m===2?'#060606':`rgb(${C[0]*f|0},${C[1]*f|0},${C[2]*f|0})`;g.fill()}
   if((m>0||editMode||knife||ceOn)&&!p.pv&&!(loopOn&&p.oi===sel)){g.strokeStyle=(p.oi===sel||osel.has(o))?acc:'rgba(160,170,180,.55)';g.lineWidth=.6;g.stroke()}
   else if(m===0){g.strokeStyle=g.fillStyle;g.lineWidth=.5;g.stroke()}
+  if(p.sk&&m<2){skinFill(g,p,(.3+.7*p.sh)*(p.oi===sel||osel.has(o)?1:.88));if((m>0||editMode||knife||ceOn)&&!p.pv&&!(loopOn&&p.oi===sel)){g.strokeStyle=(p.oi===sel||osel.has(o))?acc:'rgba(160,170,180,.55)';g.lineWidth=.6;g.stroke()}}
   if(editMode&&sub==='face'&&p.oi===sel&&selPts.has(p.fi)){g.globalAlpha=.6*al;g.fillStyle=acc;g.fill()}g.globalAlpha=1}
  if(useGPU)gpuFlush(W,H,dpr);
  if(ortho&&rotoEdit&&draw.roto&&draw.roto.s.vis){const Q=draw.roto.Q;g.save();g.strokeStyle='#f2b01e';g.fillStyle='#f2b01e';g.lineWidth=2;g.setLineDash([6,4]);g.beginPath();Q.forEach((q,i)=>i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]));g.closePath();g.stroke();g.setLineDash([]);Q.forEach(q=>g.fillRect(q[0]-5,q[1]-5,10,10));g.restore();
@@ -2840,6 +2933,7 @@ const CMDS=[
  {g:'View',l:'Keyboard shortcuts',k:'Shift+?',f:()=>showTip()},
  {g:'Rotoscope',l:'Rotoscope: load image',f:()=>rotoOpen()},
  {g:'Rotoscope',l:'Fit to rotoscope',f:()=>fitPop(),en:()=>!!objs[sel]},
+ {g:'Rotoscope',l:'Picture skin',f:()=>skinToggle(),on:()=>{const T=new Set(osel);if(objs[sel])T.add(objs[sel]);return T.size>0&&[...T].every(o=>o&&o.skin)},en:()=>!!objs[sel]},
  {g:'Rotoscope',l:'Rotoscope: move and scale',f:()=>rotoInWin(()=>rotoToggleEdit()),on:()=>rotoEdit,en:()=>!!rotoTgt().s},
  {g:'Rotoscope',l:'Rotoscope: show or hide',f:()=>rotoInWin(()=>rotoVis()),on:()=>{const s=rotoTgt().s;return !!(s&&s.vis)},en:()=>!!rotoTgt().s},
  {g:'Rotoscope',l:'Rotoscope: scale to match',en:()=>!!rotoTgt().s,f:()=>rotoMatch()},
@@ -2963,10 +3057,10 @@ function pruneMeshes(){if(!MREG.size&&!WREG.size)return;const um=new Set(),uw=ne
 const liveNodes=o=>o.nodes.filter(n=>!(n.type==='Edit'&&!Object.keys(n.off).length));
 const nodeSer=(n,full)=>({type:n.type,on:n.on,p:n.p,off:n.off,fl:n.fl,edge:n.edge||null,mesh:n.mesh?(full||n.mesh.v.length+n.mesh.f.length<BIGM?n.mesh:meshTok(n.mesh)):null,path:n.path||null,pairs:n.pairs||null,t:n.t!=null?n.t:undefined,fg:n.fg||undefined,sw:n.type==='Skin'&&n.sw&&!n.sw.auto?(full?swPack(n.sw):swTok(n.sw)):undefined});
 function snapNodes(o,full){return liveNodes(o).map(n=>nodeSer(n,full))}
-function snap(full){objs.forEach(o=>{try{evaluate(o)}catch(_){}});return JSON.stringify({v:1,rig:rig.joints,rigm:rig.meta,anim:anim&&Object.keys(anim.keys).length?anim:undefined,groups:groups,cams:cams,objs:objs.map(o=>({g:o.g||0,hid:!!o.hid,preview:o.preview?1:undefined,name:o.name,pos:o.pos,rot:o.rot,sc:o.sc||[1,1,1],color:o.color,fc:o.fc,hf:o.hf&&Object.keys(o.hf).length?o.hf:undefined,cl:o.cl&&o.cl.length?o.cl:undefined,sh:o.sh&&Object.keys(o.sh).length?o.sh:undefined,cnm:o.cnm&&Object.keys(o.cnm).length?o.cnm:undefined,dm:o.dm,op:o.op,
+function snap(full){objs.forEach(o=>{try{evaluate(o)}catch(_){}});return JSON.stringify({v:1,rig:rig.joints,rigm:rig.meta,anim:anim&&Object.keys(anim.keys).length?anim:undefined,groups:groups,cams:cams,objs:objs.map(o=>({g:o.g||0,hid:!!o.hid,preview:o.preview?1:undefined,skin:o.skin||undefined,name:o.name,pos:o.pos,rot:o.rot,sc:o.sc||[1,1,1],color:o.color,fc:o.fc,hf:o.hf&&Object.keys(o.hf).length?o.hf:undefined,cl:o.cl&&o.cl.length?o.cl:undefined,sh:o.sh&&Object.keys(o.sh).length?o.sh:undefined,cnm:o.cnm&&Object.keys(o.cnm).length?o.cnm:undefined,dm:o.dm,op:o.op,
  nodes:snapNodes(o,full)}))})}
 function restore(s){const sc=JSON.parse(s);if(!sc||!Array.isArray(sc.objs))throw new Error('bad scene');
- const next=sc.objs.map((o,oi)=>({g:o.g||0,hid:!!o.hid,preview:!!o.preview,name:o.name||'Object',pos:o.pos||[0,0,0],rot:o.rot||[0,0,0],sc:o.sc||[1,1,1],hue:0,color:o.color||'#3aa393',fc:o.fc||{},hf:o.hf||{},sh:o.sh&&typeof o.sh==='object'?o.sh:undefined,cl:Array.isArray(o.cl)?o.cl.map(c=>({name:String(c.name||'Cluster'),f:(c.f||[]).filter(Number.isInteger)})):[],cnm:o.cnm||{},dm:o.dm,op:o.op,
+ const next=sc.objs.map((o,oi)=>({g:o.g||0,hid:!!o.hid,preview:!!o.preview,skin:o.skin|0,name:o.name||'Object',pos:o.pos||[0,0,0],rot:o.rot||[0,0,0],sc:o.sc||[1,1,1],hue:0,color:o.color||'#3aa393',fc:o.fc||{},hf:o.hf||{},sh:o.sh&&typeof o.sh==='object'?o.sh:undefined,cl:Array.isArray(o.cl)?o.cl.map(c=>({name:String(c.name||'Cluster'),f:(c.f||[]).filter(Number.isInteger)})):[],cnm:o.cnm||{},dm:o.dm,op:o.op,
   nodes:(()=>{const old=objs[oi]?liveNodes(objs[oi]):[];let same=true;return(o.nodes||[]).filter(n=>TY[n.type]).map((n,j)=>{
    /* Undo speed: a step identical to the one already in memory (and every step before it unchanged) keeps its computed result */
    if(same){const q=old[j];let ok=false;try{ok=!!(q&&q.out&&!q.dirty&&!q.err&&q._k&&q._k===JSON.stringify(n)&&q._k===JSON.stringify(nodeSer(q)))}catch(_){}if(ok)return q;same=false}
@@ -3832,7 +3926,7 @@ const SHELVES=[
   {n:'Primitives',items:[{c:'Add cube',t:'Cube',ic:'cube'},{c:'Add sphere',t:'Sphere',ic:'sphere'},{c:'Add torus',t:'Torus',ic:'torus'},{c:'Add trapezoid',t:'Trapezoid',ic:'trap'},{c:'Add teapot',t:'Teapot',ic:'teapot'},{c:'Add tree',t:'Tree',ic:'tree'}]},
   {n:'Transform and scene',items:[{gl:'Tools'},{c:'Select'},{c:'Move',ic:'move'},{c:'Rotate',ic:'rotate'},{c:'Scale',ic:'scale'},{c:'Toggle grid',t:'Grid',ic:'grid'},{sp:1},{gl:'Component'},{c:'Object mode',t:'Object'},{c:'Points',ic:'points'},{c:'Edges',ic:'edges'},{c:'Faces',ic:'faces'},{c:'Clusters',t:'Clusters'},{c:'Symmetrize',t:'Symmetry'},{sp:1},{gl:'Pivot'},{c:'Center pivot',t:'Center Pivot'},{c:'Freeze (delete history)',t:'Freeze'},{c:'Center to object',t:'Center to Object'},{sp:1},{gl:'Axis lock'},{c:'Lock to X axis',t:'X',ic:'axX'},{c:'Lock to Y axis',t:'Y',ic:'axY'},{c:'Lock to Z axis',t:'Z',ic:'axZ'},{c:'World (free move)',t:'World',ic:'world'},{sp:1},{gl:'Scene'},{c:'Hide selected',t:'Hide'},{c:'Unhide all',t:'Unhide'},{c:'Remove object',t:'Remove object'},{c:'Clear selection',t:'Clear'},{c:'Undo'},{c:'Redo'},{c:'Save file',t:'Save'},{c:'Open file',t:'Load'}]},
   {n:'Modeling tools',items:[{gl:'Mesh'},{c:'Combine'},{c:'Merge',t:'Merge'},{c:'Separate'},{c:'Extract'},{c:'Mirror'},{c:'Smooth surface',t:'Smooth'},{c:'Relax',t:'Relax'},{c:'Clean',t:'Clean'},{c:'Quad fix',t:'Quad fix'},{c:'Loops',t:'Loops'},{c:'Slide loops',t:'Slide'},{c:'Spread loops',t:'Spread'},{c:'Smooth preview',t:'Smooth preview'},{c:'Freeze (delete history)',t:'Freeze',ic:'freeze'},{sp:1},{gl:'Components'},{c:'Multi pick',t:'Multi pick'},{c:'Extrude faces',t:'Extrude'},{c:'Bridge'},{c:'Bevel faces or edges',t:'Bevel'},{c:'Merge points',t:'Merge Points'},{c:'Merge to center',t:'Merge To Center'},{c:'Collapse'},{c:'Duplicate face',t:'Duplicate Face'},{c:'Fill hole',t:'Fill Hole'},{sp:1},{gl:'Tools'},{c:'Knife Area',t:'Knife Area',ic:'karea'},{c:'Add vertex',t:'Add Vertex',ic:'points'},{c:'Group weld',t:'Group Vertex Weld',ic:'bullseye'},{c:'Insert edge loop',t:'Insert Edge Loop'},{c:'Target weld',t:'Target Weld'},{c:'Free Draw',t:'Free Draw',ic:'fdraw'},{sp:1},{gl:'Soft select'},{c:'Soft select',t:'Soft Select',ic:'soft'},{soft:'mode'},{soft:'curve'},{soft:'r'}]},
-  {n:'Rotoscope',items:[{rwin:1},{c:'Rotoscope: load image',t:'Load image…'},{c:'Fit to rotoscope',t:'Fit to picture'},{c:'Rotoscope: move and scale',t:'Move / Scale'},{c:'Rotoscope: show or hide',t:'Visible'},{c:'Rotoscope: remove image',t:'Remove'},{c:'Rotoscope: scale to match',t:'Scale rotoscope'},{roto:'op'},{roto:'size'},{roto:'x'},{roto:'y'},{rname:1}]},
+  {n:'Rotoscope',items:[{rwin:1},{c:'Rotoscope: load image',t:'Load image…'},{c:'Fit to rotoscope',t:'Fit to picture'},{c:'Picture skin',t:'Picture skin'},{c:'Rotoscope: move and scale',t:'Move / Scale'},{c:'Rotoscope: show or hide',t:'Visible'},{c:'Rotoscope: remove image',t:'Remove'},{c:'Rotoscope: scale to match',t:'Scale rotoscope'},{roto:'op'},{roto:'size'},{roto:'x'},{roto:'y'},{rname:1}]},
   {n:'File',items:[{c:'New file',t:'New File'},{c:'Open file',t:'Open File'},{c:'Save file',t:'Save'},{c:'Save file as',t:'Save As'},{c:'Auto save every 5 minutes',t:'Auto save'},{c:'Recover auto-save',t:'Recover'},{fname:1},{c:'Export file',t:'Export File'},{c:'Create new model',t:'Create New Model'},{sp:1},{c:'Record video (MP4)',t:'Record',id:'rec'},{sp:1},{symsel:1},{sp:1},{c:'Object wireframe',t:'Wireframe'},{c:'Object shaded',t:'Shaded'},{c:'Object wireframe + shaded',t:'Wireframe + Shaded'},{vp:'op'}]}]},
  {n:'Coloring and Rendering',rows:[
   {n:'Coloring',items:[{gl:'Paint'},{c:'Select faces to paint',t:'Select faces'},{c:'Paint the selected faces',t:'Paint selected'},{c:'Eyedropper (pick a colour)',t:'Eyedropper'},{c:'Paint tool (click or drag faces)',t:'Paint brush'},{c:'Clear face paint',t:'Clear paint'},{c:'Clusters',t:'Clusters'},{c:'Cluster picker',t:'Cluster picker'},{sp:1},{gl:'Brush'},{brush:1},{c:'Add color',t:'Add color'},{sw:'brush'},{sp:1},{gl:'Object'},{objc:1},{sw:'obj'},{sp:1},{gl:'Display'},{c:'Shaded'},{c:'Shaded + wire'},{c:'Wire'}]},
