@@ -1699,6 +1699,146 @@ function fitPop(){let f=document.getElementById('fitPop');if(!f){f=document.crea
  if(FIT._kind==='d')f.querySelector('[data-note]').textContent+=' Colour from picture starts off too, so your own colours are kept.';
  f.hidden=false}
 function fitRotoRun(){toast('Fitting to the picture…');const r=fitRoto();if(!r||r.same)return;toast('Fitted '+r.objects+' object'+(r.objects>1?'s':'')+' to the '+(r.both?'front and side pictures':'picture')+': outline off by '+(r.before*100).toFixed(1)+'% before, '+(r.after*100).toFixed(1)+'% now'+(r.lines?', '+r.lines+' loop'+(r.lines>1?'s':'')+' added':'')+(r.snapped?', '+r.snapped+' line'+(r.snapped>1?'s':'')+' put on the picture\'s own lines':'')+(r.skipped?' ('+r.skipped+' seen end-on in this window '+(r.skipped>1?'were':'was')+' left alone)':'')+'. Ctrl+Z undoes it.',9000)}
+/* ---------- Build from pictures ----------
+   Makes one quad model straight from the front and side pictures, with no rough shapes: (1) each picture's figure becomes a 2D "how far in from the outline"
+   map, (2) the two maps are combined into a solid volume with rounded cross-sections (parts that stick out sideways, like arms, become round tubes),
+   (3) the volume's surface is meshed as a grid of quads at a chosen face count, (4) the picture skin is switched on for the result. */
+const BUILD={faces:9000,round:2.3,smooth:2,skin:1,hide:1};
+/* exact distance (in pixels) from every pixel to the nearest pixel where M===val; with near, near[i] = index of that nearest pixel */
+function buildEDT(M,w,h,val,near){const INF=1e12,n=Math.max(w,h),f=new Float64Array(n),d=new Float64Array(n),ar=new Int32Array(n),v=new Int32Array(n),z=new Float64Array(n+1),D=new Float64Array(w*h),AY=near?new Int32Array(w*h):null;
+ const one=len=>{let k=0;v[0]=0;z[0]=-INF;z[1]=INF;for(let q=1;q<len;q++){let s;for(;;){const p=v[k];s=((f[q]+q*q)-(f[p]+p*p))/(2*q-2*p);if(s<=z[k]&&k>0)k--;else break}k++;v[k]=q;z[k]=s;z[k+1]=INF}k=0;for(let q=0;q<len;q++){while(z[k+1]<q)k++;const p=v[k];d[q]=(q-p)*(q-p)+f[p];ar[q]=p}};
+ for(let x=0;x<w;x++){for(let y=0;y<h;y++)f[y]=M[y*w+x]===val?0:INF;one(h);for(let y=0;y<h;y++){D[y*w+x]=d[y];if(AY)AY[y*w+x]=ar[y]}}
+ for(let y=0;y<h;y++){for(let x=0;x<w;x++)f[x]=D[y*w+x];one(w);for(let x=0;x<w;x++){D[y*w+x]=Math.sqrt(d[x]);if(near)near[y*w+x]=AY[y*w+ar[x]]*w+ar[x]}}
+ return D}
+/* box blur of a map (only pixels where W is set count, when W is given) */
+function buildBlur(A,cw,ch,rad,W){const N=cw*ch,T=new Float32Array(N),T2=new Float32Array(N),Wt=new Float32Array(N),W2=new Float32Array(N);
+ for(let y=0;y<ch;y++){let s=0,n=0;for(let x=-rad;x<cw+rad;x++){const a=x+rad,r=x-rad-1;if(a<cw){const i=y*cw+a;if(!W||W[i]){s+=A[i];n++}}if(r>=0&&r<cw){const i=y*cw+r;if(!W||W[i]){s-=A[i];n--}}if(x>=0&&x<cw){T[y*cw+x]=s;Wt[y*cw+x]=n}}}
+ for(let x=0;x<cw;x++){let s=0,n=0;for(let y=-rad;y<ch+rad;y++){const a=y+rad,r=y-rad-1;if(a<ch){s+=T[a*cw+x];n+=Wt[a*cw+x]}if(r>=0&&r<ch){s-=T[r*cw+x];n-=Wt[r*cw+x]}if(y>=0&&y<ch){T2[y*cw+x]=s;W2[y*cw+x]=n}}}
+ const O=new Float32Array(N);for(let i=0;i<N;i++)O[i]=W2[i]>0?T2[i]/W2[i]:0;return O}
+/* the maps of a mask: sd = distance in from the outline (pixels, negative outside), R = half-thickness of the part a pixel belongs to (pixels) */
+function buildMaps(M,cw,ch,figH){const N=cw*ch,nr=new Int32Array(N),dI=buildEDT(M,cw,ch,0,nr),dO=buildEDT(M,cw,ch,1),sd=new Float32Array(N);for(let i=0;i<N;i++)sd[i]=M[i]?dI[i]-.5:.5-dO[i];
+ /* walk uphill (away from the outline) to the part's centre line and take the distance there. A centre line is where the nearest outline points of
+    neighbouring pixels lie far apart (opposite sides), which leaves out the little ridges that run into bumps and corners */
+ const R=new Float32Array(N),axis=new Uint8Array(N),par=new Int32Array(N).fill(-1),ord=[];
+ for(let y=1;y<ch-1;y++)for(let x=1;x<cw-1;x++){const i=y*cw+x;if(!M[i])continue;ord.push(i);const d=dI[i],fx=nr[i]%cw,fy=(nr[i]-fx)/cw;let bd=d,bp=-1,far=0;
+  for(const n of[i-1,i+1,i-cw,i+cw,i-cw-1,i-cw+1,i+cw-1,i+cw+1]){if(!M[n])continue;if(dI[n]>bd){bd=dI[n];bp=n}const gx=nr[n]%cw,gy=(nr[n]-gx)/cw,c=Math.hypot(gx-fx,gy-fy);if(c>far)far=c}
+  par[i]=bp;if(bp<0||(d>=3&&far>=1.5*d+2))axis[i]=1}
+ ord.sort((p,q)=>dI[q]-dI[p]);ord.forEach(i=>{R[i]=axis[i]||par[i]<0?dI[i]:Math.max(dI[i],R[par[i]])});
+ /* soften the steps of the thickness map inside the figure, then carry it a little way outside so the maps stay smooth across the outline */
+ const br=Math.max(1,Math.round(figH*.012));let Rs=buildBlur(R,cw,ch,br,M);for(let i=0;i<N;i++)if(M[i])Rs[i]=Math.max(Rs[i],dI[i]);buildCarry(M,Rs,cw,ch,Math.max(6,Math.round(figH*.05)));
+ return{sd,R:Rs,U:new Float32Array(N),nr,dI}}
+/* carry the values of A from inside the mask outwards, `band` pixels far; pixels further out get the mean. Returns the pixels reached (1) */
+function buildCarry(M,A,cw,ch,band){const N=cw*ch,seen=new Uint8Array(N);let fr=[];for(let i=0;i<N;i++)if(M[i])seen[i]=1;for(let y=0;y<ch;y++)for(let x=0;x<cw;x++){const i=y*cw+x;if(M[i]&&((x>0&&!M[i-1])||(x<cw-1&&!M[i+1])||(y>0&&!M[i-cw])||(y<ch-1&&!M[i+cw])))fr.push(i)}
+ for(let it=0;it<band&&fr.length;it++){const nx=[];fr.forEach(i=>{const x=i%cw,y=(i-x)/cw;for(const n of[x>0?i-1:-1,x<cw-1?i+1:-1,y>0?i-cw:-1,y<ch-1?i+cw:-1])if(n>=0&&!seen[n]){seen[n]=1;A[n]=A[i];nx.push(n)}});fr=nx}
+ let med=0,nm=0;for(let i=0;i<N;i++)if(M[i]){med+=A[i];nm++}med=nm?med/nm:1;for(let i=0;i<N;i++)if(!seen[i])A[i]=med;return seen}
+/* the figure of a picture that stands on the world axis, cut out with its maps and its world placing. With `limbs`, parts that stick out sideways (far longer
+   across than they are tall: arms, bandana tails) are split off: C = the maps of the figure without them, L = where they are (carried a little into the body) */
+function buildFig(rs,pl,flip,limbs){const FM=fitImageMask(rs),{w,h,k,lab,nl}=FM;if(!nl)return null;
+ const cx=skinPt(rs,pl,flip,[0,0,0])[0]*k,cnt=new Int32Array(nl),bx=Array.from({length:nl},()=>[1e9,1e9,-1,-1]);
+ for(let i=0;i<lab.length;i++){const l=lab[i];if(l<0)continue;cnt[l]++;const b=bx[l],x=i%w,y=(i-x)/w;if(x<b[0])b[0]=x;if(y<b[1])b[1]=y;if(x>b[2])b[2]=x;if(y>b[3])b[3]=y}
+ let mx=0;for(let l=0;l<nl;l++)mx=Math.max(mx,cnt[l]);let lf=-1,bd=1e9;for(let l=0;l<nl;l++){if(cnt[l]<.2*mx)continue;const b=bx[l],d=cx>=b[0]&&cx<=b[2]?-cnt[l]/mx:Math.abs(cx-(b[0]+b[2])/2)+1;if(d<bd){bd=d;lf=l}}
+ if(lf<0)return null;const b=bx[lf],pad=4,X0=b[0]-pad,Y0=b[1]-pad,cw=b[2]-b[0]+1+2*pad,ch=b[3]-b[1]+1+2*pad,N=cw*ch,M=new Uint8Array(N);
+ for(let y=0;y<ch;y++)for(let x=0;x<cw;x++){const X=X0+x,Y=Y0+y;if(X>=0&&Y>=0&&X<w&&Y<h&&lab[Y*w+X]===lf)M[y*cw+x]=1}
+ const figH=b[3]-b[1]+1,T=buildMaps(M,cw,ch,figH);
+ /* a pixel belongs to a part that sticks out sideways when its nearest outline is above or below it (the part runs across) and the part is thin next to the
+    thickest thing on the same row (an arm beside the chest, a bandana tail beside the head; not a foot, which is the thickest thing on its own rows) */
+ const thin=pl==='side'?.42:.55;let A=new Float32Array(N);for(let y=0;y<ch;y++){let x=0;while(x<cw){if(!M[y*cw+x]){x++;continue}let e=x,host=0;while(e<cw&&M[y*cw+e]){if(T.R[y*cw+e]>host)host=T.R[y*cw+e];e++}
+   for(let q=x;q<e;q++){const i=y*cw+q,f=T.nr[i],fy=(f-f%cw)/cw;if(T.R[i]<thin*host&&Math.abs(fy-y)>=.6*Math.max(1,T.dI[i]))A[i]=1}x=e}}
+ A=buildBlur(A,cw,ch,Math.max(1,Math.round(figH*.008)),M);
+ const sgn=flip?-1:1,px=rs.w/(rs.iw*k);/* world units per map pixel */
+ const G={w:cw,h:ch,M,U:T.U,R:T.R,A,sd:T.sd,px,lf,rs,flip,u0:rs.ox+sgn*((X0/k)/rs.iw-.5)*rs.w,du:sgn*px,v0:rs.oy+(rs.ih/2-Y0/k)*rs.w/rs.iw,dv:-px,
+  uMin:Math.min(rs.ox+sgn*((b[0]/k)/rs.iw-.5)*rs.w,rs.ox+sgn*(((b[2]+1)/k)/rs.iw-.5)*rs.w),uMax:Math.max(rs.ox+sgn*((b[0]/k)/rs.iw-.5)*rs.w,rs.ox+sgn*(((b[2]+1)/k)/rs.iw-.5)*rs.w),
+  vMax:rs.oy+(rs.ih/2-b[1]/k)*rs.w/rs.iw,vMin:rs.oy+(rs.ih/2-(b[3]+1)/k)*rs.w/rs.iw,box:b,X0,Y0,k};
+ if(limbs){/* pieces of the sideways parts big enough to matter */const Lm=new Uint8Array(N),seen=new Uint8Array(N),minA=Math.max(30,cnt[lf]*.004);let any=0;
+  for(let i=0;i<N;i++){if(seen[i]||!M[i]||A[i]<.5)continue;const q=[i],comp=[i];seen[i]=1;while(q.length){const j=q.pop(),x=j%cw,y=(j-x)/cw;for(const n of[x>0?j-1:-1,x<cw-1?j+1:-1,y>0?j-cw:-1,y<ch-1?j+cw:-1])if(n>=0&&!seen[n]&&M[n]&&A[n]>=.5){seen[n]=1;q.push(n);comp.push(n)}}if(comp.length>=minA&&(limbs===1||limbs(comp,G))){comp.forEach(j=>Lm[j]=1);any=1}}
+  if(any){const Mc=new Uint8Array(N);let nc=0;for(let i=0;i<N;i++)if(M[i]&&!Lm[i]){Mc[i]=1;nc++}
+   /* crumbs left over between the split-off parts go with them */{const sn=new Uint8Array(N);for(let i=0;i<N;i++){if(sn[i]||!Mc[i])continue;const q=[i],comp=[i];sn[i]=1;while(q.length){const j=q.pop(),x=j%cw,y=(j-x)/cw;for(const n of[x>0?j-1:-1,x<cw-1?j+1:-1,y>0?j-cw:-1,y<ch-1?j+cw:-1])if(n>=0&&!sn[n]&&Mc[n]){sn[n]=1;q.push(n);comp.push(n)}}if(comp.length<.03*cnt[lf]){comp.forEach(j=>{Mc[j]=0;Lm[j]=1});nc-=comp.length}}}
+   if(nc>.2*cnt[lf]){const C=buildMaps(Mc,cw,ch,figH);/* the sideways parts reach a little way into the body, keeping their own thickness there */
+    const RL=T.R.slice(),Le=buildCarry(Lm,RL,cw,ch,Math.max(4,Math.round(figH*.04)));const L=new Float32Array(N);for(let i=0;i<N;i++)L[i]=Le[i]&&M[i]?1:0;G.C={M:Mc,sd:C.sd,R:C.R,U:C.U,px,w:cw,h:ch};G.L=L;G.RL=RL;G.Lm=Lm;G.rowL=new Uint8Array(ch);for(let i=0;i<N;i++)if(Lm[i])G.rowL[(i/cw)|0]=1}}}
+ return G}
+/* a map of a figure read at a world position (bilinear; `out` outside the cut-out) */
+function buildAt(G,A,u,v,out){const x=(u-G.u0)/G.du-.5,y=(v-G.v0)/G.dv-.5;if(!(x>=0&&y>=0&&x<G.w-1&&y<G.h-1))return out;const xi=x|0,yi=y|0,fx=x-xi,fy=y-yi,i=yi*G.w+xi;return(A[i]*(1-fx)+A[i+1]*fx)*(1-fy)+(A[i+G.w]*(1-fx)+A[i+G.w+1]*fx)*fy}
+/* which way round the side picture goes: its edge that looks like the front picture is the model's front (-z). Returns 0/1 (flip), or -1 when it can't tell */
+function buildSideFlip(F,S){const col=(G,i)=>{const X=G.X0+i%G.w,Y=G.Y0+((i/G.w)|0),FM=fitImageMask(G.rs),o=(Y*FM.w+X)*4;return[FM.rgb[o],FM.rgb[o+1],FM.rgb[o+2]]};let dl=0,dh=0,n=0;
+ for(let q=4;q<96;q++){const yf=Math.round(F.h*q/100),ys=Math.round(S.h*q/100);if(yf<0||yf>=F.h||ys<0||ys>=S.h)continue;let a=-1,b=-1;for(let x=0;x<F.w;x++)if(F.M[yf*F.w+x]){if(a<0)a=x;b=x}let c=-1,d=-1;for(let x=0;x<S.w;x++)if(S.M[ys*S.w+x]){if(c<0)c=x;d=x}if(a<0||c<0||d-c<6)continue;
+  const mean=(G,y,x0,x1)=>{const s=[0,0,0];let m=0;for(let x=Math.round(x0);x<=x1;x++){if(!G.M[y*G.w+x])continue;const p=col(G,y*G.w+x);s[0]+=p[0];s[1]+=p[1];s[2]+=p[2];m++}return m?s.map(v=>v/m):null};
+  const cf=mean(F,yf,a+(b-a)*.3,a+(b-a)*.7),lo=mean(S,ys,c,c+(d-c)*.3),hi=mean(S,ys,d-(d-c)*.3,d);if(!cf||!lo||!hi)continue;const D=(p,q2)=>Math.abs(p[0]-q2[0])+Math.abs(p[1]-q2[1])+Math.abs(p[2]-q2[2]);dl+=D(cf,lo);dh+=D(cf,hi);n++}
+ if(!n||Math.abs(dl-dh)<.08*Math.max(dl,dh))return-1;const lowIsFront=dl<dh;/* without flip, low pixels are low z = the front */return(lowIsFront?0:1)^(S.flip?1:0)?1:0}
+/* the volume and its quad mesh. Returns {v,f,info} in world units */
+function buildMesh(F,S,opt){opt=Object.assign({},BUILD,opt||{});const p=Math.max(1.5,Math.min(6,opt.round));
+ /* rows of the two pictures are matched top to top and bottom to bottom when they nearly agree already */
+ const fh=F.vMax-F.vMin,sh=S.vMax-S.vMin,remap=Math.abs(F.vMax-S.vMax)<.06*fh&&Math.abs(F.vMin-S.vMin)<.06*fh,sy=y=>remap?S.vMin+(y-F.vMin)/fh*sh:y;
+ /* depth of the neck in the side picture: where parts that stick out sideways are centred */
+ let zc=(S.uMin+S.uMax)/2;{const rows=[];for(let y=0;y<S.h;y++){let a=-1,b=-1;for(let x=0;x<S.w;x++)if(S.M[y*S.w+x]){if(a<0)a=x;b=x}rows.push(a<0?null:[a,b])}const top=rows.findIndex(r=>r),bot=rows.length-1-[...rows].reverse().findIndex(r=>r),H=bot-top+1;
+  let hw=-1,hy=top;for(let y=top;y<top+H*.3;y++)if(rows[y]&&rows[y][1]-rows[y][0]>hw){hw=rows[y][1]-rows[y][0];hy=y}let nw=1e9,ny=-1;for(let y=hy;y<top+H*.5;y++)if(rows[y]&&rows[y][1]-rows[y][0]<nw){nw=rows[y][1]-rows[y][0];ny=y}
+  if(ny>=0&&nw<.85*hw)zc=S.u0+((rows[ny][0]+rows[ny][1]+1)/2)*S.du}
+ if(opt.zc!==undefined)zc=opt.zc;
+ /* rows where the side picture has a sideways part of its own (a bandana tail behind the head): the front picture's sideways parts on those rows take
+    their depth and their shape in depth from it, instead of being round tubes at the neck's depth */
+ const zRow=new Float32Array(S.h).fill(NaN),sRow=new Uint8Array(S.h);if(S.Lm){for(let y=0;y<S.h;y++){let n=0,sx=0;for(let x=0;x<S.w;x++)if(S.Lm[y*S.w+x]){n++;sx+=x}if(n){zRow[y]=S.u0+(sx/n+.5)*S.du;sRow[y]=1}}
+  const ext=Math.round(.06*sh/S.px),c=zRow.slice();for(let y=0;y<S.h;y++)if(isNaN(c[y]))for(let d=1;d<=ext;d++){const a=c[y-d],b2=c[y+d];if(a===a){zRow[y]=a;break}if(b2===b2){zRow[y]=b2;break}}}
+ const sideRow=y=>Math.round((sy(y)-S.v0)/S.dv-.5);
+ const zcAt=y=>{const r=Math.round((sy(y)-S.v0)/S.dv-.5),v=r>=0&&r<S.h?zRow[r]:NaN;return v===v?v:zc};
+ const x0=F.uMin,x1=F.uMax,y0=F.vMin,y1=F.vMax,z0=Math.min(S.uMin,zc-(x1-x0)*.02),z1=Math.max(S.uMax,zc+(x1-x0)*.02);
+ const C=F.C||F,SC=S.C||S,nrm=(U,V)=>Math.pow(Math.pow(U,p)+Math.pow(V,p),1/p)-1;
+ /* depth part of a sideways part: the side picture's own sideways part where it has one on that row, else a round tube inside the side outline */
+ const limbV=(x,y,z,ys)=>{const r=sideRow(y);if(r>=0&&r<S.h&&sRow[r])return buildAt(S,S.L,z,ys,0)>.5?Math.max(0,buildAt(S,S.U,z,ys,3)):3;return Math.max(Math.max(0,buildAt(S,S.U,z,ys,3)),Math.abs(z-zcAt(y))/Math.max(F.px,buildAt(F,F.RL,x,y,1)*F.px))};
+ const field=(x,y,z)=>{const ys=sy(y);let g=nrm(Math.max(0,buildAt(F,C.U,x,y,3)),Math.max(0,buildAt(S,SC.U,z,ys,3)));if(F.L&&buildAt(F,F.L,x,y,0)>.5){const gl=nrm(Math.max(0,buildAt(F,F.U,x,y,3)),limbV(x,y,z,ys));if(gl<g)g=gl}return g};
+ let V=null,Q=null,info=null;const soft=(G,h)=>{const r=Math.max(1,Math.round(.45*h/G.px));let d=buildBlur(buildBlur(G.sd,G.w,G.h,r,null),G.w,G.h,r,null);const U=G.U;for(let i=0;i<U.length;i++)U[i]=1-d[i]/Math.max(1,G.R[i])};
+ const run=(h,full)=>{soft(F,h);soft(S,h);if(F.C)soft(F.C,h);if(S.C)soft(S.C,h);const nx=Math.ceil((x1-x0)/h)+3,ny=Math.ceil((y1-y0)/h)+3,nz=Math.ceil((z1-z0)/h)+3,ox=x0-h,oy=y0-h,oz=z0-h,G=new Float32Array(nx*ny*nz);
+  /* the two pictures' maps are the same along one axis each, so they are read once per column */
+  const UF=new Float32Array(nx*ny),LF=new Uint8Array(nx*ny),VS=new Float32Array(nz*ny);
+  for(let j=0;j<ny;j++){const y=oy+j*h;for(let i=0;i<nx;i++){const x=ox+i*h;UF[j*nx+i]=Math.max(0,buildAt(F,C.U,x,y,3));if(F.L&&buildAt(F,F.L,x,y,0)>.5)LF[j*nx+i]=1}const ys=sy(y);for(let k2=0;k2<nz;k2++)VS[j*nz+k2]=Math.max(0,buildAt(S,SC.U,oz+k2*h,ys,3))}
+  for(let k2=0;k2<nz;k2++){const z=oz+k2*h;for(let j=0;j<ny;j++)for(let i=0;i<nx;i++)G[i+nx*(j+ny*k2)]=LF[j*nx+i]?field(ox+i*h,oy+j*h,z):nrm(UF[j*nx+i],VS[j*nz+k2])}
+  const cx=nx-1,cy=ny-1,cz=nz-1,vid=full?new Int32Array(cx*cy*cz).fill(-1):null,vs=[],fs=[];let nq=0;
+  if(full)for(let k2=0;k2<cz;k2++)for(let j=0;j<cy;j++)for(let i=0;i<cx;i++){const b=i+nx*(j+ny*k2),c=[G[b],G[b+1],G[b+nx],G[b+nx+1],G[b+nx*ny],G[b+nx*ny+1],G[b+nx*ny+nx],G[b+nx*ny+nx+1]];let neg=0;for(let q=0;q<8;q++)if(c[q]<0)neg++;if(!neg||neg===8)continue;
+   let sx=0,sy2=0,sz=0,n=0;const E=[[0,1],[2,3],[4,5],[6,7],[0,2],[1,3],[4,6],[5,7],[0,4],[1,5],[2,6],[3,7]];for(const[a,d]of E){if((c[a]<0)===(c[d]<0))continue;const t=c[a]/(c[a]-c[d]);sx+=(a&1)+((d&1)-(a&1))*t;sy2+=(a>>1&1)+((d>>1&1)-(a>>1&1))*t;sz+=(a>>2)+((d>>2)-(a>>2))*t;n++}
+   vid[i+cx*(j+cy*k2)]=vs.length;vs.push([ox+(i+sx/n)*h,oy+(j+sy2/n)*h,oz+(k2+sz/n)*h])}
+  const cell=(i,j,k2)=>vid[i+cx*(j+cy*k2)];
+  for(let k2=1;k2<nz-1;k2++)for(let j=1;j<ny-1;j++)for(let i=1;i<nx-1;i++){const b=i+nx*(j+ny*k2),g=G[b]<0;
+   if(i<nx-2&&(G[b+1]<0)!==g){nq++;if(full){const q=[cell(i,j-1,k2-1),cell(i,j,k2-1),cell(i,j,k2),cell(i,j-1,k2)];fs.push(g?q:q.reverse())}}
+   if(j<ny-2&&(G[b+nx]<0)!==g){nq++;if(full){const q=[cell(i-1,j,k2-1),cell(i-1,j,k2),cell(i,j,k2),cell(i,j,k2-1)];fs.push(g?q:q.reverse())}}
+   if(k2<nz-2&&(G[b+nx*ny]<0)!==g){nq++;if(full){const q=[cell(i-1,j-1,k2),cell(i,j-1,k2),cell(i,j,k2),cell(i-1,j,k2)];fs.push(g?q:q.reverse())}}}
+  return{nq,vs,fs,h,dims:[nx,ny,nz]}};
+ let h=(y1-y0)/40;const c0=run(h,false);h*=Math.sqrt(c0.nq/Math.max(200,opt.faces));const c1=run(h,false);h*=Math.sqrt(c1.nq/Math.max(200,opt.faces));const r=run(h,true);V=r.vs;Q=r.fs.filter(f=>f.every(i=>i>=0)&&new Set(f).size===4);
+ /* put every point exactly on the volume's surface, relax the grid a little along the surface, and put it back */
+ const grad=(q,e)=>[(field(q[0]+e,q[1],q[2])-field(q[0]-e,q[1],q[2]))/(2*e),(field(q[0],q[1]+e,q[2])-field(q[0],q[1]-e,q[2]))/(2*e),(field(q[0],q[1],q[2]+e)-field(q[0],q[1],q[2]-e))/(2*e)];
+ const proj=()=>{for(let it=0;it<2;it++)V.forEach(q=>{const g=field(q[0],q[1],q[2]),G2=grad(q,h*.25),l2=G2[0]*G2[0]+G2[1]*G2[1]+G2[2]*G2[2];if(l2<1e-12)return;let s=g/l2;const st=Math.sqrt(l2)*Math.abs(s),mxs=h*.5;if(st>mxs)s*=mxs/st;q[0]-=G2[0]*s;q[1]-=G2[1]*s;q[2]-=G2[2]*s})};
+ proj();const nb=V.map(()=>[]);Q.forEach(f=>{for(let q=0;q<4;q++){const a=f[q],b=f[(q+1)%4];nb[a].push(b);nb[b].push(a)}});
+ for(let it=0;it<(opt.smooth|0);it++){const P2=V.map((q,i)=>{const N=nb[i];if(!N.length)return q;let s=[0,0,0];N.forEach(j=>{s[0]+=V[j][0];s[1]+=V[j][1];s[2]+=V[j][2]});return[q[0]*.5+s[0]/N.length*.5,q[1]*.5+s[1]/N.length*.5,q[2]*.5+s[2]/N.length*.5]});P2.forEach((q,i)=>{V[i][0]=q[0];V[i][1]=q[1];V[i][2]=q[2]});proj()}
+ /* drop points no face uses */
+ const used=new Int32Array(V.length).fill(-1),v2=[];Q.forEach(f=>f.forEach(i=>{if(used[i]<0){used[i]=v2.length;v2.push(V[i].map(c=>+c.toFixed(5)))}}));const f2=Q.map(f=>f.map(i=>used[i]));
+ /* faces must look outwards */
+ let vol=0;f2.forEach(f=>{const a=v2[f[0]];for(let q=1;q<3;q++){const b=v2[f[q]],c=v2[f[q+1]];vol+=a[0]*(b[1]*c[2]-b[2]*c[1])-a[1]*(b[0]*c[2]-b[2]*c[0])+a[2]*(b[0]*c[1]-b[1]*c[0])}});if(vol<0)f2.forEach(f=>f.reverse());
+ return{v:v2,f:f2,info:{cell:h,zc,remap,dims:r.dims,vol:vol/6}}}
+/* the command: one new object made from the front and side pictures (it replaces the one made just before, if that is still untouched) */
+function buildFromPictures(opt){opt=Object.assign({},BUILD,opt||{});const Fs=skinPic('front'),Ss=skinPic('side');if(!Fs||!Ss){toast('Build from pictures needs a front picture and a side picture of the same figure: load them on the Rotoscope tab first',8000);return null}
+ const t0=performance.now(),F=buildFig(Fs,'front',0,1);let S=buildFig(Ss,'side',0);if(!F||!S){toast('Build from pictures found no figure in the '+(F?'side':'front')+' picture. It needs a drawing on a plain background');return null}
+ let flip=opt.flip;if(flip===undefined){flip=buildSideFlip(F,S);if(flip<0){const yw=k=>k===curV?yaw:(VW[k].cam?VW[k].cam.yaw:0),k=VW.findIndex((w,i)=>(i===curV?ortho:w.ortho)&&Math.abs(Math.sin(yw(i)))>.7);flip=k>=0&&Math.sin(yw(k))<0?1:0}}
+ /* a sideways part of the side picture is only split off where the front picture has sideways parts on the same rows */
+ S=buildFig(Ss,'side',flip,F.rowL?(comp,G)=>{const rows=new Set();comp.forEach(j=>rows.add((j/G.w)|0));let hit=0;rows.forEach(y=>{const fy=Math.round((G.v0+(y+.5)*G.dv-F.v0)/F.dv-.5);if(fy>=0&&fy<F.h&&F.rowL[fy])hit++});return hit>=.5*rows.size}:null);
+ const m=buildMesh(F,S,opt);if(m.f.length<8){toast('Build from pictures could not make a shape from these pictures');return null}
+ const old=BUILD._last,oi=objs.indexOf(old);if(oi>=0&&old.nodes.length===1&&old.nodes[0].type==='Mesh')objs.splice(oi,1);
+ let hid=0;if(opt.hide)objs.forEach(o=>{if(!o.hid){o.hid=true;hid++}});
+ const o=addObj('Mesh',0);o.nodes[0].mesh={v:m.v,f:m.f};o.nodes[0].dirty=true;o.name='Built'+uid;o.color='#8f9a94';if(opt.skin)o.skin=1|(flip?4:0);BUILD._last=o;
+ const r={faces:m.f.length,points:m.v.length,flip,hid,ms:Math.round(performance.now()-t0),info:m.info};all();commit();return r}
+function buildRun(){toast('Building from the pictures…');setTimeout(()=>{const r=buildFromPictures();if(r)toast('Built one model of '+r.faces+' faces from the front and side pictures'+(r.hid?' ('+r.hid+' other object'+(r.hid>1?'s were':' was')+' hidden)':'')+'. Ctrl+Z undoes it.',8000)},30)}
+function buildPop(){let f=document.getElementById('buildPop');if(!f){f=document.createElement('div');f.id='buildPop';f.className='fpal';f.style.cssText='left:14px;top:44px;width:280px';
+  const row=(k,l,mn,mx,st,tip)=>'<div title="'+tip+'" style="display:flex;align-items:center;gap:6px;font-size:12px;margin-bottom:7px"><span style="width:76px">'+l+'</span><input type="range" data-k="'+k+'" min="'+mn+'" max="'+mx+'" step="'+st+'" style="flex:1;min-width:0"><b data-v="'+k+'" style="width:40px;text-align:right;font-weight:500"></b></div>';
+  const chk=(k,l,tip)=>'<label title="'+tip+'" style="display:flex;align-items:center;gap:6px;font-size:12px;margin-bottom:6px"><input type="checkbox" data-c="'+k+'">'+l+'</label>';
+  f.innerHTML='<div class="fh"><b>Build from pictures</b><span class="sp"></span><button data-x="close">✕</button></div><div class="fb" style="display:block;padding:8px 10px;max-width:none">'+
+   row('faces','Faces',2000,30000,500,'About how many faces the model gets. Around 9,000 is mid poly; lower is low poly, higher keeps more of the outline')+
+   row('round','Roundness',1.6,4,.1,'How round the model is when cut across: 2 = round like an egg, higher = squarer with flatter sides')+
+   row('smooth','Smoothing',0,4,1,'How much the grid of faces is relaxed. 0 keeps every bump of the outline')+
+   chk('skin','Picture skin','Shows the front, side and back pictures on the new model')+chk('hide','Hide the other objects','Hides everything else in the scene so the new model is not drawn through your rough shapes (Ctrl+Z brings them back)')+
+   '<div style="font-size:11px;opacity:.75;line-height:1.35;margin:4px 0 8px">Makes one new model from the front and side pictures, with no rough shapes needed: the outlines of both pictures are combined into a solid, and its surface becomes a grid of quads. Parts that stick out sideways (arms) become round tubes. Works best with a drawing on a plain background, in a T-pose, with the two pictures lined up.</div>'+
+   '<div style="display:flex;gap:6px;justify-content:flex-end"><button data-x="close" style="padding:3px 12px">Close</button><button data-x="go" style="padding:3px 12px">Build</button></div></div>';
+  $('#vps').appendChild(f);const sync=()=>{f.querySelectorAll('[data-k]').forEach(i=>{i.value=BUILD[i.dataset.k];f.querySelector('[data-v="'+i.dataset.k+'"]').textContent=BUILD[i.dataset.k]});f.querySelectorAll('[data-c]').forEach(i=>{i.checked=BUILD[i.dataset.c]>0})};
+  f.addEventListener('change',e=>{const c=e.target.dataset.c;if(c)BUILD[c]=e.target.checked?1:0});f.addEventListener('input',e=>{const k=e.target.dataset.k;if(k){BUILD[k]=+e.target.value;sync()}});
+  f.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.x==='close')f.hidden=true;else if(b.dataset.x==='go')buildRun()});
+  f.querySelector('.fh').addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;const r=f.getBoundingClientRect(),pr=f.offsetParent.getBoundingClientRect(),ox=e.clientX-r.left,oy=e.clientY-r.top;
+   const mv=ev=>{f.style.left=Math.max(0,ev.clientX-pr.left-ox)+'px';f.style.top=Math.max(0,ev.clientY-pr.top-oy)+'px'},up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up)};addEventListener('pointermove',mv);addEventListener('pointerup',up)});sync()}
+ f.hidden=false}
 function rotoToggleEdit(){const s=ROTO[rotoPlane()];if(!s){toast('Load a rotoscope image first.');return}if(!rotoEdit&&!s.vis)s.vis=true;rotoEdit=!rotoEdit;rotoSync();draw();if(rotoEdit)toast('Drag the image to move it, drag a yellow corner to scale it. Zooming and rotating the scene never move it.')}
 function rotoVis(){const s=ROTO[rotoPlane()];if(!s)return;s.vis=!s.vis;if(!s.vis)rotoEdit=false;rotoSync();draw()}
 /* Scale rotoscope: makes every rotoscope image the same size as the one in the window you are working in, so the front and side views line up for modeling.
@@ -3085,6 +3225,7 @@ const CMDS=[
  {g:'View',l:'Keyboard shortcuts',k:'Shift+?',f:()=>showTip()},
  {g:'Rotoscope',l:'Rotoscope: load image',f:()=>rotoOpen()},
  {g:'Rotoscope',l:'Fit to rotoscope',f:()=>fitPop(),en:()=>!!objs[sel]},
+ {g:'Rotoscope',l:'Build from pictures',f:()=>buildPop()},
  {g:'Rotoscope',l:'Picture skin',f:()=>skinToggle(),on:()=>{const T=new Set(osel);if(objs[sel])T.add(objs[sel]);return T.size>0&&[...T].every(o=>o&&o.skin)},en:()=>!!objs[sel]},
  {g:'Rotoscope',l:'Rotoscope: move and scale',f:()=>rotoInWin(()=>rotoToggleEdit()),on:()=>rotoEdit,en:()=>!!rotoTgt().s},
  {g:'Rotoscope',l:'Rotoscope: show or hide',f:()=>rotoInWin(()=>rotoVis()),on:()=>{const s=rotoTgt().s;return !!(s&&s.vis)},en:()=>!!rotoTgt().s},

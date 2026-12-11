@@ -4,6 +4,16 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v241
+- **Build from pictures** (Rotoscope tab): makes one new model straight from the front and side pictures, with no rough shapes. It follows the steps the picture-to-3D services use, without their trained model: several views in, a solid volume first, then a quad mesh at a face budget, then the pictures as the skin.
+  - **How it works**: each picture's figure is turned into a map of how far every point is from the outline, relative to the thickness of the part it is in. The front and side maps are combined into a solid with rounded cross-sections, and the solid's surface is meshed as a grid of quads.
+  - **Arms and other sideways parts**: parts that stick out sideways in the front picture (arms, bandana tails) are split off and built on their own, as round tubes at the depth of the neck, or shaped by the side picture where it shows the same part (the tail behind the head). The body under them keeps its own rounded outline.
+  - **Mid poly**: the Faces slider starts at 9,000 (2,000 to 30,000). Roundness sets how round or square the model is when cut across; Smoothing relaxes the grid.
+  - **Picture skin** is switched on for the new model, with the side picture turned the right way round by comparing its colours with the front picture.
+  - **Hide the other objects** (on by default) hides the rest of the scene so the new model is not drawn through your rough shapes. One Ctrl+Z undoes the build and brings them back. Building again replaces the model built just before.
+  - On the turtle test sheet: 9,108 quads in about 1.3 seconds, closed surface, outline match 94.8% front and 94.4% side (the test target leaves out the bandana tails, which this model includes).
+  - Known limits: it needs a drawing on a plain background with the front and side figures lined up; it is one fused mesh with grid-like lines, not clean edge loops for animation; fingers are too thin for mid poly and come out as mittens; faces no picture sees (tops of arms) get a nearby colour and look patchy.
+
 ## v240
 - **Fit to picture, closer to the drawing** (rounded-box turtle test: outline match 96.7% → 97.9%, lines straighter and more even).
   - **Mid poly by default**: the Lines slider now starts at 28 for rough shapes (about 8,600 faces on the nine-box turtle; was 20, about 4,300). Set it lower for low poly or higher for more.
