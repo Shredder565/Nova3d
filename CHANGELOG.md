@@ -4,6 +4,14 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v238
+- **Fit to picture** now uses both pictures in one press. When the window has a front and a side picture, Fit turns to each in turn and fits them together, in one undo step. Each object takes its lengthwise lines from the picture it looks longest in and only its widths from the other, so the second picture no longer spoils the first. The side picture is looked at from whichever side the model covers it best.
+- **Colour from picture** (on by default for unpainted shapes): after the fit every face is painted with the picture's colour at that spot, from the window it faces. Colours are snapped to a small palette taken from the picture, so each area is one exact colour and the Cluster picker can select it. Faces on the far side take the colour at the object's outline. A model with your own paint is left alone unless you turn it on.
+- **Follow picture lines** (new slider): the cross loop nearest to each line the picture has across an object (the edges of a belt, a headband, a knee or wrist band) is put exactly on it, and the loops between stay evenly spread.
+- Parts now meet: an end that runs into another selected object (a leg into the body, a leg onto a foot) carries on until it touches it.
+- Pressing Fit again on a model that hasn't changed does nothing and says so.
+- Fixed: moving a slider in the Fit window or the Extrude window raised an error in the background.
+
 ## v237
 - **Fit to picture** rebuilt so the result is a regular grid that follows the drawing.
   - Each object is now read as a stack of straight slices across its long direction. Every slice is moved and stretched so its two ends land on the drawing's outline, and each point keeps its place inside its slice. Lines stay lines: no more wavy or bunched loops.

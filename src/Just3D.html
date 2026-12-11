@@ -1037,7 +1037,8 @@ function rotoLoad(file,plane){const url=URL.createObjectURL(file),im=new Image()
    3. Slices are spread evenly along the fitted outline, and loops that run across the object are made straight.
    4. If the object has too few lines to follow the drawing, whole edge loops are added first, always through the middle of the widest bands, so the grid stays even.
    Only the two directions seen in that window change: the depth stays as modelled. One undo step. */
-const FIT={strength:1,reach:.25,detail:20,even:1,straight:1,thin:.13};
+const FIT={strength:1,reach:.25,detail:20,even:1,straight:1,thin:.13,snap:1};
+FIT.paint=1;/* colour from picture: 1 = the fitted faces take the picture's colours */
 function inv3(M){const[a,b,c]=M[0],[d,e,f]=M[1],[g,h,i]=M[2],A=e*i-f*h,B=-(d*i-f*g),C=d*h-e*g,det=a*A+b*B+c*C;if(Math.abs(det)<1e-12)return null;const k=1/det;
  return[[A*k,-(b*i-c*h)*k,(b*f-c*e)*k],[B*k,(a*i-c*g)*k,-(a*f-c*d)*k],[C*k,-(a*h-b*g)*k,(a*e-b*d)*k]]}
 function fitImageMask(rs){if(rs._fit&&rs._fit.img===rs.img)return rs._fit;const k=Math.min(1,1400/Math.max(rs.iw,rs.ih)),w=Math.max(8,Math.round(rs.iw*k)),h=Math.max(8,Math.round(rs.ih*k));
@@ -1054,10 +1055,42 @@ function fitImageMask(rs){if(rs._fit&&rs._fit.img===rs.img)return rs._fit;const 
  while(st.length){const i=st.pop();if(out[i]||Mc[i])continue;out[i]=1;const x=i%w,y=(i-x)/w;if(x>0)st.push(i-1);if(x<w-1)st.push(i+1);if(y>0)st.push(i-w);if(y<h-1)st.push(i+w)}
  const F=new Uint8Array(w*h);for(let i=0;i<w*h;i++)F[i]=out[i]?0:1;
  /* figure pieces (connected areas) */const lab=new Int32Array(w*h).fill(-1);let nl=0;for(let i=0;i<w*h;i++){if(!F[i]||lab[i]>=0)continue;const q=[i];lab[i]=nl;while(q.length){const j=q.pop(),x=j%w,y=(j-x)/w;for(const n of[x>0?j-1:-1,x<w-1?j+1:-1,y>0?j-w:-1,y<h-1?j+w:-1])if(n>=0&&F[n]&&lab[n]<0){lab[n]=nl;q.push(n)}}nl++}
- rs._fit={img:rs.img,w,h,k,F,lab,nl};return rs._fit}
+ rs._fit={img:rs.img,w,h,k,F,lab,nl,rgb:d};return rs._fit}
 /* piecewise-linear helpers on (xs, ys) knot lists, ys rising */
 function plAt(xs,ys,x){const n=xs.length;if(x<=xs[0])return ys[0];if(x>=xs[n-1])return ys[n-1];let lo=0,hi=n-1;while(hi-lo>1){const m=(lo+hi)>>1;if(xs[m]<=x)lo=m;else hi=m}const d=xs[hi]-xs[lo];return d>0?ys[lo]+(ys[hi]-ys[lo])*(x-xs[lo])/d:ys[lo]}
-function fitRoto(opt){opt=Object.assign({},FIT,opt||{});
+/* ---- follow the picture's own lines ----
+   fitFeat finds the lines the picture has ACROSS an object (the two edges of a belt, a headband, a knee band): slices where the colour across the object
+   changes and stays changed. Every slice k (between its fitted ends tlS[k]..trS[k], less a margin, outline strokes left out) gets one robust colour, the median;
+   a line is where the median of the few slices before and the median of the few slices after differ strongly. A thin stroke (a mouth, a muscle line) leaves
+   both sides alike, a small spot (an eye, a buckle) or an upright line never reaches the median, and plain shading counts little (hue weighs more than brightness).
+   idx(s,k) = where pixel s of slice k is in FM.rgb (or -1). Returns [{g,w}]: g in slice units (k-.5 = between slices k-1 and k), w = strength; strongest first, at most 6. */
+const FITSNAP=new WeakMap();/* object -> where its loops were put on a line: [{h: height along ax (scene units), ax: the object's long direction, n: that window's view direction, run: that fit}] */
+function fitFeat(FM,idx,nT,tlS,trS){const d=FM.rgb,out=[];if(!d||nT<12)return out;
+ const C=new Float32Array(nT*4),ok=new Uint8Array(nT),bf=[[],[],[]],ba=[[],[],[]],md=q=>{q.sort((x,y)=>x-y);return q[q.length>>1]};
+ const put=(k,r,g,bl)=>{const S=r+g+bl+30;ok[k]=1;C[k*4]=(r+g+bl)/3;C[k*4+1]=300*r/S;C[k*4+2]=300*g/S;C[k*4+3]=300*bl/S},dk=[];
+ for(let k=0;k<nT;k++){const a=tlS[k],b=trS[k],mg=Math.max(2,.12*(b-a));let n=0;bf.forEach(q=>q.length=0);ba.forEach(q=>q.length=0);
+  for(let s=Math.ceil(a+mg);s<b-mg;s++){n++;const i=idx(s,k);if(i<0)continue;const r=d[i],g=d[i+1],bl=d[i+2];ba[0].push(r);ba[1].push(g);ba[2].push(bl);if(Math.max(r,g,bl)<50)continue;bf[0].push(r);bf[1].push(g);bf[2].push(bl)}
+  if(n>=4&&bf[0].length>=.5*n)put(k,md(bf[0]),md(bf[1]),md(bf[2]));else if(n>=4&&ba[0].length>=.5*n)dk[k]=[md(ba[0]),md(ba[1]),md(ba[2])]}
+ /* a dark stretch 6 or more slices long is a dark part of the picture (a black belt, a boot), not a stroke: it counts, with its own colour */
+ for(let k=0;k<nT;k++){if(!dk[k])continue;let b=k;while(b+1<nT&&dk[b+1])b++;if(b-k>=5)for(let j=k;j<=b;j++)put(j,dk[j][0],dk[j][1],dk[j][2]);k=b}
+ const w=5,S=new Float32Array(nT+1),side=(b,dir)=>{const q=[[],[],[],[]];for(let j=0,k=dir<0?b-1:b;j<w+3&&k>=0&&k<nT&&q[0].length<w;j++,k+=dir)if(ok[k])for(let c=0;c<4;c++)q[c].push(C[k*4+c]);return q[0].length>=3?q.map(md):null};
+ for(let b=2;b<nT-1;b++){const A=side(b,-1),B=side(b,1);if(A&&B)S[b]=Math.hypot(A[0]-B[0],A[1]-B[1],A[2]-B[2],A[3]-B[3])}
+ for(let it=0;it<6;it++){let b0=-1,mx=33;for(let b=0;b<=nT;b++)if(S[b]>mx){mx=S[b];b0=b}if(b0<0)break;
+  let lo=b0,hi=b0,sw=0,sx=0;while(lo>0&&S[lo-1]>=.8*mx)lo--;while(hi<nT&&S[hi+1]>=.8*mx)hi++;for(let b=lo;b<=hi;b++){sw+=S[b];sx+=S[b]*b}
+  out.push({g:sx/sw-.5,w:mx});for(let b=Math.max(0,lo-w);b<=Math.min(nT,hi+w);b++)S[b]=0}
+ return out}
+/* fitSnap moves the cross loops' targets SY (knots SX -> SY, first and last = the two rims) so that for every line E=[{g,w,hold}] the nearest loop lands on it:
+   a loop that already sits on the line (now at SX + dOT, within a pixel) is taken first, so a second fit changes nothing; otherwise the loop whose place is nearest
+   (its even place between the loops snapped so far), never further than one loop spacing; loops keep their order and at least 0.4 of the even gap; the loops in
+   between are spread as before (evenly) between the snapped ones. Strongest lines first, and never more lines than half the loops. k = 0..1 how far.
+   Returns [{i,e}] (knot index, line). */
+function fitSnap(SX,SY,E,dOT,k){const n=SX.length,m=n-2,res=[];E=E.slice().sort((a,b)=>(b.hold?1e6:0)+b.w-(a.hold?1e6:0)-a.w).slice(0,Math.floor(m/2));if(!E.length)return res;
+ const d=(SY[n-1]-SY[0])/(m+1);if(!(d>0))return res;const mg=.4*d,Y0=SY.slice(),A=[{i:0,g:Y0[0]},{i:n-1,g:Y0[n-1]}],fits=(i,g)=>A.every(a=>a.i!==i&&(g-a.g)*(i-a.i)>=mg*(i-a.i)*(i-a.i)-1e-6);
+ const warp=kk=>{A.sort((a,b)=>a.i-b.i);const bx=A.map(a=>Y0[a.i]),by=A.map(a=>Y0[a.i]+(a.g-Y0[a.i])*kk);return Y0.map(y=>plAt(bx,by,y))};let W=Y0;
+ E.forEach(ed=>{const c=[];for(let i=1;i<=m;i++){const dc=Math.abs(SX[i]+dOT-ed.g),dy=Math.abs(W[i]-ed.g);if(dc<=1?dy<=1.5*d:dy<=d)c.push({i,r:dc<=1?dc-9:dy})}
+  c.sort((a,b)=>a.r-b.r);for(const q of c.slice(0,2))if(fits(q.i,ed.g)){A.push({i:q.i,g:ed.g});res.push({i:q.i,e:ed});W=warp(1);break}});
+ if(!res.length)return res;W=warp(k);for(let i=1;i<=m;i++)SY[i]=W[i];return res}
+function fitRotoView(opt,ctl){opt=Object.assign({},FIT,opt||{});ctl=ctl||{};const roleOf=o=>ctl.role&&ctl.role.get(o)||'full';
  if(!ortho){toast('Fit to picture works in a Front, Side or Top window: switch this window to orthographic first');return null}
  draw();const R=draw.roto;if(!R||!R.s||!R.s.vis){toast('This window has no rotoscope picture showing');return null}
  const T=new Set(osel);if(objs[sel])T.add(objs[sel]);let L=[...T].filter(o=>o&&!o.hid);if(!L.length){toast('Select the objects to fit first');return null}
@@ -1097,7 +1130,7 @@ function fitRoto(opt){opt=Object.assign({},FIT,opt||{});
   ord.forEach(j=>{const M=Ms[j],gj=GRP[j];for(let i=0;i<MW*MH;i++)if(M[i]&&own[i]<0&&FM.F[i]){own[i]=gj;q.push(i)}});
   for(let h=0;h<q.length;h++){const i=q[h],x=i%MW,y=(i-x)/MW,j=own[i];for(const n of[x>0?i-1:-1,x<MW-1?i+1:-1,y>0?i-MW:-1,y<MH-1?i+MW:-1])if(n>=0&&own[n]<0&&FM.F[n]){own[n]=j;q.push(n)}}OWN=own};
  /* ---- 2 + 3. fit one object, slice by slice ---- */
- const fitOne=(o,apply)=>{const en=ensureEdit(o);evaluate(o);const m=en.out,rp=en.rep||weldRep(m),Rp=i=>rp[i]>=0?rp[i]:i,Mo=MoOf(o),Mi=inv3(Mo);if(!Mi||!m.f.length)return null;
+ const fitOne=(o,apply)=>{const KEEP=roleOf(o)==='keep';const en=ensureEdit(o);evaluate(o);const m=en.out,rp=en.rep||weldRep(m),Rp=i=>rp[i]>=0?rp[i]:i,Mo=MoOf(o),Mi=inv3(Mo);if(!Mi||!m.f.length)return null;
   const Wp=worldPts(o,m),I=Wp.map(w=>toImg(P(w[0],w[1],w[2])));const used=new Uint8Array(m.v.length);m.f.forEach(f=>f.forEach(i=>used[i]=1));
   let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;for(let i=0;i<I.length;i++)if(used[i]){const p=I[i];x0=Math.min(x0,p[0]);x1=Math.max(x1,p[0]);y0=Math.min(y0,p[1]);y1=Math.max(y1,p[1])}
   const size=Math.hypot(x1-x0,y1-y0),FS=o._fitSize||(o._fitSize={horiz:(x1-x0)>1.5*(y1-y0)}),horiz=FS.horiz;if(FS.w===undefined){FS.w=horiz?y1-y0:x1-x0;FS.l=horiz?x1-x0:y1-y0}const reach=Math.max(3,opt.reach*FS.w),reachT=Math.max(3,opt.reach*Math.max(FS.w,FS.l*.6)),rOpen=Math.max(1.5,opt.thin*FS.w),pad=Math.ceil(Math.max(reach,reachT,2*rOpen))+4;
@@ -1144,7 +1177,7 @@ function fitRoto(opt){opt=Object.assign({},FIT,opt||{});
   const nO=O1-O0+1,oL=new Float32Array(nO),oR=new Float32Array(nO);for(let k=0;k<nO;k++){const Rr=runs[O0+k];oL[k]=Rr[0][0];oR[k]=Rr[Rr.length-1][1]}
   const multi=multiN>.1*rowN;
   /* where the drawing's part starts and ends along the object */
-  const ends=(top)=>{const k=Math.max(0,Math.min(nO-1,Math.round((top?.12:.88)*(nO-1)))),a=oL[k],b=oR[k],ref=top?O0:O1+1,found=[];
+  const ends0=(top)=>{const k=Math.max(0,Math.min(nO-1,Math.round((top?.12:.88)*(nO-1)))),a=oL[k],b=oR[k],ref=top?O0:O1+1,found=[];
    for(let j=0;j<7;j++){const s=Math.round(a+(b-a)*(.2+.6*j/6));let bestT=null;
     for(let d=0;d<=reachT&&bestT===null;d++)for(const t of d?[ref-d,ref+d]:[ref]){if(top?(!tgF(s,t-1)&&okV(s,t)):(okV(s,t-1)&&!tgF(s,t))){bestT=t;break}}
     if(bestT!==null)found.push(bestT)}
@@ -1154,6 +1187,17 @@ function fitRoto(opt){opt=Object.assign({},FIT,opt||{});
    const wide=t=>{let n=0;for(let s=Math.floor(a);s<=Math.ceil(b);s++)n+=tg(s,t);return n>=.45*(b-a)};
    for(let q=0;q<reachT;q++){const t=top?e-1:e;if(Math.abs((top?t:t+1)-ref)>reachT||!wide(t))break;e+=top?-1:1}
    return e};
+  /* an end with no drawn end, where the drawing carries on into ANOTHER selected object's share (a leg into the body, a leg into the foot), is a joint:
+     the end is hidden there, so it may run on until it touches that object (the share boundary lies half way), and it ends blunt (see bridge) */
+  const ownAt=(s,t)=>{const X=(horiz?t:s)+cx0,Y=(horiz?s:t)+cy0;return!OWN||X<0||Y<0||X>=MW||Y>=MH?-1:OWN[Y*MW+X]},JN=[0,0];
+  const ends=(top)=>{const ref=top?O0:O1+1,i=top?0:1;if(KEEP)return ref;const e0=ends0(top);if(opt.joint===0)return e0;const J=FS.JN||(FS.JN=[]);if(J[i]===0)return e0;
+   const k=Math.max(0,Math.min(nO-1,Math.round((top?.12:.88)*(nO-1)))),a=oL[k],b=oR[k],dj=[];
+   for(let j=0;j<7;j++){const s=Math.round(a+(b-a)*(.2+.6*j/6));for(let d=0;d<=reachT;d++){const t=top?ref-1-d:ref+d;if(!tgF(s,t))break;const w=ownAt(s,t);if(w>=0&&w!==me){dj.push(d);break}}}
+   /* which ends are joints is settled once per fit, like the outline that counts (the shares are not redone between passes) */
+   if(J[i]===undefined){J[i]=0;if(e0!==ref)return e0;if(dj.length<5)return ref;
+    /* an end that lies inside a smaller object (the body's top inside the head and neck: smaller objects own their pixels) is left as it is */
+    const nz=Math.max(3,Math.round(.05*nO));let n=0,m2=0;for(let q=0;q<nz&&q<nO;q++){const kk=top?q:nO-1-q;for(let s=Math.round(oL[kk]);s<oR[kk];s++){n++;const w=ownAt(s,O0+kk);if(w>=0&&w!==me)m2++}}if(m2>.5*n)return ref;J[i]=1}
+   JN[i]=1;if(dj.length<3)return ref;dj.sort((x,y)=>x-y);const dm=dj[dj.length>>1],m=Math.round(Math.min(reachT,dm<1?0:2*dm+Math.max(2,.04*FS.w)));return m<2?ref:top?ref-m:ref+m};
   const T0=ends(true),T1=ends(false),nT=T1-T0;if(nT<4)return null;
   /* the drawing's outline, slice by slice */
   const tl=new Float32Array(nT).fill(NaN),tr=new Float32Array(nT).fill(NaN),rowsT=new Array(nT);
@@ -1178,11 +1222,28 @@ function fitRoto(opt){opt=Object.assign({},FIT,opt||{});
    const off=new Float32Array(nT).fill(NaN);for(let k=0;k<nT;k++)if(!isNaN(A2[k]))off[k]=A2[k]-ownEdge(k,left);
    /* towards an end with no outline the object drifts back to its own shape, but slowly (never a sudden flare) */const fade=(v,d)=>{const a=Math.abs(v);return a<1e-6?0:v*Math.max(0,1-d*.35/a)};
    let last=-1;for(let k=0;k<nT;k++){if(isNaN(off[k]))continue;if(last<0)for(let j=0;j<k;j++)off[j]=fade(off[k],k-j);else for(let j=last+1;j<k;j++)off[j]=off[last]+(off[k]-off[last])*(j-last)/(k-last);last=k}for(let j=last+1;j<nT;j++)off[j]=fade(off[last],j-last);
+   /* a joint: the outline is held where it was last seen, as long as that stays inside the drawing, so the end is blunt and the two parts meet */
+   {let f0=-1,f1=-1;for(let k=0;k<nT;k++)if(!isNaN(A2[k])){if(f0<0)f0=k;f1=k}
+    const hold=(k0,dir)=>{const v=A2[k0],s=Math.round(v)-(left?0:1);let j=k0+dir,q=k0;for(;j>=0&&j<nT;j+=dir){if(!tgF(s,T0+j))break;off[j]=v-ownEdge(j,left);q=j}for(;j>=0&&j<nT;j+=dir)off[j]=fade(off[q],Math.abs(j-q))};
+    if(JN[0]&&f0>0)hold(f0,-1);if(JN[1]&&f1<nT-1)hold(f1,1)}
    for(let k=0;k<nT;k++)if(isNaN(A2[k]))A2[k]=ownEdge(k,left)+off[k];return true};
   {const b1=bridge(tl,true),b2=bridge(tr,false);if(!b1&&!b2&&T0===O0&&T1===O1+1)return{err:0}}
   const med=(A2,w)=>{const B=A2.slice(),h=w>>1,buf=[];for(let k=0;k<A2.length;k++){buf.length=0;for(let j=-h;j<=h;j++)buf.push(A2[Math.max(0,Math.min(A2.length-1,k+j))]);buf.sort((a,b)=>a-b);B[k]=buf[h]}return B};
   const box=(A2,w)=>{const B=A2.slice(),h=w>>1;for(let k=0;k<A2.length;k++){let s=0,n=0;for(let j=-h;j<=h;j++){const q=k+j;if(q>=0&&q<A2.length){s+=A2[q];n++}}B[k]=s/n}return B};
   const tlS=box(med(tl,5),3),trS=box(med(tr,5),3);
+  /* where no outline counts for several slices in a row the target is the object's own outline (plus the carried offset): smoothing that again on every
+     pass rounded corners off a little more each time (blunt ends shrank on every press), so there the unsmoothed value is used */
+  {const own=(raw,k)=>{for(let j=-3;j<=3;j++){const q=k+j;if(q>=0&&q<nT&&!isNaN(raw[q]))return false}return true};for(let k=0;k<nT;k++){if(own(rawL,k))tlS[k]=tl[k];if(own(rawR,k))trS[k]=tr[k]}}
+  /* x' = c2(t) + b*(x - c1(t)): the object's middle line (a straight line fitted through the middles of its slices) is moved onto the middle line of its share of
+     the drawing, so the object may lean, and its overall width (tenth widest slice on each side, about the middle line) becomes the share's. Never beyond Reach.
+     A separate width for every slice would crumple a shape whose slices are not its cross-sections. */
+  if(KEEP&&ctl.flat&&ctl.flat.has(o)){const ks=[],cO=[],cT=[],EL=[],ER=[];for(let k=0;k<nO;k++){const t=O0+k,c=Math.round((oL[k]+oR[k])/2);if(oR[k]-oL[k]<3||!tg(c,t))continue;let x=c,y=c;while(x>0&&tg(x-1,t))x--;while(y<ws-1&&tg(y+1,t))y++;
+    const l=Math.max(oL[k]-reach,Math.min(oL[k]+reach,x)),r=Math.max(oR[k]-reach,Math.min(oR[k]+reach,y+1));ks.push(k);cO.push((oL[k]+oR[k])/2);cT.push((l+r)/2);EL.push(l);ER.push(r)}
+   if(ks.length>=8){const line=Y=>{let n=ks.length,sx=0,sy=0,sxx=0,sxy=0;for(let i=0;i<n;i++){sx+=ks[i];sy+=Y[i];sxx+=ks[i]*ks[i];sxy+=ks[i]*Y[i]}const d=n*sxx-sx*sx,m=d>1e-9?(n*sxy-sx*sy)/d:0;return[(sy-m*sx)/n,m]},l1=line(cO),l2=line(cT),
+     pc=(A2,f)=>{const q=A2.slice().sort((x,y)=>x-y);return q[Math.max(0,Math.min(q.length-1,Math.round(f*(q.length-1))))]},c1=k=>l1[0]+l1[1]*k,c2=k=>l2[0]+l2[1]*k,
+     wO=pc(ks.map(k=>oR[k]-c1(k)),.9)-pc(ks.map(k=>oL[k]-c1(k)),.1),wT2=pc(ks.map((k,i)=>ER[i]-c2(k)),.9)-pc(ks.map((k,i)=>EL[i]-c2(k)),.1),b=wO>2&&wT2>2?Math.max(.6,Math.min(1.6,wT2/wO)):1;
+    for(let k=0;k<nT;k++){const kk=Math.max(0,Math.min(nO-1,T0+k-O0));tlS[k]=c2(kk)+b*(ownEdge(k,true)-c1(kk));trS[k]=c2(kk)+b*(ownEdge(k,false)-c1(kk))}}
+   else for(let k=0;k<nT;k++){tlS[k]=ownEdge(k,true);trS[k]=ownEdge(k,false)}}
   /* how far off the outline is now (0 = on it) */
   let es=0,en2=0;for(let k=0;k<nT;k++){const kk=T0+k-O0;if(kk<0||kk>=nO)continue;if(!isNaN(rawL[k])){es+=Math.abs(rawL[k]-oL[kk]);en2++}if(!isNaN(rawR[k])){es+=Math.abs(rawR[k]-oR[kk]);en2++}}
   const ext=(Math.abs(T0-O0)+Math.abs(T1-O1-1))/2,err=((en2?es/en2:0)*.8+ext*.2)/size;
@@ -1191,21 +1252,43 @@ function fitRoto(opt){opt=Object.assign({},FIT,opt||{});
   const loopT=new Map(),Hraw=[];{const LI=loopIds(en);if(LI)LI.loops.forEach(Lp=>{if(Lp.length<4)return;const vs=new Set();Lp.forEach(k=>k.split('_').forEach(v=>vs.add(+v)));let t0=1e9,t1=-1e9,s0=1e9,s1=-1e9,d0=1e9,d1=-1e9,sum=0,n=0;
     vs.forEach(v=>{const p=I[v],w=Wp[v];if(!p)return;const t=horiz?p[0]:p[1],s=horiz?p[1]:p[0],d=(w[0]*Nn[0]+w[1]*Nn[1]+w[2]*Nn[2])*pxPerUnit;t0=Math.min(t0,t);t1=Math.max(t1,t);s0=Math.min(s0,s);s1=Math.max(s1,s);d0=Math.min(d0,d);d1=Math.max(d1,d);sum+=t;n++});
     if(n>=4&&t1-t0<=.2*Math.max(s1-s0,d1-d0)){const mt=sum/n;Hraw.push(mt-(horiz?cx0:cy0)-O0-.5);vs.forEach(v=>{if(!loopT.has(v))loopT.set(v,mt)})}})}
+  if(KEEP){if(ctl.flat&&ctl.flat.has(o))loopT.clear();Hraw.length=0}
   const e=Math.max(0,Math.min(1,opt.even)),st=Math.max(0,Math.min(1,opt.straight));
   /* the object's two ends (caps) lie beyond its outermost cross loops; the lines between them are the ones spread evenly */
   Hraw.sort((a,b)=>a-b);const H=[];Hraw.forEach(h=>{if(h>-.5&&h<nO-.5&&(!H.length||h-H[H.length-1]>.75))H.push(h)});
+  let rimF0=-1e9,rimF1=1e9,lidF0=1e9,lidF1=-1e9;/* points nearer the end than rimF lie on a blunt end's lid: they are all put at one height, that of the outermost of them (lidF) */
+  {const rimT=Math.max(3.5,.02*nO);if(JN[0]&&H.length&&H[0]<rimT-.5){while(H.length>1&&H[1]<rimT-.5)H.shift();H[0]=Math.min(H[0],.25);rimF0=rimT-.5}
+   if(JN[1]&&H.length&&H[H.length-1]>nO-.5-rimT){while(H.length>1&&H[H.length-2]>nO-.5-rimT)H.pop();H[H.length-1]=Math.max(H[H.length-1],nO-1.25);rimF1=nO-.5-rimT}
+   if(rimF0>-1e8||rimF1<1e8)for(let i=0;i<m.v.length;i++)if(used[i]){const p=I[i],f=(horiz?p[0]-cx0:p[1]-cy0)-O0-.5;if(f<rimF0&&f<lidF0)lidF0=f;if(f>rimF1&&f>lidF1)lidF1=f}}
   const wO=Float32Array.from(oL,(v,k)=>oR[k]-v),wT=Float32Array.from(tlS,(v,k)=>trS[k]-v);
   const ref=(W,n,top)=>{let mx=0;const span=Math.max(2,Math.round(n*.4));for(let d=0;d<span&&d<n;d++)mx=Math.max(mx,W[top?d:n-1-d]);return mx||1};
   const capOf=(W,n,top,dRim)=>{const xs=[-.5],ys=[0];let mx=0;for(let d=0;d<=dRim;d++){mx=Math.max(mx,W[top?d:n-1-d]);if(d===0)ys[0]=xs.length&&dRim===0?mx:0;xs.push(d);ys.push(mx)}return{xs,ys,rim:mx||1}};
-  const ends2=top=>{/* distance of the rim from that end, in slices, for the object and for the drawing */
+  const ends2=top=>{if(KEEP)return{dO:0,dT:0,CO:null,CT:null,K:1};/* distance of the rim from that end, in slices, for the object and for the drawing */
    let dO;if(H.length>=3)dO=Math.round(top?H[0]:nO-1-H[H.length-1]);else{const R0=ref(wO,nO,top);let mx=0;dO=0;for(let d=0;d<nO;d++){mx=Math.max(mx,wO[top?d:nO-1-d]);if(mx>=.6*R0){dO=d;break}}}
    dO=Math.max(0,Math.min(Math.round(nO*.45),dO));let mxO=0;for(let d=0;d<=dO;d++)mxO=Math.max(mxO,wO[top?d:nO-1-d]);
-   const qO=dO>0?Math.min(1,mxO/ref(wO,nO,top)):1,thr=Math.min(.6,qO)*ref(wT,nT,top);let dT=0,mx=0;for(let d=0;d<Math.round(nT*.45);d++){mx=Math.max(mx,wT[top?d:nT-1-d]);if(mx>=thr){dT=d;break}dT=d}
+   const qO=dO>0?Math.min(1,mxO/ref(wO,nO,top)):1,thr=Math.min(.6,qO)*ref(wT,nT,top);let dT=0,mx=0;for(let d=0;d<(JN[top?0:1]?0:Math.round(nT*.45));d++){mx=Math.max(mx,wT[top?d:nT-1-d]);if(mx>=thr){dT=d;break}dT=d}
+   {const C=FS.capT||(FS.capT=[]),i=top?0:1;if(FS.capLock&&C[i]!==undefined)dT=Math.max(0,Math.min(Math.round(nT*.45),C[i]));else C[i]=dT}
    const CO=capOf(wO,nO,top,dO),CT={xs:[-.5],ys:[0],rim:1};{let m2=0;CT.xs=[];CT.ys=[];for(let d=0;d<=dT;d++){m2=Math.max(m2,wT[top?d:nT-1-d]);if(d===0){CT.xs.push(-.5);CT.ys.push(m2)}CT.xs.push(d);CT.ys.push(m2)}CT.rim=m2||1}
    return{dO,dT,CO,CT,K:CT.rim/CO.rim}};
   const EA=ends2(true),EB=ends2(false),fA=EA.dO>0?EA.dO:-.5,fB=EB.dO>0?nO-1-EB.dO:nO-.5,gA=EA.dT>0?EA.dT:-.5,gB=EB.dT>0?nT-1-EB.dT:nT-.5;
   /* between the two rims: every cross loop gets its height, evenly spread */
   const SX=[fA],SY=[gA];{const mid=H.filter(h=>h>fA+.75&&h<fB-.75),n=mid.length+1;mid.forEach((h,i2)=>{const lin=gA+(h-fA)/(fB-fA)*(gB-gA),evn=gA+(i2+1)/n*(gB-gA);SX.push(h);SY.push(evn*e+lin*(1-e))});SX.push(fB);SY.push(gB)}
+  /* follow the picture's lines: the cross loop nearest to each line the picture has across the object (a belt's two edges, a band) is put on it; the loops between stay evenly spread.
+     Heights are shared by the windows, and two drawings never agree to the pixel: a loop that another window has put on its line stays where it is. When this window's
+     line is within a few pixels of it (4, or the least gap between loops, at most 8), that loop serves both; a line further off gets a loop of its own next to it.
+     In the same window a loop from an earlier fit stays while its line is within 3 pixels (no jitter), and follows the line when the picture has been moved. */
+  if(!KEEP&&(opt.snap>0||opt.featDbg)){const c0=horiz?cx0:cy0,E=fitFeat(FM,(s,k)=>{const X=(horiz?T0+k:s)+cx0,Y=(horiz?s:T0+k)+cy0;return X<0||Y<0||X>=MW||Y>=MH?-1:(Y*MW+X)*4},nT,tlS,trS);
+   const av=toWorld(horiz?1:0,horiz?0:1),al=Math.hypot(av[0],av[1],av[2])||1,ax=av.map(x=>x/al),t00=toImg(p0)[horiz?0:1],gOf=h=>t00+h/al-c0-T0-.5,hOf=g=>(g+.5+T0+c0-t00)*al;
+   const mem=FITSNAP.get(o)||[],dOT=O0-T0,dS=(gB-gA)/(SX.length-1),tolO=Math.min(8,Math.max(4,.4*dS)),far=[];
+   mem.forEach(q=>{const sg=q.ax[0]*ax[0]+q.ax[1]*ax[1]+q.ax[2]*ax[2];if(Math.abs(sg)<.99){far.push(q);return}if(q.run===report)return;const same=Math.abs(q.n[0]*Nn[0]+q.n[1]*Nn[1]+q.n[2]*Nn[2])>.9,tol=same?3:tolO;
+    const gm=gOf(q.h*sg);let bi=-1,bd=1;for(let i=1;i<SX.length-1;i++){const dd=Math.abs(SX[i]+dOT-gm);if(dd<=bd){bd=dd;bi=i}}if(bi<0)return;
+    const gc=SX[bi]+dOT;let be=null,de=1e9;E.forEach(ed=>{const dd=Math.abs(ed.g-gc);if(!ed.hold&&dd<de){de=dd;be=ed}});
+    if(be&&de<=tol){be.g0=be.g;be.g=gc;be.hold=q}else if(!same)E.push({g:gc,w:0,hold:q,ghost:1})});
+   const R2=opt.snap>0?fitSnap(SX,SY,E.filter(ed=>ed.g>gA+.4*dS&&ed.g<gB-.4*dS),dOT,Math.min(1,opt.snap)):[];R2.forEach(r=>r.e.on=1);
+   if(opt.snap>=1)FITSNAP.set(o,far.concat(R2.map(r=>r.e.hold||{h:hOf(r.e.g),ax,n:Nn,run:report})));
+   const sAt=(A2,g)=>A2[Math.max(0,Math.min(nT-1,Math.round(g)))]+(horiz?cy0:cx0);
+   FS.feat={horiz,m:SX.length-2,T:T0+c0,edges:E.filter(ed=>!ed.ghost).map(ed=>{const g=ed.g0===undefined?ed.g:ed.g0;return{t:+(g+.5+T0+c0).toFixed(2),a:Math.round(sAt(tlS,g)),b:Math.round(sAt(trS,g)),w:Math.round(ed.w),on:ed.on?1:0,hold:ed.hold?1:0}})}}
+  if(KEEP){SX.length=0;SY.length=0;SX.push(fA,fB);SY.push(gA,gB)}
   /* every point: its slice moves to its new place, and the point keeps its place inside the slice */
   const D=new Map(),bad=new Set(),atT=(A2,g)=>{const g2=Math.max(0,Math.min(nT-1,g)),k0=Math.floor(g2),k1=Math.min(nT-1,k0+1);return A2[k0]+(A2[k1]-A2[k0])*(g2-k0)};
   for(let i=0;i<m.v.length;i++){if(!used[i])continue;const r=Rp(i);if(D.has(r)||bad.has(r))continue;const p=I[i],s=(horiz?p[1]-cy0:p[0]-cx0),t=(horiz?p[0]-cx0:p[1]-cy0);
@@ -1214,13 +1297,15 @@ function fitRoto(opt){opt=Object.assign({},FIT,opt||{});
    if(EA.dO>0&&f<fA){cap=EA;const q=plAt(cap.CO.xs,cap.CO.ys,f)/cap.CO.rim;g=EA.dT>0?plAt(cap.CT.ys,cap.CT.xs,q*cap.CT.rim):-.5}
    else if(EB.dO>0&&f>fB){cap=EB;const q=plAt(cap.CO.xs,cap.CO.ys,nO-1-f)/cap.CO.rim;g=nT-1-(EB.dT>0?plAt(cap.CT.ys,cap.CT.xs,q*cap.CT.rim):-.5)}
    else g=plAt(SX,SY,Math.max(fA,Math.min(fB,f)));
-   const t2=T0+g+.5;let l2=atT(tlS,g),r2=atT(trS,g),s2;
+   if(cap&&FS.capLock&&opt.capLin!==0){const x=cap===EA?f:nO-1-f,y=cap.dT>0?-.5+(x+.5)*(cap.dT+.5)/(cap.dO+.5):-.5;g=cap===EA?y:nT-1-y}
+   const t2=Math.max(T0+.35,Math.min(T1-.35,T0+(f<rimF0?plAt(SX,SY,Math.max(fA,Math.min(fB,lidF0))):f>rimF1?plAt(SX,SY,Math.max(fA,Math.min(fB,lidF1))):g)+.5));let l2=atT(tlS,g),r2=atT(trS,g),s2;
    if(cap)s2=(l2+r2)/2+(s-(oL[kr]+oR[kr])/2)*cap.K;
    else{let ri=0;if(Rr.length>1){let bd=1e9;Rr.forEach((q,j)=>{const d=s<q[0]?q[0]-s:s>q[1]?s-q[1]:0;if(d<bd){bd=d;ri=j}})}
     const run=Rr[ri],u=run[1]-run[0]>1?Math.max(0,Math.min(1,(s-run[0])/(run[1]-run[0]))):.5;
     if(multi&&Rr.length>1){const row=rowsT[Math.max(0,Math.min(nT-1,Math.round(g)))];const near=(A2,x)=>{let b=null,bd=reach*1.5;A2.forEach(q=>{const d=Math.abs(q-x);if(d<bd){bd=d;b=q}});return b};
      if(ri>0){const q=near(row.Ls,run[0]);if(q===null){bad.add(r);continue}l2=q}if(ri<Rr.length-1){const q=near(row.Rs,run[1]);if(q===null){bad.add(r);continue}r2=q}if(r2-l2<1){bad.add(r);continue}}
-    s2=l2+u*(r2-l2)}
+    s2=l2+u*(r2-l2);
+    if(Rr.length===1&&opt.subpx!==0){const fo=Math.max(0,Math.min(nO-1,t-O0-.5)),k0=Math.floor(fo),k1=Math.min(nO-1,k0+1),ol=oL[k0]+(oL[k1]-oL[k0])*(fo-k0),or2=oR[k0]+(oR[k1]-oR[k0])*(fo-k0);if(or2-ol>1)s2=l2+Math.max(0,Math.min(1,(s-ol)/(or2-ol)))*(r2-l2)}}
    const ds=s2-s,dtt=t2-t;D.set(r,toWorld(horiz?dtt:ds,horiz?ds:dtt))}
   /* points with no answer follow their neighbours */
   if(bad.size||multi){const nb=new Map();m.f.forEach(f=>f.forEach((a,k)=>{const b=f[(k+1)%f.length],ra=Rp(a),rb=Rp(b);if(ra===rb)return;(nb.get(ra)||nb.set(ra,new Set()).get(ra)).add(rb);(nb.get(rb)||nb.set(rb,new Set()).get(rb)).add(ra)}));
@@ -1228,15 +1313,123 @@ function fitRoto(opt){opt=Object.assign({},FIT,opt||{});
    if(multi)for(let it=0;it<2;it++){const N3=new Map();D.forEach((d,r)=>{const N2=nb.get(r);if(!N2){N3.set(r,d);return}const a=[0,0,0];N2.forEach(x=>{const q=D.get(x)||d;a[0]+=q[0];a[1]+=q[1];a[2]+=q[2]});N3.set(r,[d[0]*.6+a[0]/N2.size*.4,d[1]*.6+a[1]/N2.size*.4,d[2]*.6+a[2]/N2.size*.4])});N3.forEach((d,r)=>D.set(r,d))}}
   const pull=opt.strength;D.forEach((d,r)=>{const l=mulv(Mi,d);if(Math.hypot(l[0],l[1],l[2])<1e-7)return;const q=en.off[r]||(en.off[r]=[0,0,0]);q[0]+=l[0]*pull;q[1]+=l[1]*pull;q[2]+=l[2]*pull;report.moved++});
   dirtyFrom(o,o.nodes.indexOf(en));return{err}};
+ /* probe: how well the selected objects cover the drawing in this window as they are (used to tell which way round the model faces) */
+ if(ctl.probe){const M=new Uint8Array(MW*MH);L.forEach(o=>{const q=maskOf(o);for(let i=0;i<q.length;i++)M[i]|=q[i]});const hit=new Map();let tot=0;for(let i=0;i<M.length;i++)if(M[i]){tot++;const l=FM.lab[i];if(l>=0)hit.set(l,(hit.get(l)||0)+1)}
+  let a=0,u=0;for(let i=0;i<M.length;i++){const l=FM.lab[i],g=l>=0&&(hit.get(l)||0)>tot*.05?1:0;if(g&&M[i])a++;if(g||M[i])u++}return{iou:u?a/u:0}}
+ if(ctl.paintOnly)return{painted:opt.paint>0?fitPaint(L.filter(o=>!endOn(o)),{rs,FM,R,Nn,P,toImg,worldPts}):0};
  {const n0=L.length;L=L.filter(o=>!endOn(o));report.skipped=n0-L.length;if(!L.length){toast('The selected objects are seen end-on in this window: nothing to fit here');return null}}
- L.forEach(o=>{delete o._fitSize;refine(o)});voronoi();
- const E0=L.map(o=>fitOne(o,false));
- for(let pass=0;pass<2;pass++)L.forEach(o=>fitOne(o,true));
+ const LF=L.filter(o=>roleOf(o)!=='skip'),added=new Map(),ref2=o=>{const n=refine(o);if(n)added.set(o,(added.get(o)||0)+n);return n};
+ L.forEach(o=>{delete o._fitSize;const fh=roleOf(o)==='keep'&&ctl.hz&&ctl.hz.has(o)?ctl.hz.get(o):null,q=ctl.mem&&ctl.mem.get(o);if(q&&(fh===null||q.horiz===fh))o._fitSize=q;else if(fh!==null)o._fitSize={horiz:fh};ref2(o)});voronoi();
+ const E0=LF.map(o=>fitOne(o,false));
+ for(let pass=0;pass<2;pass++)LF.forEach(o=>fitOne(o,true));
  /* the fitted shape may have stretched some bands: give those their lines too, and fit once more */
- for(let round=0;round<2;round++){let n=0;L.forEach(o=>{n+=refine(o)});if(!n)break;L.forEach(o=>fitOne(o,true))}
- const E1=L.map(o=>fitOne(o,false));
- L.forEach((o,j)=>{report.objects++;report.before+=E0[j]?E0[j].err:0;report.after+=E1[j]?E1[j].err:0;delete o._fitSize});
- report.before/=report.objects;report.after/=report.objects;all();commit();return report}
+ for(let round=0;round<2;round++){let n=0;L.forEach(o=>{n+=ref2(o)});if(!n)break;LF.forEach(o=>fitOne(o,true))}
+ const E1=LF.map(o=>fitOne(o,false));report.errs=new Map();report.added=added;
+ report.feat=[];report.snapped=0;L.forEach(o=>{const F2=o._fitSize&&o._fitSize.feat;if(F2){report.feat.push(Object.assign({name:o.name},F2));report.snapped+=F2.edges.filter(q=>q.on).length}});
+ LF.forEach((o,j)=>{report.objects++;report.before+=E0[j]?E0[j].err:0;report.after+=E1[j]?E1[j].err:0;report.errs.set(o,[E0[j]?E0[j].err:0,E1[j]?E1[j].err:0]);if(o._fitSize&&roleOf(o)==='full')o._fitSize.capLock=1;if(ctl.mem&&o._fitSize)ctl.mem.set(o,o._fitSize)});L.forEach(o=>{delete o._fitSize});
+ if(opt.paint>0&&!ctl.hold)report.painted=fitPaint(L,{rs,FM,R,Nn,P,toImg,worldPts});
+ if(report.objects){report.before/=report.objects;report.after/=report.objects}if(!ctl.hold){all();commit()}return report}
+/* One press of Fit uses BOTH pictures when this window has a front and a side picture showing.
+   Heights are kept consistent like this: every object has ONE leading picture, the one in which it looks longest (a foot: the side; a body, a leg, a head
+   look the same length in both, and then the front leads; an object seen end-on in one picture is led by the other). Only the leading picture may move
+   the object's lines along its length (find its ends, spread the cross loops evenly, straighten them). In the other picture the object is fitted in
+   "keep" mode: every point keeps its height and only the widths are set, i.e. only the depth the leading picture cannot see changes. So the second
+   picture can never spoil the first, and both pictures share one set of loop heights. The view is turned to each picture in turn (yaw 0 = front,
+   PI/2 = side; draw() refreshes draw.roto / draw.proj) until no object needs anything more, then put back; lines added while fitting one picture send
+   the object back to its leading picture once. The result does not depend on which of the two windows Fit is pressed in. One undo step.
+   With one picture only (or a Top window) the fit is that window's alone, as before. */
+/* What a fit settled for an object (which outline counts, which ends are joints, its first size) is remembered on the object, and used again when Fit is
+   pressed on an object that has not changed since (same points, same pictures in the same place, same settings): so a second press finds the same
+   answers and moves next to nothing, instead of starting from the fitted shape with new, tighter rules. Any edit, move or undo drops the memory. */
+function fitSig(o,o2){const m=evaluate(o),Mo=mulM(rotMat(o.rot),diag(o.sc||[1,1,1]));let h=2166136261>>>0;const ad=x=>{h^=Math.round(x*2e3)|0;h=Math.imul(h,16777619)>>>0};
+ m.v.forEach(v=>{const q=mulv(Mo,v);ad(q[0]+o.pos[0]);ad(q[1]+o.pos[1]);ad(q[2]+o.pos[2])});ad(m.f.length);
+ const R=rotoOf(curV);['front','side','top'].forEach(pl=>{const s=R[pl];if(s&&s.vis){ad(s.w);ad(s.ox);ad(s.oy);ad(s.iw);ad(s.ih)}else ad(-7)});['strength','reach','detail','even','straight','thin','snap','paint'].forEach(k=>ad(+o2[k]||0));return h+'_'+m.v.length}
+function fitMemGet(L,pl,o2){const M=new Map();L.forEach(o=>{const q=o._fitMemo;if(q&&q.FS[pl]&&q.sig===fitSig(o,o2))M.set(o,q.FS[pl])});return M}
+function fitMemPut(L,mems,o2,rep){L.forEach(o=>{const FS={};for(const pl in mems){const q=mems[pl].get(o);if(q)FS[pl]=q}o._fitMemo={sig:fitSig(o,o2),FS,done:Object.keys(mems),rep}})}
+/* nothing selected has changed since the last Fit of these pictures: there is nothing to do (a fit of a fitted, unchanged model would only nudge points about) */
+function fitSame(L,pls,o2){if(o2.fresh||o2.again||!L.length)return null;let rep=null;for(const o of L){const q=o._fitMemo;if(!q||!q.rep||pls.some(pl=>!q.done.includes(pl))||q.sig!==fitSig(o,o2))return null;rep=rep||q.rep;if(q.rep!==rep)return null}
+ if(rep.n!==L.length)return null;toast('Already fitted: nothing has changed since the last Fit. Move or edit an object, or change a setting, to fit again.',6000);return Object.assign({},rep,{before:rep.after,moved:0,lines:0,same:1})}
+/* opt (besides the FIT settings; for tests): both:0 = this window's picture only, again:1 = fit even if nothing changed, fresh:1 = forget what earlier fits settled */
+function fitRoto(opt){const o2=Object.assign({},FIT,opt||{});if(!ortho)return fitRotoView(opt);
+ const T=new Set(osel);if(objs[sel])T.add(objs[sel]);const L=[...T].filter(o=>o&&!o.hid);if(!L.length)return fitRotoView(opt);
+ const plA=rotoPlane(),plB=plA==='front'?'side':plA==='side'?'front':null,RA=rotoOf(curV)[plA],RB=plB&&rotoOf(curV)[plB];
+ /* one picture only (no second picture showing, a Top window, or both:0): the fit of this window, as before */
+ const one=()=>{const sm=fitSame(L,[plA],o2);if(sm)return sm;const mem=o2.fresh?new Map():fitMemGet(L,plA,o2),r=fitRotoView(opt,{mem});if(r){r.n=L.length;fitMemPut(L,{[plA]:mem},o2,r)}return r};
+ if(o2.both===0||!plB||!RA||!RA.vis||!RB||!RB.vis||!RB.img)return one();
+ const ax=v=>v[0]?0:v[1]?1:2,dims=o=>{const m=evaluate(o),Mo=mulM(rotMat(o.rot),diag(o.sc||[1,1,1])),mn=[1e9,1e9,1e9],mx=[-1e9,-1e9,-1e9];m.f.forEach(f=>f.forEach(i=>{const q=mulv(Mo,m.v[i]);for(let k=0;k<3;k++){mn[k]=Math.min(mn[k],q[k]);mx[k]=Math.max(mx[k],q[k])}}));return[mx[0]-mn[0],mx[1]-mn[1],mx[2]-mn[2]]};
+ const look=(d,pl)=>{const A=RAX[pl],iu=ax(A.u),iv=ax(A.v),n=3-iu-iv,a=d[iu],b=d[iv],hz=a>1.5*b;return{on:d[n]>2.2*Math.max(a,b),len:hz?a:b,t:hz?iu:iv,iu,iv,n}};
+ /* lead: the picture that sets the heights; hz: how the object is sliced in the other picture (across the depth the leading picture cannot see) */
+ const lead=new Map(),hz={[plA]:new Map(),[plB]:new Map()},flat={[plA]:new Set(),[plB]:new Set()},seen={[plA]:new Set(),[plB]:new Set()};
+ L.forEach(o=>{const d=dims(o),F=look(d,'front'),S=look(d,'side');if(!F.on)seen.front.add(o);if(!S.on)seen.side.add(o);if(F.on&&S.on)return;
+  const ld=F.on?'side':S.on?'front':S.len>1.05*F.len?'side':'front',ot=ld==='front'?'side':'front',Lk=ld==='front'?F:S,Ok=ld==='front'?S:F;lead.set(o,ld);hz[ot].set(o,Ok.iv===Lk.n);
+  /* the other picture looks along the object's length (a foot seen from the front): there the whole object takes ONE width and place, not one per slice */if(Lk.t===Ok.n)flat[ot].add(o)});
+ if(!lead.size)return one();{const sm=fitSame(L,[plA,plB],o2);if(sm)return sm}
+ /* the other picture is looked at the way another window already shows it; failing that, from the side the model covers it best as it stands
+    (a turtle whose head leans forward fits the side picture one way round only) */
+ const y0=yaw,p0=pitch,pickYaw=pl=>{const c=pl==='front'?[0,Math.PI]:[Math.PI/2,-Math.PI/2];for(let k=0;k<VW.length;k++){const w=VW[k];if(k!==curV&&!(soloV===0||soloV===1)&&w.ortho&&w.cam&&Math.abs(w.cam.pitch)<.1&&rotoPlaneOf(w.cam)===pl)return w.cam.yaw}
+  let best=c[0],bi=-1;try{for(const y of c){yaw=y;pitch=0;draw();const r=fitRotoView(opt,{probe:1}),v=r?r.iou:0;if(v>bi+.004){bi=v;best=y}}}finally{yaw=y0;pitch=p0;draw()}return best};
+ const cam={[plA]:[yaw,pitch],[plB]:[pickYaw(plB),0]},mem=o2.fresh?{[plA]:new Map(),[plB]:new Map()}:{[plA]:fitMemGet(L,plA,o2),[plB]:fitMemGet(L,plB,o2)},todo=new Map(),E=new Map();let lines=0,moved=0,rounds=0,snapped=0;
+ L.forEach(o=>{if(lead.has(o))todo.set(o,{full:1,keep:0})});/* full: wants a fit in its leading picture; keep: wants its widths set in the other one */
+ /* the picture that leads fewer objects goes first (the feet, led by the side picture, are settled before the legs above them look for them in the front
+    picture); the order does not depend on which window Fit is pressed in, so both windows give the same model */
+ const nA=[...lead.values()].filter(p=>p===plA).length,nB=lead.size-nA,p1=!nA?plB:!nB?plA:nA<nB?plA:nB<nA?plB:'side',p2=p1===plA?plB:plA;
+ try{for(let r=0;r<6;r++){const pl=r%2?p2:p1,role=new Map();let n=0;
+   L.forEach(o=>{const t=todo.get(o);let x='skip';if(t&&seen[pl].has(o)){if(lead.get(o)===pl){if(t.full)x='full'}else if(t.keep&&!t.full)x='keep'}role.set(o,x);if(x!=='skip')n++});
+   if(!n){if(![...todo.values()].some(t=>t.full||t.keep))break;continue}
+   yaw=cam[pl][0];pitch=cam[pl][1];draw();const rep=fitRotoView(opt,{hold:1,role,hz:hz[pl],flat:flat[pl],mem:mem[pl]});rounds++;if(!rep)continue;lines+=rep.lines;moved+=rep.moved;snapped+=rep.snapped||0;
+   L.forEach(o=>{const t=todo.get(o),x=role.get(o);if(!t)return;if(x==='full'){t.full=0;t.keep=seen[pl===plA?plB:plA].has(o)?1:0}else if(x==='keep')t.keep=0;
+    /* new lines: back to the leading picture once, so they are spread evenly with the others */if(rep.added.get(o)&&x!=='full'&&!t.again){t.again=1;t.full=1}
+    const e=rep.errs.get(o);if(e){const q=E.get(o);if(!q)E.set(o,[e[0],e[1]]);else if(lead.get(o)===pl)q[1]=e[1]}})}
+  /* colour from the pictures, once the shape is final: the front picture first, then the side */
+  if(o2.paint>0)for(const pl of['front','side']){yaw=cam[pl][0];pitch=cam[pl][1];draw();fitRotoView(opt,{paintOnly:1})}}
+ finally{yaw=cam[plA][0];pitch=cam[plA][1];draw()}
+ const report={objects:E.size,moved,lines,snapped,before:0,after:0,skipped:L.length-E.size,both:1,rounds};E.forEach(e=>{report.before+=e[0];report.after+=e[1]});if(E.size){report.before/=E.size;report.after/=E.size}
+ report.n=L.length;fitMemPut(L,mem,o2,report);all();commit();return E.size?report:null}
+
+/* Colour from picture: every face takes the picture's colour at its centre, as this window shows it.
+   Only faces turned towards the viewer are painted (in a side window both sides, as left and right look the same), and a face that another window's picture
+   sees more squarely is left to that window unless it has no colour yet. Colours are snapped to a small palette of the picture's main colours, without the dark
+   outline strokes, so each area is one exact colour (the Cluster picker selects by colour). Faces turned away in a front or top window never get that picture:
+   those still without a colour take the colour just inside the object's outline on their own slice (a band goes all the way round, the back of a shell is shell). */
+function fitPaint(L,C){const{rs,FM,R,Nn,P,toImg,worldPts}=C,{w:MW,h:MH,k}=FM,iw=rs.iw,ih=rs.ih,U=RAX[R.pl].u,V=RAX[R.pl].v,dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+ const fig=(x,y)=>x>=0&&y>=0&&x<iw&&y<ih&&FM.F[Math.min(MH-1,y*k|0)*MW+Math.min(MW-1,x*k|0)],dark=56,r0=Math.max(2,Math.round(Math.max(iw,ih)/600));
+ /* the picture's pixels and palette, made once per picture. Palette = the commonest colours of the figure, each at least 25 apart
+    (a small area still gets its own colour when it is unlike all the others: an eye, a buckle).
+    Dark pixels (outline strokes) never count, nor does the figure's outermost rim (the stroke fading into the background) */
+ let K=rs._pal;if(!K||K.img!==rs.img){const c=document.createElement('canvas');c.width=iw;c.height=ih;const g=c.getContext('2d');g.drawImage(rs.img,0,0,iw,ih);const d=g.getImageData(0,0,iw,ih).data,B=new Map();let tot=0;
+  const ok=(x,y)=>{if(!(fig(x,y)&&fig(x-r0,y)&&fig(x+r0,y)&&fig(x,y-r0)&&fig(x,y+r0)))return false;const o=(y*iw+x)*4;return Math.max(d[o],d[o+1],d[o+2])>=dark};
+  for(let y=0;y<ih;y+=2)for(let x=0;x<iw;x+=2){if(!ok(x,y))continue;const o=(y*iw+x)*4,q=(d[o]>>4)<<8|(d[o+1]>>4)<<4|d[o+2]>>4;let e=B.get(q);if(!e)B.set(q,e=[0,0,0,0]);e[0]+=d[o];e[1]+=d[o+1];e[2]+=d[o+2];e[3]++;tot++}
+  const pal=[];[...B.values()].sort((a,b)=>b[3]-a[3]).forEach(e=>{const m=[e[0]/e[3],e[1]/e[3],e[2]/e[3]],near=Math.min(1e9,...pal.map(p=>Math.hypot(p[0]-m[0],p[1]-m[1],p[2]-m[2])));if(near>=25&&e[3]>=tot*(near<60?.004:.0004)&&pal.length<16)pal.push(m)});
+  /* a second picture (the side view as its own file) reuses the first one's colours where they are nearly the same, so an area stays one colour all round */
+  const seen=FIT._seen||(FIT._seen=[]);pal.forEach((m,i)=>{const s=seen.find(p=>Math.hypot(p[0]-m[0],p[1]-m[1],p[2]-m[2])<20);if(s)pal[i]=s;else seen.push(m)});
+  K=rs._pal={img:rs.img,d,ok,pal,hex:pal.map(c2=>'#'+c2.map(v=>(256|Math.round(v)).toString(16).slice(1)).join(''))}}
+ const d=K.d,pal=K.pal,np=pal.length;if(!np)return 0;
+ /* the commonest palette colour around a picture point (or around several); looks further out when nothing there counts (a point on a stroke, or just outside the figure) */
+ const vote=(...pt)=>{for(let rr=r0;rr<=8*r0;rr*=2){const n=new Uint16Array(np);let any=0;for(const[x,y]of pt)for(let j=-3;j<=3;j++)for(let i=-3;i<=3;i++){const X=Math.round(x+i*rr/3),Y=Math.round(y+j*rr/3);if(!K.ok(X,Y))continue;
+    const o=(Y*iw+X)*4,r=d[o],gr=d[o+1],b=d[o+2];let bi=0,bd=1e9;for(let q=0;q<np;q++){const p=pal[q],e=(p[0]-r)*(p[0]-r)+(p[1]-gr)*(p[1]-gr)+(p[2]-b)*(p[2]-b);if(e<bd){bd=e;bi=q}}n[bi]++;any=1}
+   if(any){let b=0;for(let q=1;q<np;q++)if(n[q]>n[b])b=q;return K.hex[b]}}return null};
+ /* the camera looks along vd, so sg*Nn points at the viewer (Nn itself points away from the viewer in the Front and Right windows) */
+ const vd=[-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)],sg=dot(Nn,vd)>0?-1:1,both=R.pl==='side';
+ const oth=['front','side','top'].filter(p=>p!==R.pl&&rotoOf(curV)[p]).map(p=>{const u=RAX[p].u,v=RAX[p].v;return[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]]});let n=0;
+ L.forEach(o=>{const m=evaluate(o),W=worldPts(o,m),I=W.map(w=>toImg(P(w[0],w[1],w[2]))),nf=m.f.length,fc=o.fc||(o.fc={});if(!nf)return;
+  /* per face: normal (its sign is not reliable: faces are wound either way), its place in the picture plane (u, v), towards the viewer (q) and in the picture (x, y) */
+  const G=m.f.map(f=>{const c=[0,0,0],N=[0,0,0];let x=0,y=0;f.forEach((a,j)=>{const p=W[a],s=W[f[(j+1)%f.length]];N[0]+=(p[1]-s[1])*(p[2]+s[2]);N[1]+=(p[2]-s[2])*(p[0]+s[0]);N[2]+=(p[0]-s[0])*(p[1]+s[1]);for(let q=0;q<3;q++)c[q]+=p[q]/f.length;x+=I[a][0]/f.length;y+=I[a][1]/f.length});
+   return{N,u:dot(c,U),v:dot(c,V),q:sg*dot(c,Nn),pts:f.map(a=>[dot(W[a],U),dot(W[a],V)]),x:x/k,y:y/k}});
+  /* turned towards the viewer = an even number of the object's other faces lie in front of it (faces are looked up by column) */
+  let u0=1e9,u1=-1e9;G.forEach(g=>g.pts.forEach(p=>{u0=Math.min(u0,p[0]);u1=Math.max(u1,p[0])}));const nb=Math.ceil(Math.sqrt(nf)),cw=(u1-u0)/nb||1,col=u=>Math.max(0,Math.min(nb-1,Math.floor((u-u0)/cw))),B=Array.from({length:nb},()=>[]);
+  if(!both)G.forEach((g,j)=>{let a=1e9,b=-1e9;g.pts.forEach(p=>{a=Math.min(a,p[0]);b=Math.max(b,p[0])});for(let c=col(a);c<=col(b);c++)B[c].push(j)});
+  const facing=i=>{const g=G[i];let cnt=0;for(const j of B[col(g.u)]){if(j===i)continue;const h=G[j],t=sg*dot(h.N,Nn);if(Math.abs(t)<1e-12||!inPoly(g.u,g.v,h.pts))continue;if(h.q-(dot(h.N,U)*(g.u-h.u)+dot(h.N,V)*(g.v-h.v))/t>g.q)cnt++}return!(cnt&1)};
+  const back=[];G.forEach((g,i)=>{const a=Math.abs(dot(g.N,Nn)),has=!!fc[i];if(has&&!oth.every(N2=>a>=Math.abs(dot(g.N,N2))))return;
+   if(both||facing(i)){const c=vote([g.x,g.y]);if(c){fc[i]=c;n++}}else if(!has)back.push(i)});
+  /* turned away and still without a colour: the colour just inside the object's outline at both ends of its slice (slices run across the object's long side) */
+  if(back.length){let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;m.f.forEach(f=>f.forEach(a=>{const p=I[a];x0=Math.min(x0,p[0]);x1=Math.max(x1,p[0]);y0=Math.min(y0,p[1]);y1=Math.max(y1,p[1])}));
+   const hz=(x1-x0)>1.5*(y1-y0)?1:0,t0=Math.floor(hz?x0:y0),nt=Math.ceil(hz?x1:y1)-t0+2,lo=new Float32Array(nt).fill(1e9),hi=new Float32Array(nt).fill(-1e9);
+   m.f.forEach(f=>{let a=1e9,b=-1e9,s0=1e9,s1=-1e9;f.forEach(v=>{const p=I[v],t=p[1-hz],s=p[hz];a=Math.min(a,t);b=Math.max(b,t);s0=Math.min(s0,s);s1=Math.max(s1,s)});for(let t=Math.floor(a)-t0;t<=Math.ceil(b)-t0;t++){lo[t]=Math.min(lo[t],s0);hi[t]=Math.max(hi[t],s1)}});
+   const row=new Map();back.forEach(i=>{const g=G[i],tt=Math.round((hz?g.x:g.y)*k),t=tt-t0;let c=row.get(t);if(c===undefined){const e=Math.min(4,(hi[t]-lo[t])/2),a=lo[t]+e,b=hi[t]-e;c=vote(hz?[tt/k,a/k]:[a/k,tt/k],hz?[tt/k,b/k]:[b/k,tt/k]);row.set(t,c)}if(c){fc[i]=c;n++}})}
+  FIT._made.add(fitPaintSig(fc));evaluate(o)});
+ return n}
+/* paint that Fit made itself is remembered (as a checksum), so it is not taken for the user's own paint the next time the Fit window opens */
+FIT._made=new Set();function fitPaintSig(fc){let h=0,n=0;for(const i in fc){h=(Math.imul(h,31)+Math.imul(+i+1,parseInt(String(fc[i]).slice(1),16)+7))|0;n++}return n+':'+h}
 function fitPop(){let f=document.getElementById('fitPop');if(!f){f=document.createElement('div');f.id='fitPop';f.className='fpal';f.style.cssText='left:14px;top:44px;width:280px';
   const row=(k,l,mn,mx,st,tip)=>'<div title="'+tip+'" style="display:flex;align-items:center;gap:6px;font-size:12px;margin-bottom:7px"><span style="width:76px">'+l+'</span><input type="range" data-k="'+k+'" min="'+mn+'" max="'+mx+'" step="'+st+'" style="flex:1;min-width:0"><b data-v="'+k+'" style="width:30px;text-align:right;font-weight:500"></b></div>';
   f.innerHTML='<div class="fh"><b>Fit to picture</b><span class="sp"></span><button data-x="close">✕</button></div><div class="fb" style="display:block;padding:8px 10px;max-width:none">'+
@@ -1245,18 +1438,24 @@ function fitPop(){let f=document.getElementById('fitPop');if(!f){f=document.crea
    row('detail','Lines',0,32,1,'About how many lines the object should have along its long side. Whole loops are added, evenly, until it has that many (0 = add none)')+
    row('even','Even spacing',0,1,.05,'Spreads the lines evenly along the fitted outline (0 = every line keeps its own height)')+
    row('straight','Straighten',0,1,.05,'Makes loops that run across the object straight (0 = off)')+
+   row('snap','Follow picture lines',0,1,.05,'Puts the nearest cross line exactly on each line the picture has across the object (the edges of a belt, a headband, a knee band), so the faces between them can be painted cleanly (0 = off)')+
+   '<label title="Paints the faces you see in this window with the colours of the picture (a side window paints both sides). Fit the front first, then the side: each face keeps the colour of the window it faces most" style="display:flex;align-items:center;gap:6px;font-size:12px;margin-bottom:7px;color:inherit;cursor:pointer"><input type="checkbox" data-c="paint" style="margin:0;accent-color:var(--acc)"><span>Colour from picture</span></label>'+
    '<div data-note style="font-size:10.5px;color:#aab3bf;margin:0 0 8px;line-height:1.35"></div><div style="display:flex;gap:6px;justify-content:flex-end"><button data-x="close" style="padding:3px 12px">Close</button><button data-x="fit" style="padding:3px 12px">Fit</button></div></div>';
+  f.addEventListener('change',e=>{const c=e.target.dataset.c;if(c)FIT[c]=e.target.checked?1:0});
   $('#vps').appendChild(f);const sync=()=>f.querySelectorAll('[data-k]').forEach(i=>{i.value=FIT[i.dataset.k];f.querySelector('[data-v="'+i.dataset.k+'"]').textContent=FIT[i.dataset.k]});
   f.addEventListener('input',e=>{const k=e.target.dataset.k;if(k){FIT[k]=+e.target.value;sync()}});f.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.x==='close')f.hidden=true;else if(b.dataset.x==='fit')fitRotoRun()});
   f.querySelector('.fh').addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;const r=f.getBoundingClientRect(),pr=f.offsetParent.getBoundingClientRect(),ox=e.clientX-r.left,oy=e.clientY-r.top;
    const mv=ev=>{f.style.left=Math.max(0,ev.clientX-pr.left-ox)+'px';f.style.top=Math.max(0,ev.clientY-pr.top-oy)+'px'},up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up)};addEventListener('pointermove',mv);addEventListener('pointerup',up)});sync()}
  /* rough shapes get lines added, spread evenly and straightened; a painted (detailed) model keeps its own lines unless you ask */
- {const T=new Set(osel);if(objs[sel])T.add(objs[sel]);const painted=[...T].some(o=>o&&o.fc&&Object.keys(o.fc).length>0),kind=painted?'d':'r';
-  if(FIT._kind!==kind){FIT._kind=kind;FIT.detail=painted?0:20;FIT.even=painted?0:1;FIT.straight=painted?0:1}
+ {const T=new Set(osel);if(objs[sel])T.add(objs[sel]);const painted=[...T].some(o=>o&&o.fc&&Object.keys(o.fc).length>0&&!FIT._made.has(fitPaintSig(o.fc))),kind=painted?'d':'r';
+  if(FIT._kind!==kind){FIT._kind=kind;FIT.detail=painted?0:20;FIT.even=painted?0:1;FIT.straight=painted?0:1;FIT.snap=painted?0:1}
+  if(FIT._pk!==kind){FIT._pk=kind;FIT.paint=painted?0:1}
   f.querySelectorAll('[data-k]').forEach(i=>{i.value=FIT[i.dataset.k];f.querySelector('[data-v="'+i.dataset.k+'"]').textContent=FIT[i.dataset.k]});
-  f.querySelector('[data-note]').textContent=(painted?'This model is painted, so Lines, Even spacing and Straighten start at 0 (they would rearrange its lines). ':'')+'Use a Front, Side or Top window. Each selected object is fitted as the whole outline of the part of the picture it covers; parts further away than Reach are left alone. Fit the front first, then the side.'}
+  f.querySelector('[data-note]').textContent=(painted?'This model is painted, so Lines, Even spacing, Straighten and Follow picture lines start at 0 (they would rearrange its lines). ':'')+'Use a Front, Side or Top window. Each selected object is fitted as the whole outline of the part of the picture it covers; parts further away than Reach are left alone. If this window shows a front and a side picture, one press fits both: each object takes its lengthwise lines from the picture it looks longest in, and only its widths from the other.'}
+ f.querySelectorAll('[data-c]').forEach(i=>{i.checked=FIT[i.dataset.c]>0});
+ if(FIT._kind==='d')f.querySelector('[data-note]').textContent+=' Colour from picture starts off too, so your own colours are kept.';
  f.hidden=false}
-function fitRotoRun(){toast('Fitting to the picture…');const r=fitRoto();if(!r)return;toast('Fitted '+r.objects+' object'+(r.objects>1?'s':'')+' to the picture: outline off by '+(r.before*100).toFixed(1)+'% before, '+(r.after*100).toFixed(1)+'% now'+(r.lines?', '+r.lines+' loop'+(r.lines>1?'s':'')+' added':'')+(r.skipped?' ('+r.skipped+' seen end-on in this window '+(r.skipped>1?'were':'was')+' left alone)':'')+'. Ctrl+Z undoes it.',9000)}
+function fitRotoRun(){toast('Fitting to the picture…');const r=fitRoto();if(!r||r.same)return;toast('Fitted '+r.objects+' object'+(r.objects>1?'s':'')+' to the '+(r.both?'front and side pictures':'picture')+': outline off by '+(r.before*100).toFixed(1)+'% before, '+(r.after*100).toFixed(1)+'% now'+(r.lines?', '+r.lines+' loop'+(r.lines>1?'s':'')+' added':'')+(r.snapped?', '+r.snapped+' line'+(r.snapped>1?'s':'')+' put on the picture\'s own lines':'')+(r.skipped?' ('+r.skipped+' seen end-on in this window '+(r.skipped>1?'were':'was')+' left alone)':'')+'. Ctrl+Z undoes it.',9000)}
 function rotoToggleEdit(){const s=ROTO[rotoPlane()];if(!s){toast('Load a rotoscope image first.');return}if(!rotoEdit&&!s.vis)s.vis=true;rotoEdit=!rotoEdit;rotoSync();draw();if(rotoEdit)toast('Drag the image to move it, drag a yellow corner to scale it. Zooming and rotating the scene never move it.')}
 function rotoVis(){const s=ROTO[rotoPlane()];if(!s)return;s.vis=!s.vis;if(!s.vis)rotoEdit=false;rotoSync();draw()}
 /* Scale rotoscope: makes every rotoscope image the same size as the one in the window you are working in, so the front and side views line up for modeling.
@@ -1595,7 +1794,7 @@ document.addEventListener('click',e=>{const t=e.target,d=t.dataset,o=objs[sel];
  else if(d.dn&&+d.dn<o.nodes.length-1){const i=+d.dn;[o.nodes[i+1],o.nodes[i]]=[o.nodes[i],o.nodes[i+1]];dirtyFrom(o,i);all()}});
 document.addEventListener('input',e=>{const t=e.target,d=t.dataset,o=objs[sel];if(!o)return;
  if(d.on!==undefined){keepFaceData(o,()=>{o.nodes[+d.on].on=t.checked;dirtyFrom(o,+d.on)});all()}
- else if(d.k){const i=+d.i;keepFaceData(o,()=>{o.nodes[i].p[d.k]=+t.value;dirtyFrom(o,i)});t.nextElementSibling.value=t.value;draw()}
+ else if(d.k&&d.i!==undefined){const i=+d.i;keepFaceData(o,()=>{o.nodes[i].p[d.k]=+t.value;dirtyFrom(o,i)});t.nextElementSibling.value=t.value;draw()}
  else if(d.nk!==undefined){const i=+d.nk,nn=o.nodes[i],spec=nn&&TY[nn.type].p[d.kk];let v=parseFloat(t.value);if(!spec||!isFinite(v))return;
   v=Math.max(spec[1],Math.min(d.kk==='res'?64:spec[2],v));if(spec[3]>=1)v=Math.round(v);keepFaceData(o,()=>{nn.p[d.kk]=v;dirtyFrom(o,i)});
   const sl=t.parentElement.querySelector('input[type=range]');if(sl)sl.value=v;dirtyFrom(o,i);draw()}
