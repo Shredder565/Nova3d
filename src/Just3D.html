@@ -890,7 +890,7 @@ function gpuPolys(polys,acc){const A=hexRgb(acc).map(v=>v/255);
   if(fill){let c;if(m===2)c=[6/255,6/255,6/255,al];else{const C=hexRgb(fcol(o,p.fi)),f=(.3+.7*p.sh)*(isel?1:.88);c=[Math.min(1,C[0]*f/255),Math.min(1,C[1]*f/255),Math.min(1,C[2]*f/255),al]}
    if(editMode&&sub==='face'&&p.oi===sel&&selPts.has(p.fi))c=[c[0]*.4+A[0]*.6,c[1]*.4+A[1]*.6,c[2]*.4+A[2]*.6,al];GP.tri(p.pts,p.zs,c,p.tri)}
   else if(editMode&&m===2&&sub==='face'&&p.oi===sel&&selPts.has(p.fi))GP.tri(p.pts,p.zs,[A[0],A[1],A[2],.45*al],p.tri);
-  if(p.sk&&fill&&m<2&&!(editMode&&sub==='face'&&p.oi===sel&&selPts.has(p.fi))&&skinPush(p,(.3+.7*p.sh)*(isel?1:.88),al))GP.T.length=t0;
+  if(p.sk&&fill&&m<2&&!(editMode&&sub==='face'&&p.oi===sel&&selPts.has(p.fi)))skinPush(p,isel,al,t0);
   if(wire){const c=isel?[A[0],A[1],A[2],al]:[.63,.67,.72,.55*al],n=p.pts.length;for(let i=0;i<n;i++){const j=(i+1)%n;GP.line(p.pts[i],p.zs[i],p.pts[j],p.zs[j],c)}}}}
 /* ---- big models: a mesh with many faces is kept on the graphics card as ready-made triangles and moved/projected by the card itself, so turning the view stays fast. Used for plain viewing and moving (Object mode, shaded); editing, drawing and cutting tools on it fall back to the normal path. ---- */
 const HEAVY_MIN=60000;
@@ -992,7 +992,7 @@ function gpuFlush(W,H,dpr){const gl=GL.gl,vp=hexRgb(getComputedStyle(document.do
  gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.bindBuffer(gl.ARRAY_BUFFER,GL.vbo);
  gl.enableVertexAttribArray(0);gl.enableVertexAttribArray(1);gl.vertexAttribPointer(0,3,gl.FLOAT,false,28,0);gl.vertexAttribPointer(1,4,gl.FLOAT,false,28,12);
  if(GP.T.length){gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1,1);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(GP.T),gl.DYNAMIC_DRAW);gl.drawArrays(gl.TRIANGLES,0,GP.T.length/7);gl.disable(gl.POLYGON_OFFSET_FILL)}
- if(GP.S&&GP.S.size)gpuSkin(gl,W,H);
+ if(GP.S&&GP.S.length)gpuSkin(gl,W,H);
  if(GP.L.length){gl.depthMask(false);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(GP.L),gl.DYNAMIC_DRAW);gl.drawArrays(gl.LINES,0,GP.L.length/7);gl.depthMask(true)}}
 function setGpu(on){if(!on&&GL&&!GL.lost){let big=0;try{objs.forEach(o=>{big=Math.max(big,evaluate(o).f.length)})}catch(e){}if(big>=HEAVY_MIN){toast('Graphics card rendering stays on: this model has '+big.toLocaleString()+' polygons, and drawing that many on the processor would take many seconds for every change.');return}}
  if(on&&!GL){initGL();if(!GL){toast('No graphics card rendering is available in this browser. Using the CPU.');on=false}}if(on)VW.forEach((w,i)=>{if(i!==curV&&!w.GL)w.GL=undefined});gpuOn=on;const b=document.getElementById('gpub');if(b){b.classList.toggle('on',gpuOn&&!!GL&&!GL.lost);b.textContent=gpuOn&&GL?'GPU: On':'GPU: Off';b.title=GL?'Graphics card rendering ('+gpuName+'). Click to switch to CPU rendering.':'No graphics card rendering available here; using the CPU.'}draw()}
@@ -1040,7 +1040,7 @@ function rotoLoad(file,plane){const url=URL.createObjectURL(file),im=new Image()
    3. Slices are spread evenly along the fitted outline, and loops that run across the object are made straight.
    4. If the object has too few lines to follow the drawing, whole edge loops are added first, always through the middle of the widest bands, so the grid stays even.
    Only the two directions seen in that window change: the depth stays as modelled. One undo step. */
-const FIT={strength:1,reach:.25,detail:20,even:1,straight:1,thin:.13,snap:1};
+const FIT={strength:1,reach:.25,detail:28,even:1,straight:1,thin:.13,snap:1};
 FIT.paint=1;/* colour from picture: 1 = the fitted faces take the picture's colours */
 FIT.skin=1;/* picture skin: 1 = the fitted objects are shown with the pictures laid over them */
 function inv3(M){const[a,b,c]=M[0],[d,e,f]=M[1],[g,h,i]=M[2],A=e*i-f*h,B=-(d*i-f*g),C=d*h-e*g,det=a*A+b*B+c*C;if(Math.abs(det)<1e-12)return null;const k=1/det;
@@ -1112,6 +1112,11 @@ function fitRotoView(opt,ctl){opt=Object.assign({},FIT,opt||{});ctl=ctl||{};cons
  const endOn=o=>{const m=evaluate(o),W=worldPts(o,m);let d0=1e9,d1=-1e9,a0=1e9,a1=-1e9,b0=1e9,b1=-1e9;m.f.forEach(f=>f.forEach(i=>{const w=W[i],d=w[0]*Nn[0]+w[1]*Nn[1]+w[2]*Nn[2],a=w[0]*U[0]+w[1]*U[1]+w[2]*U[2],b=w[0]*V[0]+w[1]*V[1]+w[2]*V[2];d0=Math.min(d0,d);d1=Math.max(d1,d);a0=Math.min(a0,a);a1=Math.max(a1,a);b0=Math.min(b0,b);b1=Math.max(b1,b)}));return d1-d0>2.2*Math.max(a1-a0,b1-b0)};
  const maskOf=o=>{const m=evaluate(o),I=worldPts(o,m).map(w=>toImg(P(w[0],w[1],w[2]))),c=document.createElement('canvas');c.width=MW;c.height=MH;const g=c.getContext('2d');g.fillStyle='#fff';g.strokeStyle='#fff';g.lineWidth=.6;
   m.f.forEach(f=>{g.beginPath();f.forEach((i,k)=>{const p=I[i];k?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1])});g.closePath();g.fill();g.stroke()});const od=g.getImageData(0,0,MW,MH).data,M=new Uint8Array(MW*MH);let n=0;for(let i=0;i<MW*MH;i++){M[i]=od[i*4+3]>100?1:0;n+=M[i]}M.n=n;return M};
+ /* the same mask, cut to the object's box (x,y,w,h inside the picture): what the shares and the probe use */
+ const maskBox=o=>{const m=evaluate(o),I=worldPts(o,m).map(w=>toImg(P(w[0],w[1],w[2])));let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;m.f.forEach(f=>f.forEach(i=>{const p=I[i];if(p[0]<x0)x0=p[0];if(p[0]>x1)x1=p[0];if(p[1]<y0)y0=p[1];if(p[1]>y1)y1=p[1]}));
+  x0=Math.max(0,Math.floor(x0)-2);y0=Math.max(0,Math.floor(y0)-2);x1=Math.min(MW-1,Math.ceil(x1)+2);y1=Math.min(MH-1,Math.ceil(y1)+2);const w=x1-x0+1,h=y1-y0+1;if(!(w>0&&h>0))return{x:0,y:0,w:0,h:0,a:new Uint8Array(0),n:0};
+  const c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d');g.fillStyle='#fff';g.strokeStyle='#fff';g.lineWidth=.6;
+  m.f.forEach(f=>{g.beginPath();f.forEach((i,k)=>{const p=I[i];k?g.lineTo(p[0]-x0,p[1]-y0):g.moveTo(p[0]-x0,p[1]-y0)});g.closePath();g.fill();g.stroke()});const od=g.getImageData(0,0,w,h).data,a=new Uint8Array(w*h);let n=0;for(let i=0;i<w*h;i++){a[i]=od[i*4+3]>100?1:0;n+=a[i]}return{x:x0,y:y0,w,h,a,n}};
  /* ---- 4. add lines first, so the object has enough of them to follow the drawing: always whole loops through the middle of the widest bands ---- */
  const refine=o=>{if(!(opt.detail>0))return 0;let node=null,added=0;
   for(let it=0;it<8;it++){const m=evaluate(o);if(m.f.length*2>24000)break;const Mo=MoOf(o),W=m.v.map(v=>mulv(Mo,v)),mn=[1e9,1e9,1e9],mx=[-1e9,-1e9,-1e9];
@@ -1120,18 +1125,20 @@ function fitRotoView(opt,ctl){opt=Object.assign({},FIT,opt||{});ctl=ctl||{};cons
    m.f.forEach(f=>{if(f.length!==4)return;for(let k=0;k<4;k++){const a=f[k],b=f[(k+1)%4],ca=c[a],cb=c[b];if(ca===cb||seen.has(ek(ca,cb)))continue;const r=ringOf(m,a,b);if(!r){seen.add(ek(ca,cb));continue}
      let len=0,cnt=0;const d=[0,0,0];r.R.forEach(([x,y],key)=>{seen.add(key);const p=W[x],q=W[y];if(!p||!q)return;const e=[q[0]-p[0],q[1]-p[1],q[2]-p[2]];len+=Math.hypot(e[0],e[1],e[2]);cnt++;
       d[0]+=Math.abs(e[0]*U[0]+e[1]*U[1]+e[2]*U[2]);d[1]+=Math.abs(e[0]*V[0]+e[1]*V[1]+e[2]*V[2]);d[2]+=Math.abs(e[0]*Nn[0]+e[1]*Nn[1]+e[2]*Nn[2])});
-     if(cnt<3)continue;const cl=d[0]>=d[1]&&d[0]>=d[2]?0:d[1]>=d[2]?1:2,F2=fam[cl];F2.n++;F2.len+=len/cnt;F2.rings.push({e:[a,b],len:len/cnt})}});
+     if(cnt<3)continue;const cl=d[0]>=d[1]&&d[0]>=d[2]?0:d[1]>=d[2]?1:2,F2=fam[cl];F2.n++;F2.len+=len/cnt;F2.rings.push({e:[a,b],len:len/cnt,d:[d[0]/cnt,d[1]/cnt,d[2]/cnt]})}});
    let best=null;fam.forEach(F2=>{if(F2.n&&(!best||F2.len/F2.n>best.len/best.n))best=F2});if(!best||!(best.len/best.n>1.3*h))break;
    const cuts=best.rings.filter(r=>r.len>h).map(r=>r.e);if(!cuts.length)break;
+   /* a band of another family that leans (the one under a blunt, sloping shoulder end) is cut too when it reaches further than the spacing along this direction */
+   if(opt.lean!==0){const bi=fam.indexOf(best),ti=o._fitSize&&o._fitSize.horiz?0:1;/* only when the cross loops are the ones being added */if(bi===ti)fam.forEach(F2=>{if(F2!==best)F2.rings.forEach(r=>{if(r.d[bi]>1.25*h)cuts.push(r.e)})})}
    if(!node){node=mk('AddLines');node.pairs=[];placeNode(o,node)}cuts.forEach(e=>node.pairs.push(e));report.lines+=cuts.length;added+=cuts.length;dirtyFrom(o,o.nodes.indexOf(node))}return added};
  /* ---- 1. share the drawing between the selected objects ---- */
- let OWN=null,GRP=L.map((_,j)=>j);
- const voronoi=()=>{const Ms=L.map(maskOf),ord=L.map((_,j)=>j).sort((a,b)=>Ms[a].n-Ms[b].n),own=new Int16Array(MW*MH).fill(-1),q=[];
+ let OWN=null,GRP=L.map((_,j)=>j),fresh=0;
+ const voronoi=()=>{const Ms=L.map(maskBox),ord=L.map((_,j)=>j).sort((a,b)=>Ms[a].n-Ms[b].n),own=new Int16Array(MW*MH).fill(-1),q=[];
   /* objects that cover the same part of the picture (left and right leg seen from the side) share it */
   GRP=L.map((_,j)=>j);const root=j=>{while(GRP[j]!==j)j=GRP[j]=GRP[GRP[j]];return j};
-  for(let a=0;a<L.length;a++)for(let b=a+1;b<L.length;b++){let n=0;const A2=Ms[a],B2=Ms[b];for(let i=0;i<A2.length;i++)n+=A2[i]&B2[i];if(n>.6*Math.max(Ms[a].n,Ms[b].n))GRP[root(b)]=root(a)}
+  for(let a=0;a<L.length;a++)for(let b=a+1;b<L.length;b++){let n=0;const A2=Ms[a],B2=Ms[b],u0=Math.max(A2.x,B2.x),u1=Math.min(A2.x+A2.w,B2.x+B2.w),v0=Math.max(A2.y,B2.y),v1=Math.min(A2.y+A2.h,B2.y+B2.h);for(let y=v0;y<v1;y++)for(let x=u0;x<u1;x++)n+=A2.a[(y-A2.y)*A2.w+x-A2.x]&B2.a[(y-B2.y)*B2.w+x-B2.x];if(n>.6*Math.max(Ms[a].n,Ms[b].n))GRP[root(b)]=root(a)}
   GRP=GRP.map((_,j)=>root(j));
-  ord.forEach(j=>{const M=Ms[j],gj=GRP[j];for(let i=0;i<MW*MH;i++)if(M[i]&&own[i]<0&&FM.F[i]){own[i]=gj;q.push(i)}});
+  ord.forEach(j=>{const M=Ms[j],gj=GRP[j];for(let y=0;y<M.h;y++)for(let x=0;x<M.w;x++){const i=(y+M.y)*MW+x+M.x;if(M.a[y*M.w+x]&&own[i]<0&&FM.F[i]){own[i]=gj;q.push(i)}}});
   for(let h=0;h<q.length;h++){const i=q[h],x=i%MW,y=(i-x)/MW,j=own[i];for(const n of[x>0?i-1:-1,x<MW-1?i+1:-1,y>0?i-MW:-1,y<MH-1?i+MW:-1])if(n>=0&&own[n]<0&&FM.F[n]){own[n]=j;q.push(n)}}OWN=own};
  /* ---- 2 + 3. fit one object, slice by slice ---- */
  const fitOne=(o,apply)=>{const KEEP=roleOf(o)==='keep';const en=ensureEdit(o);evaluate(o);const m=en.out,rp=en.rep||weldRep(m),Rp=i=>rp[i]>=0?rp[i]:i,Mo=MoOf(o),Mi=inv3(Mo);if(!Mi||!m.f.length)return null;
@@ -1198,9 +1205,22 @@ function fitRotoView(opt,ctl){opt=Object.assign({},FIT,opt||{});ctl=ctl||{};cons
    const k=Math.max(0,Math.min(nO-1,Math.round((top?.12:.88)*(nO-1)))),a=oL[k],b=oR[k],dj=[];
    for(let j=0;j<7;j++){const s=Math.round(a+(b-a)*(.2+.6*j/6));for(let d=0;d<=reachT;d++){const t=top?ref-1-d:ref+d;if(!tgF(s,t))break;const w=ownAt(s,t);if(w>=0&&w!==me){dj.push(d);break}}}
    /* which ends are joints is settled once per fit, like the outline that counts (the shares are not redone between passes) */
-   if(J[i]===undefined){J[i]=0;if(e0!==ref)return e0;if(dj.length<5)return ref;
-    /* an end that lies inside a smaller object (the body's top inside the head and neck: smaller objects own their pixels) is left as it is */
-    const nz=Math.max(3,Math.round(.05*nO));let n=0,m2=0;for(let q=0;q<nz&&q<nO;q++){const kk=top?q:nO-1-q;for(let s=Math.round(oL[kk]);s<oR[kk];s++){n++;const w=ownAt(s,O0+kk);if(w>=0&&w!==me)m2++}}if(m2>.5*n)return ref;J[i]=1}
+   /* an end that lies inside smaller objects (smaller objects own their pixels) cannot be seen in this picture. Going in from the end, slice by slice:
+      - if the smaller object is soon left behind altogether (within an eighth of the length: a leg's end standing in the foot), the end is a joint: it pulls back
+        onto that object and ends blunt;
+      - if the drawing comes to show the object itself on BOTH sides of them (the shoulder line beside the head and neck on a body's top), they are embedded in
+        the end: it is left as it is here, and how deep it is hidden is noted. In the other picture that hidden stretch keeps clear of the smaller objects (see
+        'hidden stretch' below), so the body's top stays behind the neck and head instead of rising in front of the chin.
+      Judged once the shares are fresh (the rough head is smaller than the drawn one). */
+   const hidDepth=()=>{const BG=FS.BG[i],dl=Math.max(3,.04*FS.w),lim=Math.min(reachT,nO*.4);let df=-1;for(let d=0;d<=lim;d++){const kk=top?d:nO-1-d,t=O0+kk,c=Math.round((oL[kk]+oR[kk])/2);if(!tgF(c,t))continue;let x=c,y=c;while(tgF(x-1,t))x--;while(tgF(y+1,t))y++;
+     let c0=1e9,c1=-1e9;for(let s=x;s<=y;s++)if(BG.has(ownAt(s,t))){if(s<c0)c0=s;c1=s}if(c1<c0){if(df<0||d<=.12*nO)return[d,1];break}if(df<0&&c0-x>=dl&&y-c1>=dl)df=d}return df<0?[0,0]:[df,0]};
+   const noteHid=d=>{const c0=horiz?cx0:cy0,av=toWorld(horiz?1:0,horiz?0:1),al=Math.hypot(av[0],av[1],av[2])||1,t00=toImg(p0)[horiz?0:1],r0=top?O0:O1+1-d,r1=top?O0+d:O1+1;(FS.hid||(FS.hid=[]))[i]=d<2?null:{ax:av.map(x=>x/al),a:(r0+c0-t00)*al,b:(r1+c0-t00)*al}};
+   if(J[i]===4)return ref;/* (the hidden stretch is noted once and kept) */
+   if(J[i]===2){JN[i]=1;const h=hidDepth(),pb=h[1]?Math.max(0,h[0]-2):0;return top?ref+pb:ref-pb}
+   if(J[i]===undefined||J[i]===3){J[i]=0;if(e0!==ref)return e0;
+    const nz=Math.max(3,Math.round(.05*nO)),BG=new Set();let n=0,m2=0;for(let q=0;q<nz&&q<nO;q++){const kk=top?q:nO-1-q;for(let s=Math.round(oL[kk]);s<oR[kk];s++){n++;const w=ownAt(s,O0+kk);if(w>=0&&w!==me){m2++;BG.add(w)}}}
+    if(m2>.5*n){if(opt.bury===0)return ref;if(!fresh){J[i]=3;return ref}(FS.BG||(FS.BG=[]))[i]=BG;const h=hidDepth();if(h[1]){if(h[0]<2)return ref;J[i]=2;JN[i]=1;return top?ref+h[0]-2:ref-h[0]+2}J[i]=4;noteHid(h[0]);return ref}
+    if(dj.length<5)return ref;J[i]=1}
    JN[i]=1;if(dj.length<3)return ref;dj.sort((x,y)=>x-y);const dm=dj[dj.length>>1],m=Math.round(Math.min(reachT,dm<1?0:2*dm+Math.max(2,.04*FS.w)));return m<2?ref:top?ref-m:ref+m};
   const T0=ends(true),T1=ends(false),nT=T1-T0;if(nT<4)return null;
   /* the drawing's outline, slice by slice */
@@ -1210,14 +1230,37 @@ function fitRotoView(opt,ctl){opt=Object.assign({},FIT,opt||{});ctl=ctl||{};cons
    /* the stretch of the drawing this slice of the object lies on: its two ends are the outline, where they count */
    rowsT[k]={Ls,Rs};if(best){if(okV(best[0],t))tl[k]=best[0];if(okV(best[1]-1,t))tr[k]=best[1]}}
   /* next to a slice with no outline in reach, drop the slices where the outline is still running out towards it (the root of an arm or a tail) */
-  const peel=(A2,sg)=>{const gone=[];for(let k=0;k<nT;k++)if(isNaN(A2[k]))gone.push(k);const lim2=Math.ceil(reach*2);
+  /* how far beyond the object's edge on slice k another selected object's share begins, going outward inside the drawing (-1: it does not): such a slice has no
+     outline because a modelled neighbour covers it (the leg over the foot's instep, an arm at the body's side), not because something unmodelled hangs there */
+  const nbD=(k,left)=>{const t=T0+k,kk=Math.max(0,Math.min(nO-1,t-O0)),e=left?oL[kk]-1:oR[kk],lim=Math.ceil(reach*2);for(let d=0;d<=lim;d++){const s=left?e-d:e+d;if(!tgF(s,t))return -1;const w=ownAt(s,t);if(w>=0&&w!==me)return d}return -1};
+  /* which slices are covered by a neighbour is settled once (with fresh shares) and kept, like the outline that counts: the shares shift a little every time
+     they are made, and the answer must not flip from pass to pass or press to press */
+  const isNb=(k,left)=>{const NB=FS.NB||(FS.NB={}),key=left?'L':'R',c0t=horiz?cx0:cy0;if(!NB[key]&&fresh){const S=NB[key]=new Set();for(let q=0;q<nT;q++)if(nbD(q,left)>=0)S.add(T0+q+c0t)}return NB[key]?NB[key].has(T0+k+c0t):nbD(k,left)>=0};
+  const peel=(A2,sg)=>{const gone=[];for(let k=0;k<nT;k++)if(isNaN(A2[k])&&(opt.nbgap===0||!isNb(k,sg<0)))gone.push(k);const lim2=Math.ceil(reach*2);
    gone.forEach(k0=>{for(const dir of[-1,1]){let k=k0+dir,n=0;while(k>0&&k<nT-1&&n<lim2&&!isNaN(A2[k])&&!isNaN(A2[k+dir])&&(A2[k]-A2[k+dir])*sg>.6){A2[k]=NaN;k+=dir;n++}}})};
-  peel(tl,-1);peel(tr,1);
+  /* a jump: between two neighbouring slices the outline leaps by more than about a third of the object's width (at the thumb the hand's edge leaps from the
+     thumb's root to the fingers). The further-out side is something attached that ends there: its slices are dropped while the outline still runs out towards
+     the jump, and the gap is then bridged like any other, so the edge has no notch */
+  const jump=(A2,sg)=>{const tj=Math.max(4,.3*FS.w),lim2=Math.ceil(reach*2);for(let k=0;k<nT-1;k++){const a=A2[k],b=A2[k+1];if(isNaN(a)||isNaN(b)||Math.abs(b-a)<=tj)continue;const dir=(b-a)*sg>0?1:-1;let q=dir>0?k+1:k,n=0;
+    while(q>1&&q<nT-2&&n<lim2&&!isNaN(A2[q])&&!isNaN(A2[q+2*dir])&&(A2[q]-A2[q+2*dir])*sg>=1){A2[q]=NaN;q+=dir;n++}}};
+  peel(tl,-1);peel(tr,1);if(opt.jump!==0){jump(tl,-1);jump(tr,1)}
   /* a short stretch of outline that sits well outside the outline on both sides of it is something attached (a bandana tail, a fin), not the object */
   const isle=(A2,sg)=>{const tau=Math.max(3,.08*FS.w);let k=0;const segs=[];while(k<nT){if(isNaN(A2[k])){k++;continue}let b=k;while(b+1<nT&&!isNaN(A2[b+1]))b++;segs.push([k,b]);k=b+1}
    for(let i=1;i<segs.length-1;i++){const[a,b]=segs[i];if(b-a+1>.12*nT)continue;const pv=A2[segs[i-1][1]],nv=A2[segs[i+1][0]];let inner=-1e9;for(let q=a;q<=b;q++)inner=Math.max(inner,-A2[q]*sg);/* least outward value of the stretch */
     if(-inner-Math.max(pv*sg,nv*sg)>tau){for(let q=a;q<=b;q++)A2[q]=NaN;segs.splice(i,1);i--}}};
   isle(tl,-1);isle(tr,1);
+  /* an edge that lies OUTSIDE the drawing where no outline counts (the rough shape is fatter than the drawing there, further than the typical gap) comes in to the
+     drawing's edge on that slice, within Reach: sticking out of the drawing is never right, whoever's outline it is */
+  if(opt.trim!==0)for(let k=0;k<nT;k++){if(!isNaN(tl[k])&&!isNaN(tr[k]))continue;const t=T0+k,kk=Math.max(0,Math.min(nO-1,t-O0)),a0=oL[kk],b0=oR[kk];let prev=0,st=0,best=null,bo=0;
+   for(let s=0;s<=ws;s++){const v=s<ws?tgF(s,t):0;if(v&&!prev)st=s;else if(!v&&prev){const ov=Math.min(s,b0)-Math.max(st,a0);if(ov>bo){bo=ov;best=[st,s]}}prev=v}
+   if(best){if(isNaN(tl[k])&&best[0]>a0&&best[0]-a0<=reach)tl[k]=best[0];if(isNaN(tr[k])&&best[1]<b0&&b0-best[1]<=reach)tr[k]=best[1]}}
+  /* hidden stretch: in the picture that leads this object, part of an end is hidden behind smaller objects (noted there as FS.hid, in scene units along the
+     object). Here, on those slices, the object's edge steps back until it is clear of the smaller objects (and of the background): the body's top becomes the
+     top of the shell behind the neck, not a dome through the neck and chin */
+  {const LF2=KEEP&&ctl.lead&&ctl.lead.get(o),hid=LF2&&LF2.hid;if(hid&&opt.bury!==0){const c0=horiz?cx0:cy0,av=toWorld(horiz?1:0,horiz?0:1),al=Math.hypot(av[0],av[1],av[2])||1,t00=toImg(p0)[horiz?0:1],lim=Math.ceil(reach*2.5);
+    hid.forEach(z=>{if(!z)return;const sg=(z.ax[0]*av[0]+z.ax[1]*av[1]+z.ax[2]*av[2])/al;if(Math.abs(sg)<.99)return;const q0=z.a*sg/al+t00-c0,q1=z.b*sg/al+t00-c0,k0=Math.max(0,Math.round(Math.min(q0,q1))-T0),k1=Math.min(nT,Math.round(Math.max(q0,q1))-T0);
+     for(let k=k0;k<k1;k++){const t=T0+k,kk=t-O0;if(kk<0||kk>=nO)continue;const mine=s=>tgF(s,t)&&!(ownAt(s,t)>=0&&ownAt(s,t)!==me);let x=oL[kk],y=oR[kk]-1,n=0;while(n<lim&&x<y&&!mine(x)){x++;n++}n=0;while(n<lim&&y>x&&!mine(y)){y--;n++}
+      if(mine(x)&&mine(y)&&y-x>=2){if(x>oL[kk])tl[k]=x;if(y<oR[kk]-1)tr[k]=y+1}}})}}
   const rawL=tl.slice(),rawR=tr.slice();
   const fill=A2=>{let last=-1;for(let k=0;k<nT;k++){if(isNaN(A2[k]))continue;if(last<0)for(let j=0;j<k;j++)A2[j]=A2[k];else for(let j=last+1;j<k;j++)A2[j]=A2[last]+(A2[k]-A2[last])*(j-last)/(k-last);last=k}if(last<0)return false;for(let j=last+1;j<nT;j++)A2[j]=A2[last];return true};
   /* slices where the drawing has no outline within reach (an arm, a tail you haven't modelled): keep the object's own outline there, carried along by the slices next to it */
@@ -1230,6 +1273,13 @@ function fitRotoView(opt,ctl){opt=Object.assign({},FIT,opt||{});ctl=ctl||{};cons
    {let f0=-1,f1=-1;for(let k=0;k<nT;k++)if(!isNaN(A2[k])){if(f0<0)f0=k;f1=k}
     const hold=(k0,dir)=>{const v=A2[k0],s=Math.round(v)-(left?0:1);let j=k0+dir,q=k0;for(;j>=0&&j<nT;j+=dir){if(!tgF(s,T0+j))break;off[j]=v-ownEdge(j,left);q=j}for(;j>=0&&j<nT;j+=dir)off[j]=fade(off[q],Math.abs(j-q))};
     if(JN[0]&&f0>0)hold(f0,-1);if(JN[1]&&f1<nT-1)hold(f1,1)}
+   /* slices whose outline a selected neighbour covers: the edge goes out to where the neighbour's share begins, if that is further out than the carried offset
+      (a foot's top rises to the leg standing on it; a body's side that already reaches into the arm stays as carried).
+      Where the neighbour's share begins is settled once (with fresh shares) and kept, like the outline that counts: shares shift a little every time they are
+      made, and an edge that followed them would move on every pass and press. */
+   if(opt.sidej!==0&&!KEEP){const c0t=horiz?cx0:cy0,c0s=horiz?cy0:cx0,SJ=FS.SJ||(FS.SJ={}),key=left?'L':'R';
+    if(!SJ[key]&&fresh){const M=SJ[key]=new Map();for(let k=0;k<nT;k++)if(isNaN(A2[k])){const d=nbD(k,left);if(d>0&&d<=reach)M.set(T0+k+c0t,ownEdge(k,left)+(left?-d:d)+c0s)}}
+    if(SJ[key])for(let k=0;k<nT;k++)if(isNaN(A2[k])){const q=SJ[key].get(T0+k+c0t);if(q!==undefined){const c=q-c0s-ownEdge(k,left);if(left?c<off[k]:c>off[k])off[k]=c}}}
    for(let k=0;k<nT;k++)if(isNaN(A2[k]))A2[k]=ownEdge(k,left)+off[k];return true};
   {const b1=bridge(tl,true),b2=bridge(tr,false);if(!b1&&!b2&&T0===O0&&T1===O1+1)return{err:0}}
   const med=(A2,w)=>{const B=A2.slice(),h=w>>1,buf=[];for(let k=0;k<A2.length;k++){buf.length=0;for(let j=-h;j<=h;j++)buf.push(A2[Math.max(0,Math.min(A2.length-1,k+j))]);buf.sort((a,b)=>a-b);B[k]=buf[h]}return B};
@@ -1246,7 +1296,13 @@ function fitRotoView(opt,ctl){opt=Object.assign({},FIT,opt||{});ctl=ctl||{};cons
    if(ks.length>=8){const line=Y=>{let n=ks.length,sx=0,sy=0,sxx=0,sxy=0;for(let i=0;i<n;i++){sx+=ks[i];sy+=Y[i];sxx+=ks[i]*ks[i];sxy+=ks[i]*Y[i]}const d=n*sxx-sx*sx,m=d>1e-9?(n*sxy-sx*sy)/d:0;return[(sy-m*sx)/n,m]},l1=line(cO),l2=line(cT),
      pc=(A2,f)=>{const q=A2.slice().sort((x,y)=>x-y);return q[Math.max(0,Math.min(q.length-1,Math.round(f*(q.length-1))))]},c1=k=>l1[0]+l1[1]*k,c2=k=>l2[0]+l2[1]*k,
      wO=pc(ks.map(k=>oR[k]-c1(k)),.9)-pc(ks.map(k=>oL[k]-c1(k)),.1),wT2=pc(ks.map((k,i)=>ER[i]-c2(k)),.9)-pc(ks.map((k,i)=>EL[i]-c2(k)),.1),b=wO>2&&wT2>2?Math.max(.6,Math.min(1.6,wT2/wO)):1;
-    for(let k=0;k<nT;k++){const kk=Math.max(0,Math.min(nO-1,T0+k-O0));tlS[k]=c2(kk)+b*(ownEdge(k,true)-c1(kk));trS[k]=c2(kk)+b*(ownEdge(k,false)-c1(kk))}}
+    /* the middle line and the width then follow the share slice by slice, but only their slow changes: both are smoothed over a fifth of the object's length,
+       and the width may change by no more than a factor 2.2 (a boot seen from the front: narrow ankle at the top, leaning toes at the bottom) */
+    if(opt.taper!==0){const dC=new Float32Array(nO).fill(NaN),rW=new Float32Array(nO).fill(NaN);ks.forEach((k,i)=>{dC[k]=cT[i]-cO[i];rW[k]=Math.max(.45,Math.min(2.2,(ER[i]-EL[i])/(oR[k]-oL[k])))});
+     const sm=A2=>{let f=-1,l=-1;for(let k=0;k<nO;k++)if(!isNaN(A2[k])){if(f<0)f=k;l=k}for(let k=0;k<nO;k++)if(isNaN(A2[k])){let p=k,q=k;while(p>=0&&isNaN(A2[p]))p--;while(q<nO&&isNaN(A2[q]))q++;A2[k]=p<0?A2[f]:q>=nO?A2[l]:A2[p]+(A2[q]-A2[p])*(k-p)/(q-p)}
+      const w=Math.max(2,Math.round(.1*nO)),B=new Float32Array(nO);for(let it=0;it<2;it++){for(let k=0;k<nO;k++){let t=0,n=0;for(let j=-w;j<=w;j++){const q=Math.max(0,Math.min(nO-1,k+j));t+=A2[q];n++}B[k]=t/n}A2.set(B)}return A2};sm(dC);sm(rW);
+     for(let k=0;k<nT;k++){const kk=Math.max(0,Math.min(nO-1,T0+k-O0)),cm=(oL[kk]+oR[kk])/2;tlS[k]=cm+dC[kk]+rW[kk]*(ownEdge(k,true)-cm);trS[k]=cm+dC[kk]+rW[kk]*(ownEdge(k,false)-cm)}}
+    else for(let k=0;k<nT;k++){const kk=Math.max(0,Math.min(nO-1,T0+k-O0));tlS[k]=c2(kk)+b*(ownEdge(k,true)-c1(kk));trS[k]=c2(kk)+b*(ownEdge(k,false)-c1(kk))}}
    else for(let k=0;k<nT;k++){tlS[k]=ownEdge(k,true);trS[k]=ownEdge(k,false)}}
   /* how far off the outline is now (0 = on it) */
   let es=0,en2=0;for(let k=0;k<nT;k++){const kk=T0+k-O0;if(kk<0||kk>=nO)continue;if(!isNaN(rawL[k])){es+=Math.abs(rawL[k]-oL[kk]);en2++}if(!isNaN(rawR[k])){es+=Math.abs(rawR[k]-oR[kk]);en2++}}
@@ -1271,6 +1327,9 @@ function fitRotoView(opt,ctl){opt=Object.assign({},FIT,opt||{});ctl=ctl||{};cons
    let dO;if(H.length>=3)dO=Math.round(top?H[0]:nO-1-H[H.length-1]);else{const R0=ref(wO,nO,top);let mx=0;dO=0;for(let d=0;d<nO;d++){mx=Math.max(mx,wO[top?d:nO-1-d]);if(mx>=.6*R0){dO=d;break}}}
    dO=Math.max(0,Math.min(Math.round(nO*.45),dO));let mxO=0;for(let d=0;d<=dO;d++)mxO=Math.max(mxO,wO[top?d:nO-1-d]);
    const qO=dO>0?Math.min(1,mxO/ref(wO,nO,top)):1,thr=Math.min(.6,qO)*ref(wT,nT,top);let dT=0,mx=0;for(let d=0;d<(JN[top?0:1]?0:Math.round(nT*.45));d++){mx=Math.max(mx,wT[top?d:nT-1-d]);if(mx>=thr){dT=d;break}dT=d}
+   /* a cap is the rounded tip only: where the drawing keeps one width for a good stretch before the old rim (fingers before the palm), the cap ends at the
+      start of that stretch, so the stretch gets cross loops of its own instead of being one long fan of faces */
+   if(dT>2&&opt.shaft!==0){const m=Math.max(6,Math.round(.4*dT)),W=d=>wT[top?d:nT-1-d];for(let d=1;d+m<=dT;d++){const w0=W(d);if(!(w0>0))continue;let mx2=0;for(let j=0;j<=m;j++)mx2=Math.max(mx2,W(d+j));if(mx2<=1.15*w0){dT=d;break}}}
    {const C=FS.capT||(FS.capT=[]),i=top?0:1;if(FS.capLock&&C[i]!==undefined)dT=Math.max(0,Math.min(Math.round(nT*.45),C[i]));else C[i]=dT}
    const CO=capOf(wO,nO,top,dO),CT={xs:[-.5],ys:[0],rim:1};{let m2=0;CT.xs=[];CT.ys=[];for(let d=0;d<=dT;d++){m2=Math.max(m2,wT[top?d:nT-1-d]);if(d===0){CT.xs.push(-.5);CT.ys.push(m2)}CT.xs.push(d);CT.ys.push(m2)}CT.rim=m2||1}
    return{dO,dT,CO,CT,K:CT.rim/CO.rim}};
@@ -1318,16 +1377,18 @@ function fitRotoView(opt,ctl){opt=Object.assign({},FIT,opt||{});ctl=ctl||{};cons
   const pull=opt.strength;D.forEach((d,r)=>{const l=mulv(Mi,d);if(Math.hypot(l[0],l[1],l[2])<1e-7)return;const q=en.off[r]||(en.off[r]=[0,0,0]);q[0]+=l[0]*pull;q[1]+=l[1]*pull;q[2]+=l[2]*pull;report.moved++});
   dirtyFrom(o,o.nodes.indexOf(en));return{err}};
  /* probe: how well the selected objects cover the drawing in this window as they are (used to tell which way round the model faces) */
- if(ctl.probe){const M=new Uint8Array(MW*MH);L.forEach(o=>{const q=maskOf(o);for(let i=0;i<q.length;i++)M[i]|=q[i]});const hit=new Map();let tot=0;for(let i=0;i<M.length;i++)if(M[i]){tot++;const l=FM.lab[i];if(l>=0)hit.set(l,(hit.get(l)||0)+1)}
+ if(ctl.probe){const M=new Uint8Array(MW*MH);L.forEach(o=>{const q=maskBox(o);for(let y=0;y<q.h;y++)for(let x=0;x<q.w;x++)if(q.a[y*q.w+x])M[(y+q.y)*MW+x+q.x]=1});const hit=new Map();let tot=0;for(let i=0;i<M.length;i++)if(M[i]){tot++;const l=FM.lab[i];if(l>=0)hit.set(l,(hit.get(l)||0)+1)}
   let a=0,u=0;for(let i=0;i<M.length;i++){const l=FM.lab[i],g=l>=0&&(hit.get(l)||0)>tot*.05?1:0;if(g&&M[i])a++;if(g||M[i])u++}return{iou:u?a/u:0}}
  if(ctl.paintOnly)return{painted:opt.paint>0?fitPaint(L.filter(o=>!endOn(o)),{rs,FM,R,Nn,P,toImg,worldPts}):0};
  {const n0=L.length;L=L.filter(o=>!endOn(o));report.skipped=n0-L.length;if(!L.length){toast('The selected objects are seen end-on in this window: nothing to fit here');return null}}
  const LF=L.filter(o=>roleOf(o)!=='skip'),added=new Map(),ref2=o=>{const n=refine(o);if(n)added.set(o,(added.get(o)||0)+n);return n};
- L.forEach(o=>{delete o._fitSize;const fh=roleOf(o)==='keep'&&ctl.hz&&ctl.hz.has(o)?ctl.hz.get(o):null,q=ctl.mem&&ctl.mem.get(o);if(q&&(fh===null||q.horiz===fh))o._fitSize=q;else if(fh!==null)o._fitSize={horiz:fh};ref2(o)});voronoi();
+ L.forEach(o=>{delete o._fitSize;const fh=roleOf(o)==='keep'&&ctl.hz&&ctl.hz.has(o)?ctl.hz.get(o):null,q=ctl.mem&&ctl.mem.get(o);if(q&&(fh===null||q.horiz===fh))o._fitSize=q;else if(fh!==null)o._fitSize={horiz:fh};if(roleOf(o)!=='skip')ref2(o)});voronoi();
  const E0=LF.map(o=>fitOne(o,false));
- for(let pass=0;pass<2;pass++)LF.forEach(o=>fitOne(o,true));
+ /* the shares were made from the rough shapes; after the first pass every object is roughly in place, so they are made again: ends and joints are then
+    judged against where the neighbours really are (the body's top against the fitted head, a foot's top against the fitted leg) */
+ for(let pass=0;pass<2;pass++){LF.forEach(o=>fitOne(o,true));if(!pass&&opt.reshare!==0){voronoi();fresh=1}}
  /* the fitted shape may have stretched some bands: give those their lines too, and fit once more */
- for(let round=0;round<2;round++){let n=0;L.forEach(o=>{n+=ref2(o)});if(!n)break;LF.forEach(o=>fitOne(o,true))}
+ for(let round=0;round<2;round++){let n=0;LF.forEach(o=>{n+=ref2(o)});if(!n)break;LF.forEach(o=>fitOne(o,true))}
  const E1=LF.map(o=>fitOne(o,false));report.errs=new Map();report.added=added;
  report.feat=[];report.snapped=0;L.forEach(o=>{const F2=o._fitSize&&o._fitSize.feat;if(F2){report.feat.push(Object.assign({name:o.name},F2));report.snapped+=F2.edges.filter(q=>q.on).length}});
  LF.forEach((o,j)=>{report.objects++;report.before+=E0[j]?E0[j].err:0;report.after+=E1[j]?E1[j].err:0;report.errs.set(o,[E0[j]?E0[j].err:0,E1[j]?E1[j].err:0]);if(o._fitSize&&roleOf(o)==='full')o._fitSize.capLock=1;if(ctl.mem&&o._fitSize)ctl.mem.set(o,o._fitSize)});L.forEach(o=>{delete o._fitSize});
@@ -1382,7 +1443,7 @@ function fitRoto(opt){const o2=Object.assign({},FIT,opt||{});if(!ortho)return fi
  try{for(let r=0;r<6;r++){const pl=r%2?p2:p1,role=new Map();let n=0;
    L.forEach(o=>{const t=todo.get(o);let x='skip';if(t&&seen[pl].has(o)){if(lead.get(o)===pl){if(t.full)x='full'}else if(t.keep&&!t.full)x='keep'}role.set(o,x);if(x!=='skip')n++});
    if(!n){if(![...todo.values()].some(t=>t.full||t.keep))break;continue}
-   yaw=cam[pl][0];pitch=cam[pl][1];draw();const rep=fitRotoView(opt,{hold:1,role,hz:hz[pl],flat:flat[pl],mem:mem[pl]});rounds++;if(!rep)continue;lines+=rep.lines;moved+=rep.moved;snapped+=rep.snapped||0;
+   yaw=cam[pl][0];pitch=cam[pl][1];draw();const rep=fitRotoView(opt,{hold:1,role,hz:hz[pl],flat:flat[pl],mem:mem[pl],lead:mem[pl===plA?plB:plA]});rounds++;if(!rep)continue;lines+=rep.lines;moved+=rep.moved;snapped+=rep.snapped||0;
    L.forEach(o=>{const t=todo.get(o),x=role.get(o);if(!t)return;if(x==='full'){t.full=0;t.keep=seen[pl===plA?plB:plA].has(o)?1:0}else if(x==='keep')t.keep=0;
     /* new lines: back to the leading picture once, so they are spread evenly with the others */if(rep.added.get(o)&&x!=='full'&&!t.again){t.again=1;t.full=1}
     const e=rep.errs.get(o);if(e){const q=E.get(o);if(!q)E.set(o,[e[0],e[1]]);else if(lead.get(o)===pl)q[1]=e[1]}})}
@@ -1454,8 +1515,12 @@ function fitBack(rs,lf){const FM=fitImageMask(rs);let C=rs._back;if(!C||C.img!==
 /* ---------- Picture skin ----------
    An object with o.skin set is shown with the rotoscope pictures laid over it, like slides projected onto it: the front picture from the front, the side picture
    from both sides, and the sheet's back view (if it has one) from behind. Nothing is stored but the flag: every corner of a face simply takes the place in the
-   picture it lies in front of, so the picture stays put when points are moved. Each face shows the picture it faces most squarely, judged by its outward
-   direction and not by the camera; a face the picture cannot cover (its place in the picture is background) keeps its own colour.
+   picture it lies in front of, so the picture stays put when points are moved.
+   Each face shows the picture it is turned to most, judged by its outward direction and not by the camera, with the front and back pictures preferred over the
+   side one (they reach round to about 60 degrees: a drawn profile has its eye and mouth where the front view already put them). A picture only counts for a face
+   it can really be seen in: all skinned objects together are drawn into a small depth map per picture, and a face hidden there (the chest under the chin, the
+   body behind an arm) takes its next picture, or failing that the colour of the nearest face that has one. On the graphics card neighbouring pictures are
+   blended across the seam and the shade is smooth and light, so the drawing's own shading shows.
    o.skin: 1 = on, +2 = the front picture is the one seen from behind (a Back window), +4 = the side picture is seen from the left. */
 /* the picture this window has on a plane, or another window's when it has none (hiding a picture does not matter) */
 function skinPic(pl){let s=rotoOf(curV)[pl];for(let k=0;k<VW.length&&!(s&&s.img);k++)s=rotoOf(k)[pl];return s&&s.img?s:null}
@@ -1472,53 +1537,140 @@ function fitSkin(L,on,Y){Y=Y||{};let v=0;if(on){const had=L.find(o=>o.skin);v=1;
 function skinToggle(){const T=new Set(osel);if(objs[sel])T.add(objs[sel]);const L=[...T].filter(Boolean);if(!L.length){toast('Select the objects to show with the picture skin first');return}
  const on=!L.every(o=>o.skin);if(on&&!skinPic('front')&&!skinPic('side')){toast('Picture skin shows the rotoscope pictures on the model: load a front or side picture first');return}
  fitSkin(L,on);all();commit();toast(on?'Picture skin on: the front, side and back pictures are shown on the selected object'+(L.length>1?'s':'')+'. The picture stays where it is when you move points.':'Picture skin off: the object'+(L.length>1?'s show their':' shows its')+' own colours')}
-/* the figure of a picture without its rim (the outline stroke and the pale fringe beyond it): a face whose place in the picture touches the rim would smear
-   the stroke or the background over itself, so it keeps its own colour instead */
-function skinMask(s){const FM=fitImageMask(s);if(FM.E)return FM;const{w,h,F}=FM;let E=F;for(let r=0;r<3;r++){const B=new Uint8Array(w*h);for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x;B[i]=E[i]&E[i-1]&E[i+1]&E[i-w]&E[i+w]}E=B}FM.E=E;return FM}
-/* per mesh, remembered until the object or a picture moves: T[face] = 0 own colour / 1 front picture / 2 side picture / 3 back view, UV[face] = its corners in that picture (pixels) */
-function skinFaces(o,m){const F=skinPic('front'),S=skinPic('side'),sig=[o.skin,o.pos,o.rot,o.sc||1,F?[F.ox,F.oy,F.w]:0,S?[S.ox,S.oy,S.w]:0].join(),C=skinFaces.C||(skinFaces.C=new WeakMap());
- let c=C.get(m);if(c&&c.sig===sig&&c.f===(F&&F.img)&&c.s===(S&&S.img))return c;
- const nf=m.f.length,T=new Uint8Array(nf),UV=new Array(nf),W=skinWorld(o,m);c={sig,f:F&&F.img,s:S&&S.img,T,UV,img:[null,F&&F.img,S&&S.img,F&&F.img],n:0,back:null};C.set(m,c);if(!F&&!S)return c;
- const fl=faceFlips(m),par=(o.sc||[1,1,1]).filter(q=>q<0).length%2?-1:1,fz=o.skin&2?1:-1,mn=[1e9,1e9,1e9],mx=[-1e9,-1e9,-1e9];m.f.forEach(f=>f.forEach(a=>{for(let q=0;q<3;q++){mn[q]=Math.min(mn[q],W[a][q]);mx[q]=Math.max(mx[q],W[a][q])}}));
+/* the figure of a picture without its rim: E1 without the pale fringe round the drawing (1 mask pixel), E without the outline stroke too (3 pixels) */
+function skinMask(s){const FM=fitImageMask(s);if(FM.E)return FM;const{w,h,F}=FM;let E=F;for(let r=0;r<3;r++){const B=new Uint8Array(w*h);for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x;B[i]=E[i]&E[i-1]&E[i+1]&E[i-w]&E[i+w]}E=B;if(!r)FM.E1=B}FM.E=E;return FM}
+/* a picture's pixels (for the colour of faces no picture can cover) */
+function skinPx(s){if(s._pal&&s._pal.img===s.img)return s._pal.d;if(!s._px||s._px.img!==s.img){const c=document.createElement('canvas');c.width=s.iw;c.height=s.ih;const g=c.getContext('2d');g.drawImage(s.img,0,0,s.iw,s.ih);s._px={img:s.img,d:g.getImageData(0,0,s.iw,s.ih).data}}return s._px.d}
+/* Tunables: front = how much the front and back pictures are preferred over the side one (1.7 = they reach round to 60 degrees), min = the least a face must be
+   turned to a picture to show it (cosine), pow = how narrow the blend across a seam is, lo..1 = the range of the shade, off = unselected objects are this much darker */
+const SKIN={front:1.7,min:.2,pow:6,lo:.88,off:.93};
+/* All skinned objects as each picture sees them: a depth map per picture (nearest and furthest surface under each cell, about half the mask's resolution), made
+   again only when an object or a picture has changed. While something is dragged the old maps are kept, and made again when the drag ends. */
+function skinScene(){const F=skinPic('front'),S=skinPic('side'),L=objs.filter(o=>o&&o.skin&&!o.hid),ID=skinScene.ID||(skinScene.ID=new WeakMap()),M=L.map(o=>evaluate(o));
+ let key=[F?[F.ox,F.oy,F.w]:0,S?[S.ox,S.oy,S.w]:0].join();L.forEach((o,j)=>{let id=ID.get(M[j]);if(!id)ID.set(M[j],id=skinScene.n=(skinScene.n||0)+1);key+='|'+id+','+o.skin+','+o.pos+','+o.rot+','+(o.sc||1)});
+ let C=skinScene.C;if(C&&C.f===(F&&F.img)&&C.s===(S&&S.img)){if(C.key===key)return C;if(drag){clearTimeout(skinScene.t);skinScene.t=setTimeout(function again(){if(drag)skinScene.t=setTimeout(again,150);else draw()},150);return C}}
+ const t0=performance.now();C=skinScene.C={key,ver:(C?C.ver:0)+1,f:F&&F.img,s:S&&S.img,F,S,G:new Map(),D:{}};
+ const mk=s=>{if(!s)return null;const g=skinMask(s).k*.5,gw=Math.ceil(s.iw*g)+2,gh=Math.ceil(s.ih*g)+2;return{g,gw,gh,cell:s.w/s.iw/g,Z0:new Float32Array(gw*gh).fill(1e9),Z1:new Float32Array(gw*gh).fill(-1e9),O0:new Int16Array(gw*gh),O1:new Int16Array(gw*gh)}},DF=C.D.front=mk(F),DS=C.D.side=mk(S);
+ const GS=L.map((o,j)=>{const G=skinGeo(o,M[j],F,S);G.own=ID.get(M[j])+','+o.skin+','+o.pos+','+o.rot+','+(o.sc||1);G.id=j+1;G.tw=[j+1,j+1];C.G.set(o,G);return G});
+ /* objects that lie on the same part of a picture (the left and the right leg in the side picture) are the same drawn thing there: one does not hide the other */
+ for(let v=0;v<2;v++){const X=v?'XS':'XF',Y=v?'YS':'YF',B=GS.map(G=>{if(!G[X])return null;let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(let a=0;a<G[X].length;a++){const x=G[X][a],y=G[Y][a];if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}return[x0,y0,x1,y1]});
+  for(let a=0;a<GS.length;a++)for(let b=a+1;b<GS.length;b++){const p=B[a],q=B[b];if(!p||!q)continue;const iw=Math.min(p[2],q[2])-Math.max(p[0],q[0]),ih=Math.min(p[3],q[3])-Math.max(p[1],q[1]);if(iw>0&&ih>0&&iw*ih>.6*Math.max((p[2]-p[0])*(p[3]-p[1]),(q[2]-q[0])*(q[3]-q[1])))GS[b].tw[v]=GS[a].tw[v]}}
+ C.tw=[[0],[0]];GS.forEach(G=>{C.tw[0][G.id]=G.tw[0];C.tw[1][G.id]=G.tw[1]});
+ L.forEach((o,j)=>{const m=M[j],G=GS[j],id=G.id;if(m.f.length>=HEAVY_MIN)return;
+  for(let v=0;v<2;v++){const D=v?DS:DF;if(!D)continue;const{g,gw,gh,Z0,Z1,O0,O1}=D,X=v?G.XS:G.XF,Y=v?G.YS:G.YF,Q=v?G.WX:G.WZ,Fs=m.f;
+   for(let fi=0;fi<Fs.length;fi++){const f=Fs[fi],a=f[0],ax=X[a]*g,ay=Y[a]*g,da=Q[a];for(let q=1;q<f.length-1;q++){const b=f[q],c=f[q+1],bx=X[b]*g,by=Y[b]*g,cx=X[c]*g,cy=Y[c]*g,den=(by-cy)*(ax-cx)+(cx-bx)*(ay-cy);if(den>-1e-9&&den<1e-9)continue;
+     let x0=ax<bx?ax:bx,x1=ax>bx?ax:bx,y0=ay<by?ay:by,y1=ay>by?ay:by;if(cx<x0)x0=cx;if(cx>x1)x1=cx;if(cy<y0)y0=cy;if(cy>y1)y1=cy;x0=x0<0?0:Math.floor(x0);y0=y0<0?0:Math.floor(y0);x1=x1>gw-1?gw-1:Math.ceil(x1);y1=y1>gh-1?gh-1:Math.ceil(y1);
+     const db=Q[b],dc=Q[c],k1x=(by-cy)/den,k1y=(cx-bx)/den,k2x=(cy-ay)/den,k2y=(ax-cx)/den;
+     for(let y=y0;y<=y1;y++){let l1=k1x*(x0-cx)+k1y*(y-cy),l2=k2x*(x0-cx)+k2y*(y-cy);for(let x=x0,i=y*gw+x0;x<=x1;x++,i++,l1+=k1x,l2+=k2x){const l3=1-l1-l2;if(l1<-.03||l2<-.03||l3<-.03)continue;const d=l1*da+l2*db+l3*dc;if(d<Z0[i]){Z0[i]=d;O0[i]=id}if(d>Z1[i]){Z1[i]=d;O1[i]=id}}}}}}});
+ C.ms=performance.now()-t0;return C}
+/* an object's points in the scene (the two depths the pictures look along) and in the front and side pictures (pixels) */
+function skinGeo(o,m,F,S){const W=skinWorld(o,m),nv=W.length,G={W,WX:new Float32Array(nv),WZ:new Float32Array(nv),XF:null,YF:null,XS:null,YS:null};for(let a=0;a<nv;a++){G.WX[a]=W[a][0];G.WZ[a]=W[a][2]}
+ if(F){const x=G.XF=new Float32Array(nv),y=G.YF=new Float32Array(nv),k=F.iw/F.w*(o.skin&2?-1:1),k2=F.iw/F.w;for(let a=0;a<nv;a++){x[a]=(W[a][0]-F.ox)*k+F.iw/2;y[a]=F.ih/2-(W[a][1]-F.oy)*k2}}
+ if(S){const x=G.XS=new Float32Array(nv),y=G.YS=new Float32Array(nv),k=S.iw/S.w*(o.skin&4?-1:1),k2=S.iw/S.w;for(let a=0;a<nv;a++){x[a]=(W[a][2]-S.ox)*k+S.iw/2;y[a]=S.ih/2-(W[a][1]-S.oy)*k2}}return G}
+/* per mesh, remembered until anything in the skinned scene changes. T[face] = the picture it shows (0 none / 1 front / 2 side / 3 back view), UV[face] = its corners
+   in that picture (pixels); T2, UV2 = the second picture, blended in towards the seam by BL (per corner); CF/COL = the colour of a face without a picture */
+function skinFaces(o,m,SC){SC=SC||skinScene();const C=skinFaces.C||(skinFaces.C=new WeakMap()),G0=SC.G.get(o),me=(skinScene.ID.get(m)||0)+','+o.skin+','+o.pos+','+o.rot+','+(o.sc||1),fresh=!G0||G0.own===me;
+ let c=C.get(m);if(c&&c.ver===SC.ver&&c.loose===!fresh&&c.own===me)return c;
+ const t0=performance.now(),F=SC.F,S=SC.S,nf=m.f.length,nv=m.v.length,G=fresh&&G0||skinGeo(o,m,F,S),W=G.W,T=new Uint8Array(nf),T2=new Uint8Array(nf),UV=new Array(nf),UV2=new Array(nf),BL=new Array(nf),CF=new Uint8Array(nf),COL=new Uint8Array(nf*3);
+ c={ver:SC.ver,own:me,loose:!fresh,m,T,T2,UV,UV2,BL,CF,COL,VN:null,cv:null,img:[null,F&&F.img,S&&S.img,F&&F.img],P:[],n:[0,0,0,0],hid:0,near:0,isl:0,back:null};C.set(m,c);if(!F&&!S)return c;
+ const fl=faceFlips(m),cv=weldRep(m),par=(o.sc||[1,1,1]).filter(q=>q<0).length%2?-1:1,fz=o.skin&2?1:-1,mn=[1e9,1e9,1e9],mx=[-1e9,-1e9,-1e9],Fs=m.f;for(const f of Fs)for(const a of f){const w=W[a];for(let q=0;q<3;q++){if(w[q]<mn[q])mn[q]=w[q];if(w[q]>mx[q])mx[q]=w[q]}}
  /* a picture that looks along the object's length (an arm in the side picture) shows nothing of it */
  const d=[mx[0]-mn[0],mx[1]-mn[1],mx[2]-mn[2]],uF=F&&!(d[2]>2.2*Math.max(d[0],d[1]))?skinMask(F):null,uS=S&&!(d[0]>2.2*Math.max(d[1],d[2]))?skinMask(S):null;
- const PF=w=>skinPt(F,'front',o.skin&2,w),PS=w=>skinPt(S,'side',o.skin&4,w),at=(FM,A,p)=>{const x=p[0]*FM.k|0,y=p[1]*FM.k|0;return x>=0&&y>=0&&x<FM.w&&y<FM.h?A[y*FM.w+x]:-1};
+ const PF=w=>skinPt(F,'front',o.skin&2,w),PS=w=>skinPt(S,'side',o.skin&4,w),at=(FM,A,x,y)=>{x=x*FM.k|0;y=y*FM.k|0;return x>=0&&y>=0&&x<FM.w&&y<FM.h?A[y*FM.w+x]:-1};
  /* the front figure = the piece of the front picture most of the object lies on; its back view, if the sheet has one */
- let BK=null;if(uF){const cn=new Map();let lf=-1,ln=0;W.forEach(w=>{const l=at(uF,uF.lab,PF(w));if(l>=0){const q=(cn.get(l)||0)+1;cn.set(l,q);if(q>ln){ln=q;lf=l}}});if(lf>=0)BK=fitBack(F,lf)}c.back=BK;
- m.f.forEach((f,i)=>{let nx=0,nz=0;for(let j=0;j<f.length;j++){const p=W[f[j]],s=W[f[(j+1)%f.length]];nx+=(p[1]-s[1])*(p[2]+s[2]);nz+=(p[0]-s[0])*(p[1]+s[1])}
-  let t=0,P=null,FM=null;if(Math.abs(nz)>=Math.abs(nx)){if(uF){FM=uF;if(nz*(fl[i]?-1:1)*par*fz>0){t=1;P=PF}else if(BK){t=3;P=w=>{const p=PF(w);return BK.map(p[0],p[1])}}}}else if(uS){t=2;P=PS;FM=uS}
-  if(!t)return;const n=f.length,uv=new Float32Array(n*2);let cx=0,cy=0,ok=true;for(let j=0;j<n&&ok;j++){const p=P(W[f[j]]);uv[2*j]=p[0];uv[2*j+1]=p[1];cx+=p[0]/n;cy+=p[1]/n;ok=at(FM,FM.E,p)===1}
-  if(ok&&at(FM,FM.E,[cx,cy])===1){T[i]=t;UV[i]=uv;c.n++}});
- return c}
+ let BK=null;if(uF){const cn=new Map();let lf=-1,ln=0;for(let a=0;a<nv;a++){const l=at(uF,uF.lab,G.XF[a],G.YF[a]);if(l>=0){const q=(cn.get(l)||0)+1;cn.set(l,q);if(q>ln){ln=q;lf=l}}}if(lf>=0)BK=fitBack(F,lf)}c.back=BK;
+ const PB=BK?w=>{const p=PF(w);return BK.map(p[0],p[1])}:null;c.P=[null,uF?PF:null,uS?PS:null,uF?PB:null];
+ let XB=null,YB=null;if(BK){XB=new Float32Array(nv);YB=new Float32Array(nv);for(let a=0;a<nv;a++){const p=BK.map(G.XF[a],G.YF[a]);XB[a]=p[0];YB[a]=p[1]}}
+ const PX=[null,uF&&G.XF,uS&&G.XS,uF&&XB],PY=[null,uF&&G.YF,uS&&G.YS,uF&&YB],MK=[null,uF,uS,uF];
+ /* outward direction of every face, and of every point (the mean of the faces round it) */
+ const FN=new Float32Array(nf*3),VN=new Float32Array(nv*3);c.VN=VN;c.cv=cv;
+ for(let i=0;i<nf;i++){const f=Fs[i];let x=0,y=0,z=0;for(let j=0;j<f.length;j++){const p=W[f[j]],s=W[f[(j+1)%f.length]];x+=(p[1]-s[1])*(p[2]+s[2]);y+=(p[2]-s[2])*(p[0]+s[0]);z+=(p[0]-s[0])*(p[1]+s[1])}
+  const sg=(fl[i]?-1:1)*par,l=Math.hypot(x,y,z)||1;x*=sg;y*=sg;z*=sg;FN[3*i]=x/l;FN[3*i+1]=y/l;FN[3*i+2]=z/l;for(let j=0;j<f.length;j++){const a=cv[f[j]]*3;VN[a]+=x;VN[a+1]+=y;VN[a+2]+=z}}
+ for(let a=0;a<nv*3;a+=3){const l=Math.hypot(VN[a],VN[a+1],VN[a+2])||1;VN[a]/=l;VN[a+1]/=l;VN[a+2]/=l}
+ /* how much a direction is turned to each picture (1 front, 2 side, 3 back), the front and back pictures counting for more */
+ const wt=(x,z,v)=>v===2?Math.abs(x):Math.max(0,(v===1?z*fz:-z*fz))*SKIN.front,raw=(x,z,v)=>v===2?Math.abs(x):v===1?z*fz:-z*fz;
+ /* can face i show picture v? It must be turned to it, its corners must lie on the figure (away from its rim, the more so the more the face is turned away: a
+    steep face would smear the outline stroke over itself), and it must be seen there: not behind another skinned surface. hid = 1 when only that failed */
+ const DF=SC.D.front,DS=SC.D.side;let hid=0;
+  const tryV=(i,v)=>{const X=PX[v];if(!X)return null;const Y=PY[v],nx=FN[3*i],nz=FN[3*i+2],co=raw(nx,nz,v);if(co<SKIN.min)return null;const FM=MK[v],E=co<.5?FM.E:FM.E1,k=FM.k,mw=FM.w,mh=FM.h,f=Fs[i],n=f.length;let cx=0,cy=0;
+   for(let j=0;j<n;j++){const a=f[j],x=X[a],y=Y[a],gx=x*k|0,gy=y*k|0;if(!(gx>=0&&gy>=0&&gx<mw&&gy<mh&&E[gy*mw+gx]===1))return null;cx+=x;cy+=y}cx/=n;cy/=n;{const gx=cx*k|0,gy=cy*k|0;if(E[gy*mw+gx]!==1)return null}
+   if(fresh){const D=v===2?DS:DF,Q=v===2?G.WX:G.WZ,sx_=v===2?G.XS:G.XF,sy_=v===2?G.YS:G.YF,far=v===2?nx>0:(v===1?fz>0:fz<0),Z=far?D.Z1:D.Z0,O=far?D.O1:D.O0,TW=SC.tw[v===2?1:0],me_=G.id,g=D.g,gw=D.gw,gh=D.gh,eps=.02+2*D.cell*Math.sqrt(Math.max(0,1-co*co))/co;let ok=0,dc=0,sx=0,sy=0;
+    for(let j=0;j<n;j++){const a=f[j];dc+=Q[a];sx+=sx_[a];sy+=sy_[a]}dc/=n;sx/=n;sy/=n;
+    for(let j=-1;j<n;j++){const a=j<0?0:f[j],px=j<0?sx:(sx_[a]+sx)/2,py=j<0?sy:(sy_[a]+sy)/2,dp=j<0?dc:(Q[a]+dc)/2,x=Math.round(px*g),y=Math.round(py*g);if(x<0||y<0||x>=gw||y>=gh){ok++;continue}const q=y*gw+x,z=Z[q],w=O[q];if((far?dp>=z-eps:dp<=z+eps)||(w!==me_&&TW[w]===TW[me_]))ok++}
+    if(ok<.6*(n+1)){hid=1;return null}}
+   const uv=new Float32Array(n*2);for(let j=0;j<n;j++){uv[2*j]=X[f[j]];uv[2*j+1]=Y[f[j]]}return uv};
+ for(let i=0;i<nf;i++){const nx=FN[3*i],nz=FN[3*i+2],a=nz*fz>0?1:3,first=wt(nx,nz,a)>=wt(nx,nz,2)?a:2,second=first===2?a:2;hid=0;let uv=tryV(i,first);if(uv){T[i]=first;UV[i]=uv}else{const h=hid;uv=tryV(i,second);if(uv){T[i]=second;UV[i]=uv}if(h)c.hid++}}
+ /* the faces round every point, for the two steps below */
+ const cnt=new Int32Array(nv+1);for(const f of Fs)for(const a of f)cnt[cv[a]+1]++;for(let a=0;a<nv;a++)cnt[a+1]+=cnt[a];const VF=new Int32Array(cnt[nv]),fill=cnt.slice(0,nv);for(let i=0;i<nf;i++)for(const a of Fs[i])VF[fill[cv[a]]++]=i;
+ /* no islands: a face whose neighbours nearly all show another picture takes that one too, if it can */
+ for(let i=0;i<nf;i++){if(!T[i])continue;const k=[0,0,0,0];let tot=0;for(const a of Fs[i]){const q=cv[a];for(let e=cnt[q];e<cnt[q+1];e++){const j=VF[e];if(j!==i&&T[j]){k[T[j]]++;tot++}}}
+  if(!tot||k[T[i]]>.25*tot)continue;const b=k[1]>k[2]?(k[1]>k[3]?1:3):(k[2]>k[3]?2:3);if(b===T[i]||k[b]<.6*tot)continue;const uv=tryV(i,b);if(uv){T[i]=b;UV[i]=uv;c.isl++}}
+ /* the second picture of a face near a seam, and how far each corner is blended into it (from the directions of the points, so the blend is the same from both sides of the seam) */
+ for(let i=0;i<nf;i++){const t=T[i];if(!t)continue;c.n[t]++;const nx=FN[3*i],nz=FN[3*i+2],a=nz*fz>0?1:3,b=t===2?a:2,wa=wt(nx,nz,t),wb=wt(nx,nz,b);if(wb<.45*wa)continue;const uv=tryV(i,b);if(!uv)continue;
+  const f=Fs[i],bl=new Float32Array(f.length);let any=0;for(let j=0;j<f.length;j++){const q=cv[f[j]]*3,pa=Math.pow(wt(VN[q],VN[q+2],t),SKIN.pow),pb=Math.pow(wt(VN[q],VN[q+2],b),SKIN.pow);bl[j]=pa+pb>0?pb/(pa+pb):0;if(bl[j]>.02)any=1}if(any){T2[i]=b;UV2[i]=uv;BL[i]=bl}}
+ /* faces without a picture take the colour of the nearest face that has one (nearest by walking over the surface), read from the picture at that face's middle */
+ if(nf-c.n[1]-c.n[2]-c.n[3]&&c.n[1]+c.n[2]+c.n[3]){const src=new Int32Array(nf).fill(-1),q=[];for(let i=0;i<nf;i++)if(T[i]){src[i]=i;q.push(i)}
+  for(let h=0;h<q.length;h++){const i=q[h];for(const a of Fs[i]){const v=cv[a];for(let e=cnt[v];e<cnt[v+1];e++){const j=VF[e];if(src[j]<0){src[j]=src[i];q.push(j)}}}}
+  const col=new Map(),pxF=F&&skinPx(F),pxS=S&&skinPx(S),colOf=i=>{let r=col.get(i);if(r)return r;const s=T[i]===2?S:F,dd=T[i]===2?pxS:pxF,uv=UV[i],n=uv.length/2;let cx=0,cy=0;for(let j=0;j<n;j++){cx+=uv[2*j]/n;cy+=uv[2*j+1]/n}
+    /* the middle of the face, or failing that (it is on an outline stroke) the first place towards a corner that is not */
+    for(let j=-1;j<n;j++){const x=Math.max(0,Math.min(s.iw-1,Math.round(j<0?cx:(cx+uv[2*j])/2))),y=Math.max(0,Math.min(s.ih-1,Math.round(j<0?cy:(cy+uv[2*j+1])/2))),p=(y*s.iw+x)*4;if(!r||Math.max(dd[p],dd[p+1],dd[p+2])>=56){r=[dd[p],dd[p+1],dd[p+2]];if(Math.max(r[0],r[1],r[2])>=56)break}}
+    col.set(i,r);return r};
+  for(let i=0;i<nf;i++)if(!T[i]&&src[i]>=0){const r=colOf(src[i]);COL[3*i]=r[0];COL[3*i+1]=r[1];COL[3*i+2]=r[2];CF[i]=1;c.near++}
+  /* even these colours out: each takes the mean of its like-coloured neighbours without a picture (a band stays a band); one unlike all its neighbours takes theirs */
+  for(let it=0;it<3;it++){const B=COL.slice();for(let i=0;i<nf;i++){if(!CF[i])continue;const r=B[3*i],g=B[3*i+1],b=B[3*i+2];let n=0,k=0,sr=0,sg=0,sb=0,ar=0,ag=0,ab=0;
+    for(const a of Fs[i]){const v=cv[a];for(let e=cnt[v];e<cnt[v+1];e++){const j=VF[e];if(j===i||!CF[j])continue;const R=B[3*j],Gn=B[3*j+1],Bl=B[3*j+2];n++;ar+=R;ag+=Gn;ab+=Bl;if(Math.abs(R-r)+Math.abs(Gn-g)+Math.abs(Bl-b)<70){k++;sr+=R;sg+=Gn;sb+=Bl}}}
+    if(n>=4&&k<.25*n){COL[3*i]=ar/n;COL[3*i+1]=ag/n;COL[3*i+2]=ab/n}else{COL[3*i]=(sr+r)/(k+1);COL[3*i+1]=(sg+g)/(k+1);COL[3*i+2]=(sb+b)/(k+1)}}}}
+ c.n[0]=nf-c.n[1]-c.n[2]-c.n[3];c.ms=performance.now()-t0;return c}
 /* draw(): mark the faces that are shown with a picture (not while painting colours or weights, which must stay visible). Without the graphics card a skinned
-   model takes about twice as long to draw, so while something is being dragged it is shown in its plain colours, and drawn with the pictures again once the drag ends */
-function skinPolys(polys){GP.S=null;if(paintOn||wpOn)return;if(drag&&!(gpuOn&&GL&&!GL.lost)){if(objs.some(o=>o.skin&&!o.hid)){clearTimeout(skinPolys.t);skinPolys.t=setTimeout(function again(){if(drag)skinPolys.t=setTimeout(again,150);else draw()},150)}return}
- let oi=-1,c=null;for(const p of polys){if(p.oi!==oi){oi=p.oi;const o=objs[oi];c=null;if(o&&o.skin){const m=evaluate(o);if(m.f.length<HEAVY_MIN)c=skinFaces(o,m)}}if(c&&!p.pv&&c.T[p.fi])p.sk=c}}
-/* 2D canvas: the face is filled with the picture as a pattern, moved and sheared so its corners fall on their places (a flat four-sided face in one go,
-   anything else triangle by triangle), and the face's shade is laid over it as a veil of black. Leaves the face's outline as the current path. */
-function skinFill(g,p,sh){const c=p.sk,uv=c.UV[p.fi],img=c.img[c.T[p.fi]],P=p.pts,n=P.length,fs=g.fillStyle,PT=g._skp||(g._skp=new Map());let pat=PT.get(img);if(!pat)PT.set(img,pat=g.createPattern(img,'no-repeat'));
- const M=(i,j,k)=>{const u0=uv[2*i],v0=uv[2*i+1],u1=uv[2*j]-u0,v1=uv[2*j+1]-v0,u2=uv[2*k]-u0,v2=uv[2*k+1]-v0,det=u1*v2-u2*v1;if(Math.abs(det)<1e-6)return null;
-  const A=P[i],x1=P[j][0]-A[0],y1=P[j][1]-A[1],x2=P[k][0]-A[0],y2=P[k][1]-A[1],a=(x1*v2-x2*v1)/det,e=(x2*u1-x1*u2)/det,b=(y1*v2-y2*v1)/det,d=(y2*u1-y1*u2)/det;return[a,b,e,d,A[0]-a*u0-e*v0,A[1]-b*u0-d*v0]};
- const path=I=>{g.beginPath();I.forEach((q,i)=>i?g.lineTo(P[q][0],P[q][1]):g.moveTo(P[q][0],P[q][1]));g.closePath()},all=P.map((_,i)=>i);let m=n===4?M(0,1,2):null;
- if(m&&Math.hypot(m[0]*uv[6]+m[2]*uv[7]+m[4]-P[3][0],m[1]*uv[6]+m[3]*uv[7]+m[5]-P[3][1])>.6)m=null;g.fillStyle=pat;
- if(m){pat.setTransform(new DOMMatrix(m));path(all);g.fill()}else for(const t of p.tri||fanOf(n)){const q=M(t[0],t[1],t[2]);if(!q)continue;pat.setTransform(new DOMMatrix(q));path(t);g.fill();g.lineWidth=.5;g.strokeStyle=pat;g.stroke()}
+   model takes two to three times as long to draw, so while something is being dragged it is shown in its plain colours, and drawn with the pictures again once
+   the drag ends; and when one such draw takes long (a mid-poly model: over 90 ms) the same is done for any quick run of redraws, the pictures coming back
+   a quarter of a second after the last one */
+function skinPolys(polys){GP.S=null;if(paintOn||wpOn||!objs.some(o=>o.skin&&!o.hid))return;if(!(gpuOn&&GL&&!GL.lost)){if(curV===0){const now=performance.now(),soon=now-(skinPolys.end||0)<250,plain=skinPolys.plain=drag||skinPolys.cost>90&&soon&&!skinPolys.idle;
+   if(plain){clearTimeout(skinPolys.t);skinPolys.t=setTimeout(function again(){if(drag)skinPolys.t=setTimeout(again,150);else{skinPolys.idle=1;try{draw()}finally{skinPolys.idle=0}}},drag?150:250)}
+   Promise.resolve().then(()=>{skinPolys.end=performance.now();if(!plain)skinPolys.cost=skinPolys.end-now})}
+  if(skinPolys.plain)return}
+ const SC=skinScene(),cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);skinPolys.V=[cy,sy,cp,sp];
+ /* the light of the flat shading (-.4, .6, -.7 as the camera sees it), turned into the scene, for the smooth shade */
+ skinPolys.L=[-.4*cy+.6*sy*sp+.7*sy*cp,.6*cp-.7*sp,-.4*sy-.6*cy*sp-.7*cy*cp];
+ let oi=-1,c=null;for(const p of polys){if(p.oi!==oi){oi=p.oi;const o=objs[oi];c=null;if(o&&o.skin){const m=evaluate(o);if(m.f.length<HEAVY_MIN)c=skinFaces(o,m,SC)}}if(c&&(c.T[p.fi]||c.CF[p.fi]))p.sk=c}}
+/* a face of the smooth preview has no corners in the mesh the skin was worked out for: its corners are taken back from the screen into the scene, and then
+   into the picture its source face shows */
+function skinUV(p,t){const c=p.sk,P=c.P[t],n=p.pts.length,uv=new Float32Array(n*2),W=draw.W,H=draw.H,F=draw.F,[cy,sy,cp,sp]=skinPolys.V;
+ for(let j=0;j<n;j++){const zv=p.zs[j],d=ortho?dist:zv+dist,xv=(p.pts[j][0]-W/2-panX)*d/F,yv=-(p.pts[j][1]-H/2-panY)*d/F,y=yv*cp+zv*sp,z1=-yv*sp+zv*cp,q=P([xv*cy-z1*sy+tgt[0],y+tgt[1],xv*sy+z1*cy+tgt[2]]);uv[2*j]=q[0];uv[2*j+1]=q[1]}return uv}
+/* 2D canvas: the face is filled with its picture as a pattern, moved and sheared so its corners fall on their places (a flat four-sided face in one go,
+   anything else triangle by triangle); near a seam the second picture is laid over it, as strongly as the face's corners say on average; then a light shade
+   as a veil of black. A face without a picture is filled with its colour. Leaves the face's outline as the current path. */
+function skinFill(g,p,isel){const c=p.sk,t=c.T[p.fi],P=p.pts,n=P.length,fs=g.fillStyle,sh=(SKIN.lo+(1-SKIN.lo)*Math.min(1,p.sh))*(isel?1:SKIN.off),path=I=>{g.beginPath();I.forEach((q,i)=>i?g.lineTo(P[q][0],P[q][1]):g.moveTo(P[q][0],P[q][1]));g.closePath()},all=P.map((_,i)=>i);
+ if(!t){const C=c.COL,i=3*p.fi;path(all);g.fillStyle=g.strokeStyle='rgb('+(C[i]*sh|0)+','+(C[i+1]*sh|0)+','+(C[i+2]*sh|0)+')';g.fill();g.lineWidth=.5;g.stroke();g.fillStyle=fs;return}
+ const PT=g._skp||(g._skp=new Map()),pic=(uv,img)=>{let pat=PT.get(img);if(!pat)PT.set(img,pat=g.createPattern(img,'no-repeat'));
+  const M=(i,j,k)=>{const u0=uv[2*i],v0=uv[2*i+1],u1=uv[2*j]-u0,v1=uv[2*j+1]-v0,u2=uv[2*k]-u0,v2=uv[2*k+1]-v0,det=u1*v2-u2*v1;if(Math.abs(det)<1e-6)return null;
+   const A=P[i],x1=P[j][0]-A[0],y1=P[j][1]-A[1],x2=P[k][0]-A[0],y2=P[k][1]-A[1],a=(x1*v2-x2*v1)/det,e=(x2*u1-x1*u2)/det,b=(y1*v2-y2*v1)/det,d=(y2*u1-y1*u2)/det;return[a,b,e,d,A[0]-a*u0-e*v0,A[1]-b*u0-d*v0]};
+  let m=n===4?M(0,1,2):null;if(m&&Math.hypot(m[0]*uv[6]+m[2]*uv[7]+m[4]-P[3][0],m[1]*uv[6]+m[3]*uv[7]+m[5]-P[3][1])>.6)m=null;g.fillStyle=pat;
+  if(m){pat.setTransform(new DOMMatrix(m));path(all);g.fill()}else for(const tr of p.tri||fanOf(n)){const q=M(tr[0],tr[1],tr[2]);if(!q)continue;pat.setTransform(new DOMMatrix(q));path(tr);g.fill();g.lineWidth=.5;g.strokeStyle=pat;g.stroke()}};
+ pic(p.pv?skinUV(p,t):c.UV[p.fi],c.img[t]);
+ if(!p.pv&&c.T2[p.fi]){const bl=c.BL[p.fi];let w=0;for(let j=0;j<bl.length;j++)w+=bl[j]/bl.length;if(w>.06){const a=g.globalAlpha;g.globalAlpha=a*w;pic(c.UV2[p.fi],c.img[c.T2[p.fi]]);g.globalAlpha=a}}
  path(all);g.fillStyle='rgba(0,0,0,'+Math.max(0,1-sh).toFixed(3)+')';g.fill();g.fillStyle=fs}
-/* graphics card: textured triangles with depth, one batch per picture. Each corner: x, y, depth, w (for a picture that does not swim in perspective), u, v, shade, opacity */
+/* graphics card: textured triangles with depth, one batch per pair of pictures. Each corner: x, y, depth, w (for a picture that does not swim in perspective);
+   u, v in the face's picture and in its second picture; shade, opacity, how much of the second picture */
 function skinProg(){if(GL.sk!==undefined)return GL.sk;GL.sk=null;try{const gl=GL.gl,sh=(t,src)=>{const o=gl.createShader(t);gl.shaderSource(o,src);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(o));return o},pr=gl.createProgram();
-  gl.attachShader(pr,sh(gl.VERTEX_SHADER,'attribute vec4 p;attribute vec4 t;uniform vec2 res;varying vec4 vt;void main(){vt=t;gl_Position=vec4((p.x/res.x*2.0-1.0)*p.w,(1.0-p.y/res.y*2.0)*p.w,p.z*p.w,p.w);}'));
-  gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,'precision mediump float;varying vec4 vt;uniform sampler2D tx;void main(){vec4 c=texture2D(tx,vt.xy);gl_FragColor=vec4(c.rgb*vt.z,vt.w);}'));
-  gl.bindAttribLocation(pr,0,'p');gl.bindAttribLocation(pr,1,'t');gl.linkProgram(pr);if(!gl.getProgramParameter(pr,gl.LINK_STATUS))throw new Error('link');
-  GL.sk={pr,uRes:gl.getUniformLocation(pr,'res'),uTx:gl.getUniformLocation(pr,'tx'),buf:gl.createBuffer(),tex:new Map()}}catch(err){console.warn('NOVA: picture skin falls back to face colours',err)}return GL.sk}
-function skinPush(p,sh,al){if(!skinProg())return false;const c=p.sk,t=c.T[p.fi],uv=c.UV[p.fi],img=c.img[t],P=p.pts,S=GP.S||(GP.S=new Map());let A=S.get(img);if(!A)S.set(img,A=[]);
- for(const tr of p.tri||fanOf(P.length))for(const j of tr){const w=ortho?1:p.zs[j]+dist;A.push(P[j][0],P[j][1],gpuZ(p.zs[j]),w,uv[2*j]/img.width,uv[2*j+1]/img.height,sh,al)}return true}
-function gpuSkin(gl,W,H){const K=GL.sk;try{gl.useProgram(K.pr);gl.uniform2f(K.uRes,W,H);gl.uniform1i(K.uTx,0);gl.bindBuffer(gl.ARRAY_BUFFER,K.buf);gl.vertexAttribPointer(0,4,gl.FLOAT,false,32,0);gl.vertexAttribPointer(1,4,gl.FLOAT,false,32,16);
-  gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1,1);gl.activeTexture(gl.TEXTURE0);
-  GP.S.forEach((A,img)=>{let t=K.tex.get(img);if(!t){t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img);
+  gl.attachShader(pr,sh(gl.VERTEX_SHADER,'attribute vec4 p;attribute vec4 t;attribute vec3 s;uniform vec2 res;varying vec4 vt;varying vec3 vq;void main(){vt=t;vq=s;gl_Position=vec4((p.x/res.x*2.0-1.0)*p.w,(1.0-p.y/res.y*2.0)*p.w,p.z*p.w,p.w);}'));
+  gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,'#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\nvarying vec4 vt;varying vec3 vq;uniform sampler2D ta;uniform sampler2D tb;void main(){vec3 c=mix(texture2D(ta,vt.xy).rgb,texture2D(tb,vt.zw).rgb,vq.z);gl_FragColor=vec4(c*vq.x,vq.y);}'));
+  gl.bindAttribLocation(pr,0,'p');gl.bindAttribLocation(pr,1,'t');gl.bindAttribLocation(pr,2,'s');gl.linkProgram(pr);if(!gl.getProgramParameter(pr,gl.LINK_STATUS))throw new Error('link');
+  GL.sk={pr,uRes:gl.getUniformLocation(pr,'res'),uA:gl.getUniformLocation(pr,'ta'),uB:gl.getUniformLocation(pr,'tb'),buf:gl.createBuffer(),tex:new Map()}}catch(err){console.warn('NOVA: picture skin falls back to face colours',err)}return GL.sk}
+/* t0 = where this face's coloured triangles start in GP.T: they are taken out again, and the face goes to the textured batch (or back in with its own colour and the smooth shade) */
+function skinPush(p,isel,al,t0){if(!skinProg())return;const c=p.sk,t=c.T[p.fi],P=p.pts,n=P.length,L=skinPolys.L,k=(1-SKIN.lo),off=isel?1:SKIN.off,f=p.pv?null:c.m.f[p.fi],flat=(SKIN.lo+k*Math.min(1,p.sh))*off;
+ const shade=j=>{if(!f)return flat;const q=c.cv[f[j]]*3;return(SKIN.lo+k*Math.min(1,Math.abs(c.VN[q]*L[0]+c.VN[q+1]*L[1]+c.VN[q+2]*L[2])))*off};GP.T.length=t0;
+ if(!t){const C=c.COL,i=3*p.fi;for(const tr of p.tri||fanOf(n))for(const j of tr){const s=shade(j)/255;GP.T.push(P[j][0],P[j][1],gpuZ(p.zs[j]),C[i]*s,C[i+1]*s,C[i+2]*s,al)}return}
+ const t2=p.pv?0:c.T2[p.fi],uv=p.pv?skinUV(p,t):c.UV[p.fi],uv2=t2?c.UV2[p.fi]:uv,bl=t2?c.BL[p.fi]:null,ia=c.img[t],ib=t2?c.img[t2]:ia,S=GP.S||(GP.S=[]);let B=S.find(b=>b.a===ia&&b.b===ib);if(!B)S.push(B={a:ia,b:ib,A:[]});const A=B.A;
+ for(const tr of p.tri||fanOf(n))for(const j of tr)A.push(P[j][0],P[j][1],gpuZ(p.zs[j]),ortho?1:p.zs[j]+dist,uv[2*j]/ia.width,uv[2*j+1]/ia.height,uv2[2*j]/ib.width,uv2[2*j+1]/ib.height,shade(j),al,bl?bl[j]:0)}
+function gpuSkin(gl,W,H){const K=GL.sk;try{gl.useProgram(K.pr);gl.uniform2f(K.uRes,W,H);gl.uniform1i(K.uA,0);gl.uniform1i(K.uB,1);gl.bindBuffer(gl.ARRAY_BUFFER,K.buf);gl.enableVertexAttribArray(2);gl.vertexAttribPointer(0,4,gl.FLOAT,false,44,0);gl.vertexAttribPointer(1,4,gl.FLOAT,false,44,16);gl.vertexAttribPointer(2,3,gl.FLOAT,false,44,32);
+  gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1,1);
+  const tex=img=>{let t=K.tex.get(img);if(!t){t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
-    if(typeof WebGL2RenderingContext!=='undefined'&&gl instanceof WebGL2RenderingContext){gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR)}else gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);K.tex.set(img,t)}
-   gl.bindTexture(gl.TEXTURE_2D,t);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(A),gl.DYNAMIC_DRAW);gl.drawArrays(gl.TRIANGLES,0,A.length/8)})}catch(err){console.warn('NOVA: picture skin',err)}
+    if(typeof WebGL2RenderingContext!=='undefined'&&gl instanceof WebGL2RenderingContext){gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR)}else gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);K.tex.set(img,t)}return t};
+  for(const B of GP.S){const ta=tex(B.a),tb=tex(B.b);gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,tb);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,ta);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(B.A),gl.DYNAMIC_DRAW);gl.drawArrays(gl.TRIANGLES,0,B.A.length/11)}}catch(err){console.warn('NOVA: picture skin',err)}
  /* back to the colour program, for the lines that follow */
- gl.disable(gl.POLYGON_OFFSET_FILL);gl.useProgram(GL.prog);gl.bindBuffer(gl.ARRAY_BUFFER,GL.vbo);gl.vertexAttribPointer(0,3,gl.FLOAT,false,28,0);gl.vertexAttribPointer(1,4,gl.FLOAT,false,28,12)}
+ gl.disableVertexAttribArray(2);gl.activeTexture(gl.TEXTURE0);gl.disable(gl.POLYGON_OFFSET_FILL);gl.useProgram(GL.prog);gl.bindBuffer(gl.ARRAY_BUFFER,GL.vbo);gl.vertexAttribPointer(0,3,gl.FLOAT,false,28,0);gl.vertexAttribPointer(1,4,gl.FLOAT,false,28,12)}
 function fitPop(){let f=document.getElementById('fitPop');if(!f){f=document.createElement('div');f.id='fitPop';f.className='fpal';f.style.cssText='left:14px;top:44px;width:280px';
   const row=(k,l,mn,mx,st,tip)=>'<div title="'+tip+'" style="display:flex;align-items:center;gap:6px;font-size:12px;margin-bottom:7px"><span style="width:76px">'+l+'</span><input type="range" data-k="'+k+'" min="'+mn+'" max="'+mx+'" step="'+st+'" style="flex:1;min-width:0"><b data-v="'+k+'" style="width:30px;text-align:right;font-weight:500"></b></div>';
   f.innerHTML='<div class="fh"><b>Fit to picture</b><span class="sp"></span><button data-x="close">✕</button></div><div class="fb" style="display:block;padding:8px 10px;max-width:none">'+
@@ -1538,7 +1690,7 @@ function fitPop(){let f=document.getElementById('fitPop');if(!f){f=document.crea
    const mv=ev=>{f.style.left=Math.max(0,ev.clientX-pr.left-ox)+'px';f.style.top=Math.max(0,ev.clientY-pr.top-oy)+'px'},up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up)};addEventListener('pointermove',mv);addEventListener('pointerup',up)});sync()}
  /* rough shapes get lines added, spread evenly and straightened; a painted (detailed) model keeps its own lines unless you ask */
  {const T=new Set(osel);if(objs[sel])T.add(objs[sel]);const painted=[...T].some(o=>o&&o.fc&&Object.keys(o.fc).length>0&&!FIT._made.has(fitPaintSig(o.fc))),kind=painted?'d':'r';
-  if(FIT._kind!==kind){FIT._kind=kind;FIT.detail=painted?0:20;FIT.even=painted?0:1;FIT.straight=painted?0:1;FIT.snap=painted?0:1}
+  if(FIT._kind!==kind){FIT._kind=kind;FIT.detail=painted?0:28;FIT.even=painted?0:1;FIT.straight=painted?0:1;FIT.snap=painted?0:1}
   if(FIT._pk!==kind){FIT._pk=kind;FIT.paint=painted?0:1}
   {const sk=kind+([...T].some(o=>o&&o.skin)?1:0);if(FIT._sk!==sk){FIT._sk=sk;FIT.skin=painted&&sk===kind+0?0:1}}
   f.querySelectorAll('[data-k]').forEach(i=>{i.value=FIT[i.dataset.k];f.querySelector('[data-v="'+i.dataset.k+'"]').textContent=FIT[i.dataset.k]});
@@ -1671,7 +1823,7 @@ function draw(){
   if(m<2||sculptOn||(editMode&&m!==2)){const C=hexRgb(fcol(o,p.fi)),f=(.3+.7*p.sh)*(p.oi===sel||osel.has(o)?1:.88);g.fillStyle=m===2?'#060606':`rgb(${C[0]*f|0},${C[1]*f|0},${C[2]*f|0})`;g.fill()}
   if((m>0||editMode||knife||ceOn)&&!p.pv&&!(loopOn&&p.oi===sel)){g.strokeStyle=(p.oi===sel||osel.has(o))?acc:'rgba(160,170,180,.55)';g.lineWidth=.6;g.stroke()}
   else if(m===0){g.strokeStyle=g.fillStyle;g.lineWidth=.5;g.stroke()}
-  if(p.sk&&m<2){skinFill(g,p,(.3+.7*p.sh)*(p.oi===sel||osel.has(o)?1:.88));if((m>0||editMode||knife||ceOn)&&!p.pv&&!(loopOn&&p.oi===sel)){g.strokeStyle=(p.oi===sel||osel.has(o))?acc:'rgba(160,170,180,.55)';g.lineWidth=.6;g.stroke()}}
+  if(p.sk&&m<2){skinFill(g,p,p.oi===sel||osel.has(o));if((m>0||editMode||knife||ceOn)&&!p.pv&&!(loopOn&&p.oi===sel)){g.strokeStyle=(p.oi===sel||osel.has(o))?acc:'rgba(160,170,180,.55)';g.lineWidth=.6;g.stroke()}}
   if(editMode&&sub==='face'&&p.oi===sel&&selPts.has(p.fi)){g.globalAlpha=.6*al;g.fillStyle=acc;g.fill()}g.globalAlpha=1}
  if(useGPU)gpuFlush(W,H,dpr);
  if(ortho&&rotoEdit&&draw.roto&&draw.roto.s.vis){const Q=draw.roto.Q;g.save();g.strokeStyle='#f2b01e';g.fillStyle='#f2b01e';g.lineWidth=2;g.setLineDash([6,4]);g.beginPath();Q.forEach((q,i)=>i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]));g.closePath();g.stroke();g.setLineDash([]);Q.forEach(q=>g.fillRect(q[0]-5,q[1]-5,10,10));g.restore();

@@ -4,6 +4,18 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v240
+- **Fit to picture, closer to the drawing** (rounded-box turtle test: outline match 96.7% → 97.9%, lines straighter and more even).
+  - **Mid poly by default**: the Lines slider now starts at 28 for rough shapes (about 8,600 faces on the nine-box turtle; was 20, about 4,300). Set it lower for low poly or higher for more.
+  - **Shapes**: outlines follow the picture more tightly at the ends of each part (head top, chin, feet, hands), the two pictures agree better where parts meet, and added lines are spaced more evenly.
+- **Picture skin, cleaner**:
+  - **Hidden parts no longer get the wrong picture**: a face that is covered by another part in its best picture (the chest under the chin, the body behind an arm) takes the next picture that really sees it, or a matching colour from its neighbours.
+  - **Seams**: the front and back pictures reach further round the model, the two best pictures are blended across the join, and the side-view eye no longer shows up as a third eye in three-quarter views.
+  - **Soft shading**: skinned models are shaded smoothly across faces instead of face by face, so the drawing is no longer cut into light and dark strips.
+  - **Smooth preview keeps the skin.**
+  - Faces no picture can see (tops, undersides) take the nearest picture colour instead of leftover paint.
+- Known limits: the side picture's shoulder disc still shows faintly on the body beside the arm; fingers and toes are drawn by the skin, not modelled; Smooth preview with the skin is slow on large models.
+
 ## v239
 - **Picture skin**: the pictures themselves are laid over the fitted model as a texture, so a low-poly model shows the drawing's full detail (eyes, mouth, belt buckle, plastron lines, shell plates). Faces that face the front take the front picture, faces that face left or right take the side picture, and faces that face the back take the back view when the sheet has one. Where a picture can't cover a face it keeps its own colour.
   - On by default in the Fit window for unpainted shapes, and part of the same undo step. A **Picture skin** button on the Rotoscope tab switches it per selected object afterwards.
