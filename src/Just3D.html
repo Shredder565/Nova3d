@@ -1703,7 +1703,7 @@ function fitRotoRun(){toast('Fitting to the picture…');const r=fitRoto();if(!r
    Makes one quad model straight from the front and side pictures, with no rough shapes: (1) each picture's figure becomes a 2D "how far in from the outline"
    map, (2) the two maps are combined into a solid volume with rounded cross-sections (parts that stick out sideways, like arms, become round tubes),
    (3) the volume's surface is meshed as a grid of quads at a chosen face count, (4) the picture skin is switched on for the result. */
-const BUILD={faces:9000,round:2.3,smooth:2,skin:1,hide:1};
+const BUILD={faces:9000,round:2.3,smooth:2,skin:1,hide:1,sym:1,detail:1,layers:1,band:.008,crease:.005};
 /* exact distance (in pixels) from every pixel to the nearest pixel where M===val; with near, near[i] = index of that nearest pixel */
 function buildEDT(M,w,h,val,near){const INF=1e12,n=Math.max(w,h),f=new Float64Array(n),d=new Float64Array(n),ar=new Int32Array(n),v=new Int32Array(n),z=new Float64Array(n+1),D=new Float64Array(w*h),AY=near?new Int32Array(w*h):null;
  const one=len=>{let k=0;v[0]=0;z[0]=-INF;z[1]=INF;for(let q=1;q<len;q++){let s;for(;;){const p=v[k];s=((f[q]+q*q)-(f[p]+p*p))/(2*q-2*p);if(s<=z[k]&&k>0)k--;else break}k++;v[k]=q;z[k]=s;z[k+1]=INF}k=0;for(let q=0;q<len;q++){while(z[k+1]<q)k++;const p=v[k];d[q]=(q-p)*(q-p)+f[p];ar[q]=p}};
@@ -1764,7 +1764,457 @@ function buildSideFlip(F,S){const col=(G,i)=>{const X=G.X0+i%G.w,Y=G.Y0+((i/G.w)
   const mean=(G,y,x0,x1)=>{const s=[0,0,0];let m=0;for(let x=Math.round(x0);x<=x1;x++){if(!G.M[y*G.w+x])continue;const p=col(G,y*G.w+x);s[0]+=p[0];s[1]+=p[1];s[2]+=p[2];m++}return m?s.map(v=>v/m):null};
   const cf=mean(F,yf,a+(b-a)*.3,a+(b-a)*.7),lo=mean(S,ys,c,c+(d-c)*.3),hi=mean(S,ys,d-(d-c)*.3,d);if(!cf||!lo||!hi)continue;const D=(p,q2)=>Math.abs(p[0]-q2[0])+Math.abs(p[1]-q2[1])+Math.abs(p[2]-q2[2]);dl+=D(cf,lo);dh+=D(cf,hi);n++}
  if(!n||Math.abs(dl-dh)<.08*Math.max(dl,dh))return-1;const lowIsFront=dl<dh;/* without flip, low pixels are low z = the front */return(lowIsFront?0:1)^(S.flip?1:0)?1:0}
+/* ---- layered parts: colour regions of the pictures ----
+   The figures (front, side and, when the sheet has one, back) are cut into regions of one paint each. Dark drawn lines are found first (much darker than
+   what is around them); the other pixels are grouped by colour, all figures together, so the same paint has the same number in every view. */
+function buildPView(G,back){const FM=fitImageMask(G.rs),N=G.w*G.h,M=new Uint8Array(N),rgb=new Uint8Array(3*N);
+ for(let y=0;y<G.h;y++)for(let x=0;x<G.w;x++){const i=y*G.w+x;let X=G.X0+x,Y=G.Y0+y,l=G.lf;
+   if(back){const q=back.map((X+.5)/G.k,(Y+.5)/G.k);X=Math.floor(q[0]*G.k);Y=Math.floor(q[1]*G.k);l=back.piece}
+   if(X<0||Y<0||X>=FM.w||Y>=FM.h||FM.lab[Y*FM.w+X]!==l)continue;M[i]=1;const o=(Y*FM.w+X)*4;rgb[i*3]=FM.rgb[o];rgb[i*3+1]=FM.rgb[o+1];rgb[i*3+2]=FM.rgb[o+2]}
+ return{w:G.w,h:G.h,M,rgb}}
+function buildPSeg(Vs,figH,tol){const lin=new Float32Array(256);for(let i=0;i<256;i++){const c=i/255;lin[i]=c<=.04045?c/12.92:Math.pow((c+.055)/1.055,2.4)}
+ const fl=t=>t>.008856?Math.cbrt(t):7.787*t+16/116,D=tol||14,bs=5,hist=new Map();
+ Vs.forEach(V=>{const{w,h,M,rgb}=V,N=w*h,L0=new Float32Array(N),ink=V.ink=new Uint8Array(N),lab=V.lab=new Float32Array(3*N);
+  for(let i=0;i<N;i++)if(M[i])L0[i]=116*fl(.2126*lin[rgb[i*3]]+.7152*lin[rgb[i*3+1]]+.0722*lin[rgb[i*3+2]])-16;
+  /* drawn lines: much darker than their surroundings, and the half-dark pixels along them */
+  const Lb=buildBlur(L0,w,h,Math.max(3,Math.round(figH*.014)),M);for(let i=0;i<N;i++)if(M[i]&&L0[i]<.62*Lb[i])ink[i]=1;
+  for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x;if(!M[i]||ink[i]||L0[i]>=.82*Lb[i])continue;if(ink[i-1]===1||ink[i+1]===1||ink[i-w]===1||ink[i+w]===1)ink[i]=2}
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=y*w+x;if(!M[i]||ink[i])continue;let r=0,g=0,b=0,n=0;
+   for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const X=x+dx,Y=y+dy;if(X<0||Y<0||X>=w||Y>=h)continue;const j=Y*w+X;if(!M[j]||ink[j])continue;r+=lin[rgb[j*3]];g+=lin[rgb[j*3+1]];b+=lin[rgb[j*3+2]];n++}
+   r/=n;g/=n;b/=n;const X=fl((.4124*r+.3576*g+.1805*b)/.9505),Y=fl(.2126*r+.7152*g+.0722*b),Z=fl((.0193*r+.1192*g+.9505*b)/1.089),f0=(116*Y-16)*.5,f1=500*(X-Y),f2=200*(Y-Z);
+   lab[i*3]=f0;lab[i*3+1]=f1;lab[i*3+2]=f2;const k=Math.floor(f0/bs)*4096+(Math.floor(f1/bs)+32)*64+Math.floor(f2/bs)+32;let e=hist.get(k);if(!e){e=[0,0,0,0];hist.set(k,e)}e[0]++;e[1]+=f0;e[2]+=f1;e[3]+=f2}});
+ /* paints: the most common colours first; a colour starts a new paint when it is clearly different from the ones found so far */
+ const bins=[...hist.values()].map(e=>({n:e[0],c:[e[1]/e[0],e[2]/e[0],e[3]/e[0]],m:-1})).sort((p,q)=>q.n-p.n);let tot=0;bins.forEach(b=>tot+=b.n);
+ let C=[];const d2=(p,q)=>(p[0]-q[0])**2+(p[1]-q[1])**2+(p[2]-q[2])**2,near=c=>{let bd=1e18,bi=-1;C.forEach((q,i)=>{const d=d2(c,q);if(d<bd){bd=d;bi=i}});return[bi,bd]};
+ bins.forEach(b=>{const[bi,bd]=near(b.c);if(bi<0||(bd>D*D&&b.n>=tot*.0006))C.push(b.c.slice())});
+ for(let it=0;it<3;it++){const S=C.map(()=>[0,0,0,0]);bins.forEach(b=>{b.m=near(b.c)[0];const s=S[b.m];s[0]+=b.n;s[1]+=b.n*b.c[0];s[2]+=b.n*b.c[1];s[3]+=b.n*b.c[2]});
+  C=S.filter(s=>s[0]>=tot*.0015).map(s=>[s[1]/s[0],s[2]/s[0],s[3]/s[0]])}
+ Vs.forEach(V=>{const{w,h,M,ink,lab}=V,N=w*h;let mat=new Int16Array(N).fill(-1);for(let i=0;i<N;i++)if(M[i]&&!ink[i])mat[i]=near([lab[i*3],lab[i*3+1],lab[i*3+2]])[0];
+  /* speckles: every pixel takes the paint most of its neighbours have */
+  for(let it=0;it<2;it++){const m2=mat.slice(),cnt=new Int16Array(C.length);for(let y=2;y<h-2;y++)for(let x=2;x<w-2;x++){const i=y*w+x;if(mat[i]<0)continue;cnt.fill(0);let b=mat[i],bn=0;
+    for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){const m=mat[i+dy*w+dx];if(m>=0&&++cnt[m]>bn){bn=cnt[m];b=m}}if(cnt[mat[i]]<bn)m2[i]=b}mat=m2}
+  V.mat=mat});
+ /* light and shade of one paint: two colours of the same hue that lie side by side with no drawn line between them, over a long stretch, are one paint */
+ const n=C.length,A=Array.from({length:n},()=>new Int32Array(n)),fam=C.map((c,i)=>i),top=i=>{while(fam[i]!==i)i=fam[i];return i};
+ Vs.forEach(V=>{const{w,h,mat}=V;for(let y=0;y<h-1;y++)for(let x=0;x<w-1;x++){const i=y*w+x,a=mat[i];if(a<0)continue;for(const j of[i+1,i+w]){const b=mat[j];if(b>=0&&b!==a){A[a][b]++;A[b][a]++}}}});
+ for(let i=0;i<n;i++)for(let j=i+1;j<n;j++){const ci=Math.hypot(C[i][1],C[i][2]),cj=Math.hypot(C[j][1],C[j][2]);if(A[i][j]<figH*.5||ci<8||cj<8)continue;
+  let dh=Math.abs(Math.atan2(C[i][2],C[i][1])-Math.atan2(C[j][2],C[j][1]));if(dh>Math.PI)dh=2*Math.PI-dh;if(dh<.35)fam[top(j)]=top(i)}
+ Vs.forEach(V=>{for(let i=0;i<V.mat.length;i++)if(V.mat[i]>=0)V.mat[i]=top(V.mat[i])});
+ return{C,fam:fam.map((f,i)=>top(i))}}
+/* regions of a view: connected areas of one paint that no drawn line cuts through (a gap of a pixel or two in a line does not join them). Small regions and
+   the lines themselves are given to the region beside them. V.reg = region number per pixel, V.regs = list; a region wholly inside another is its child (`up`) */
+function buildPRegions(V,minA){const{w,h,M}=V,N=w*h,m0=V.mat,mat=new Int16Array(N).fill(-1);let reg=new Int32Array(N).fill(-1),regs=[];
+ for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x,a=m0[i];if(a>=0&&m0[i-1]===a&&m0[i+1]===a&&m0[i-w]===a&&m0[i+w]===a)mat[i]=a}
+ const nb=j=>{const x=j%w,y=(j-x)/w;return[x>0?j-1:-1,x<w-1?j+1:-1,y>0?j-w:-1,y<h-1?j+w:-1]};
+ const flood=()=>{reg.fill(-1);regs=[];for(let i=0;i<N;i++){if(mat[i]<0||reg[i]>=0)continue;const id=regs.length,q=[i];reg[i]=id;let n=0;while(q.length){const j=q.pop();n++;
+    for(const k of nb(j))if(k>=0&&reg[k]<0&&mat[k]===mat[i]){reg[k]=id;q.push(k)}}regs.push({id,mat:mat[i],n})}};
+ /* pixels without a region take the nearest one (breadth first from the pixels that have one) */
+ const grow=()=>{let fr=[];for(let i=0;i<N;i++)if(reg[i]>=0)fr.push(i);while(fr.length){const nx=[];for(const j of fr)for(const k of nb(j))if(k>=0&&M[k]&&reg[k]<0){reg[k]=reg[j];mat[k]=mat[j];nx.push(k)}fr=nx}};
+ flood();for(let i=0;i<N;i++)if(reg[i]>=0&&regs[reg[i]].n<minA){reg[i]=-1;mat[i]=-1}grow();
+ /* number them again, measure them */
+ {const map=new Int32Array(regs.length).fill(-1),R2=[];for(let i=0;i<N;i++){const r=reg[i];if(r<0)continue;if(map[r]<0){map[r]=R2.length;R2.push({id:R2.length,mat:regs[r].mat,n:0,x0:1e9,y0:1e9,x1:-1,y1:-1,out:0,nb:new Map(),up:-1,kids:[]})}reg[i]=map[r]}regs=R2}
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=y*w+x,r=reg[i];if(r<0)continue;const R=regs[r];R.n++;if(x<R.x0)R.x0=x;if(x>R.x1)R.x1=x;if(y<R.y0)R.y0=y;if(y>R.y1)R.y1=y;
+  for(const k of nb(i)){if(k<0||!M[k]){R.out++;continue}const q=reg[k];if(q!==r)R.nb.set(q,(R.nb.get(q)||0)+1)}}
+ regs.forEach(R=>{if(R.out)return;let t=0,b=-1,bn=0;R.nb.forEach((c,q)=>{t+=c;if(c>bn){bn=c;b=q}});if(b>=0&&bn>=.85*t&&regs[b].n>R.n){R.up=b}});
+ regs.forEach(R=>{let u=R.up,g=0;while(u>=0&&regs[u].up>=0&&g++<8)u=regs[u].up;R.up=u;if(u>=0)regs[u].kids.push(R.id)});
+ V.reg=reg;V.regs=regs;V.fmat=mat;return V}
+/* a list of row values with gaps (NaN): the gaps between known values are bridged straight across, the ends become `end` */
+function buildPGap(A,end){let last=-1;for(let i=0;i<A.length;i++){if(A[i]!==A[i])continue;if(last>=0)for(let j=last+1;j<i;j++)A[j]=A[last]+(A[i]-A[last])*(j-last)/(i-last);last=i}
+ for(let i=0;i<A.length;i++)if(A[i]!==A[i])A[i]=end;return A}
+/* a map read at a pixel position (bilinear; `out` outside) */
+function buildPAt(A,w,h,x,y,out){if(!(x>=0&&y>=0&&x<w-1&&y<h-1))return out;const xi=x|0,yi=y|0,fx=x-xi,fy=y-yi,i=yi*w+xi;return(A[i]*(1-fx)+A[i+1]*fx)*(1-fy)+(A[i+w]*(1-fx)+A[i+w+1]*fx)*fy}
+/* the widest run of a mask on a row: [first,last] or null */
+function buildPRun(M,w,y,near){let best=null,x=0;while(x<w){if(!M[y*w+x]){x++;continue}let e=x;while(e<w&&M[y*w+e])e++;if(near!==undefined?(near>=x-1&&near<=e):(!best||e-x>best[1]-best[0]+1))best=[x,e-1];x=e}return best}
+/* a part of its own, shaped from two views: across (front or back view) it spans xa..xb on every row, in depth (side view) it runs from its inner border zi to the
+   outline zo. Its cross-section on a row is half of a rounded shape: widest near the inner border (`lip` pixels in from it, where it is rounded off underneath),
+   reaching the outline in the middle. Returns the two maps (0 inside .. 1 on its surface) cut out to its box. With `deep` it carries on inwards instead. */
+function buildPLoft(L,xa,xb,zo,zi,dir,lip,deep,br){const{fw,fh,sw,sh}=L;
+ /* where the part is shallow (its ends), it is narrower too, so that it closes like a rounded end and not like a thin wide sheet */
+ xa=xa.slice();xb=xb.slice();for(let y=0;y<fh;y++){if(!(xa[y]===xa[y]))continue;const r=L.rowS[y],D=zo[r]===zo[r]?Math.abs(zo[r]-zi[r])+1:0,t=1-Math.min(1,D/Math.max(2,lip)),f=Math.sqrt(Math.max(.02,1-t*t)),c=(xa[y]+xb[y])/2,hw=(xb[y]-xa[y])/2*f;xa[y]=c-hw;xb[y]=c+hw}
+ let y0=-1,y1=-1,X0=1e9,X1=-1;for(let y=0;y<fh;y++)if(xa[y]===xa[y]&&xb[y]>=xa[y]){if(y0<0)y0=y;y1=y;X0=Math.min(X0,xa[y]);X1=Math.max(X1,xb[y])}
+ let r0=-1,r1=-1,Z0=1e9,Z1=-1;for(let r=0;r<sh;r++)if(zo[r]===zo[r]){if(r0<0)r0=r;r1=r;Z0=Math.min(Z0,zo[r],zi[r]);Z1=Math.max(Z1,zo[r],zi[r])}
+ if(y0<0||r0<0)return null;const pad=6,bx=Math.max(0,Math.floor(X0)-pad),by=Math.max(0,y0-pad),bw=Math.min(fw,Math.ceil(X1)+pad+1)-bx,bh=Math.min(fh,y1+pad+1)-by;
+ const Rm=new Uint8Array(bw*bh);for(let y=y0;y<=y1;y++){if(!(xa[y]===xa[y]))continue;for(let x=Math.max(bx,Math.round(xa[y]));x<=Math.min(bx+bw-1,Math.round(xb[y]));x++)Rm[(y-by)*bw+x-bx]=1}
+ const dI=buildEDT(Rm,bw,bh,0),dO=buildEDT(Rm,bw,bh,1),Ux=new Float32Array(bw*bh),lxy=Math.max(2,2*br+1,lip*.4),hwR=new Float32Array(bh).fill(lxy),DR=null;
+ for(let y=0;y<bh;y++){const Y=y+by,ok=Y>=y0&&Y<=y1&&xa[Y]===xa[Y],c=ok?(xa[Y]+xb[Y])/2:0,hw=ok?Math.max(1,(xb[Y]-xa[Y]+1)/2):1;if(ok)hwR[y]=Math.max(lxy,hw);
+  for(let x=0;x<bw;x++){const i=y*bw+x;Ux[i]=Rm[i]?Math.max(Math.abs(x+bx-c)/hw,1-(dI[i]-.5)/lxy):Math.min(3,ok?Math.max(1,Math.abs(x+bx-c)/hw):1+(dO[i]-.5)/lxy)}}
+ const zp=Math.round(lip*2+8),sx=Math.max(0,Math.floor(Z0)-zp),sy=Math.max(0,r0-pad),zw=Math.min(sw,Math.ceil(Z1)+zp+1)-sx,zh=Math.min(sh,r1+pad+1)-sy,Uz=new Float32Array(zw*zh).fill(3),DZ=new Float32Array(zh).fill(Math.max(2,lip));
+ for(let r=r0;r<=r1;r++){if(!(zo[r]===zo[r]))continue;const zb=zi[r]-.5*dir,D=Math.max(1,(zo[r]+.5*dir-zb)*dir),ln=deep?0:Math.min(lip,.4*D),pl=deep?0:Math.min(1.2*br,.5*ln);DZ[r-sy]=Math.max(2,D-ln-pl);
+  for(let x=0;x<zw;x++){const s=(x+sx-zb)*dir;Uz[(r-sy)*zw+x]=Math.min(3,deep?(s>=0?s/D:s>-deep?0:(-s-deep)/Math.max(2,lip)):s>=ln+pl?(s-ln-pl)/Math.max(1,D-ln-pl):s<=ln-pl?(ln-pl-s)/Math.max(1,ln-pl):0)}}
+ const b2=(A,w,h)=>buildBlur(buildBlur(A,w,h,br,null),w,h,br,null);return{bx,by,bw,bh,Ux:b2(Ux,bw,bh),sx,sy,zw,zh,Uz:b2(Uz,zw,zh),hw:hwR,D:DZ}}
+/* the layered parts of the figure, read from the colour regions of the front, side and (if the sheet has one) back view:
+   - the body's paint is the one that covers most; everything else lies on it or around it;
+   - a BAND goes right across a part in every view that shows it (belt, arm, knee and head bands): the body under it is the outline joined straight across
+     the band, and the band is a ring standing on that by as much as the drawn outline steps out;
+   - a PLATE is what the side view shows between the outline and the body, at the front or at the back (plastron, shell): it becomes a part of its own, as wide
+     as the front (back) view shows it, bulging from its border in the side view out to the outline. Pieces of the back plate that show beside the body in the
+     front view are taken out of the body's outline, so the plate's rim overhangs the body by that much;
+   - a small thing of another paint that sits on the outline of the side view and makes a bump there (buckle, knot) is a part of its own too.
+   sy / syi take a height from the front picture to the side picture and back. */
+function buildPLayers(F,S,opt,sy,syi){const t0=performance.now(),figH=F.box[3]-F.box[1]+1,amt=Math.max(0,Math.min(2,+opt.layers||0)),a1=Math.min(1,amt),pw=Math.max(1.5,Math.min(6,opt.round));
+ const bk=fitBack(F.rs,F.lf),VF=buildPView(F),VS=buildPView(S),VB=bk?buildPView(F,bk):null,Vs=VB?[VF,VS,VB]:[VF,VS];
+ const P=buildPSeg(Vs,figH,opt.paint),minA=Math.max(12,figH*figH*.00012);Vs.forEach(V=>buildPRegions(V,minA));
+ const nf=P.C.length,area=new Float64Array(nf);Vs.forEach(V=>{for(let i=0;i<V.fmat.length;i++)if(V.fmat[i]>=0)area[V.fmat[i]]++});let body=0;for(let f=1;f<nf;f++)if(area[f]>area[body])body=f;
+ const cov=(V,i)=>V.fmat[i]>=0&&V.fmat[i]!==body;
+ const fw=F.w,fh=F.h,sw=S.w,sh=S.h,NF=fw*fh,NS=sw*sh,Mc=F.C?F.C.M:F.M,Sc=S.C?S.C.M:S.M,sdir=S.du<0?1:-1;/* sdir: the step along a side-picture row that goes from the back to the front */
+ let nFp=0,nSp=0;for(let i=0;i<NF;i++)nFp+=F.M[i];for(let i=0;i<NS;i++)nSp+=S.M[i];
+ const hEst=Math.sqrt(3.2*(nFp+nSp)*F.px*F.px/Math.max(200,opt.faces)),blur=Math.max(1,Math.round(.45*hEst/F.px)),tol=Math.max(2,Math.round(figH*.006));
+ const L={fw,fh,sw,sh,sdir,blur,hEst,body,VF,VS,VB,parts:[],log:[]},rowS=L.rowS=new Int32Array(fh),rowF=new Int32Array(sh);
+ for(let y=0;y<fh;y++)rowS[y]=Math.max(0,Math.min(sh-1,Math.round((sy(F.v0+(y+.5)*F.dv)-S.v0)/S.dv-.5)));
+ for(let r=0;r<sh;r++)rowF[r]=Math.max(0,Math.min(fh-1,Math.round((syi(S.v0+(r+.5)*S.dv)-F.v0)/F.dv-.5)));
+ /* ---- bands ---- runs of a mask (rows, or columns for the parts that stick out sideways) that are covered from end to end */
+ const runsCov=(V,Mk,w,h,vert)=>{const B=new Uint8Array(w*h),n1=vert?w:h,n2=vert?h:w,ix=(a,b)=>vert?b*w+a:a*w+b;
+  for(let a=0;a<n1;a++){let b=0;while(b<n2){if(!Mk[ix(a,b)]){b++;continue}let e=b,n=0,c=0;while(e<n2&&Mk[ix(a,e)]){const i=ix(a,e);if(V.M[i]){n++;if(cov(V,i))c++}e++}
+    if(e-b>=4&&n>=.8*(e-b)&&c>=.94*n)for(let q=b;q<e;q++)B[ix(a,q)]=1;b=e}}return B};
+ const comps=(B,w,h)=>{const seen=new Uint8Array(w*h),out=[];for(let i=0;i<w*h;i++){if(!B[i]||seen[i])continue;const q=[i],c=[i];seen[i]=1;while(q.length){const j=q.pop(),x=j%w,y=(j-x)/w;
+    for(const k of[x>0?j-1:-1,x<w-1?j+1:-1,y>0?j-w:-1,y<h-1?j+w:-1])if(k>=0&&B[k]===B[i]&&!seen[k]){seen[k]=1;q.push(k);c.push(k)}}out.push(c)}return out};
+ /* the outline under a band: the outline just before and just after it, joined straight across. Marks the band's pixels outside that (its bump) in `out`, and returns
+    the bands as [pixels, mean bump]. With `both`, a band that has no bare part on both sides is not a band (a part that is one colour all along) and is rubbed out of B */
+ const shave=(Mk,B,w,h,vert,both,out,T)=>{const ix=(a,b)=>vert?b*w+a:a*w+b,n2=vert?h:w,res=[];
+  const runAt=(a,lo,hi)=>{if(a<0||a>=(vert?w:h))return null;let best=null,bo=0,b=0;while(b<n2){if(!Mk[ix(a,b)]){b++;continue}let e=b,nb=0;while(e<n2&&Mk[ix(a,e)]){if(B[ix(a,e)])nb++;e++}
+     const o=Math.min(e-1,hi)-Math.max(b,lo)+1;if(o>bo&&nb<.5*(e-b)){bo=o;best=[b,e-1]}b=e}return best};
+  comps(B,w,h).forEach(c=>{let a0=1e9,a1=-1;const lo=new Map(),hi=new Map();c.forEach(i=>{const x=i%w,y=(i-x)/w,a=vert?x:y,b=vert?y:x;if(a<a0)a0=a;if(a>a1)a1=a;if(!lo.has(a)||b<lo.get(a))lo.set(a,b);if(!hi.has(a)||b>hi.get(a))hi.set(a,b)});
+   let r0=null,r1=null;for(let m=tol;m<=3*tol&&!r0;m++)r0=runAt(a0-m,lo.get(a0),hi.get(a0));for(let m=tol;m<=3*tol&&!r1;m++)r1=runAt(a1+m,lo.get(a1),hi.get(a1));
+   if((both&&(!r0||!r1))||(!r0&&!r1)){if(both)c.forEach(i=>B[i]=0);return}if(!r0)r0=r1;if(!r1)r1=r0;let sum=0,n=0;
+   for(let a=a0;a<=a1;a++){if(!lo.has(a))continue;const t=(a-a0+tol)/(a1-a0+2*tol),l=lo.get(a),hh=hi.get(a),li=l+(Math.max(l,r0[0]+(r1[0]-r0[0])*t)-l)*a1m,hj=hh-(hh-Math.min(hh,r0[1]+(r1[1]-r0[1])*t))*a1m;
+    sum+=li-l+hh-hj;n+=2;for(let b=l;b<=hh;b++)if(b<li-.5||b>hj+.5)out[ix(a,b)]=1}
+   const t=n?sum/n/Math.max(.05,a1m):0;c.forEach(i=>T[i]=t);res.push([c,t])});return res},a1m=a1;
+ const cF=runsCov(VF,Mc,fw,fh,0),cS=runsCov(VS,Sc,sw,sh,0),cB=VB?runsCov(VB,Mc,fw,fh,0):null,sBand=new Uint8Array(sh),fBand=new Uint8Array(fh);
+ for(let r=0;r<sh;r++){const run=buildPRun(Sc,sw,r);if(run&&cS[r*sw+run[0]])sBand[r]=1}
+ const near=(A,i,n)=>{for(let d=-tol;d<=tol;d++){const j=i+d;if(j>=0&&j<n&&A[j])return 1}return 0};
+ const BF=new Uint8Array(NF),BB=new Uint8Array(NF),BS=new Uint8Array(NS);
+ for(let y=0;y<fh;y++)for(let x=0;x<fw;x++){const i=y*fw+x;if(!cF[i]||!near(sBand,rowS[y],sh))continue;if(cB){let ok=0;for(let d=-tol;d<=tol&&!ok;d++){const j=i+d*fw;if(j>=0&&j<NF&&(cB[j]||!VB.M[j]))ok=1}if(!ok)continue}BF[i]=1;fBand[y]=1}
+ /* seen from behind, a band is the same paint as in the front view (everything else on those rows may be covered too, by a plate) */
+ if(cB){const famRow=new Int16Array(fh).fill(-1),cnt=new Int32Array(nf);for(let y=0;y<fh;y++){if(!fBand[y])continue;cnt.fill(0);let b=-1,bn=0;for(let x=0;x<fw;x++){const i=y*fw+x;if(BF[i]&&VF.fmat[i]>=0&&++cnt[VF.fmat[i]]>bn){bn=cnt[VF.fmat[i]];b=VF.fmat[i]}}famRow[y]=b}
+  for(let y=0;y<fh;y++)for(let x=0;x<fw;x++){const i=y*fw+x;if(!cB[i])continue;for(let d=-tol;d<=tol;d++){const q=y+d;if(q>=0&&q<fh&&famRow[q]>=0&&famRow[q]===VB.fmat[i]){BB[i]=1;break}}}}
+ for(let r=0;r<sh;r++)if(sBand[r]&&near(fBand,rowF[r],fh))for(let x=0;x<sw;x++)if(cS[r*sw+x])BS[r*sw+x]=1;
+ /* bands on the parts that stick out sideways */
+ const BFl=new Uint8Array(NF),BBl=new Uint8Array(NF),shF=new Uint8Array(NF),shFl=new Uint8Array(NF),shS=new Uint8Array(NS),tF=new Float32Array(NF),tS=new Float32Array(NS);let nLimbB=0;
+ if(F.Lm){const c1=runsCov(VF,F.Lm,fw,fh,1),c2=VB?runsCov(VB,F.Lm,fw,fh,1):null;for(let i=0;i<NF;i++){if(!c1[i])continue;if(c2){let ok=0;for(let d=-tol;d<=tol&&!ok;d++){const j=i+d;if(j>=0&&j<NF&&(c2[j]||!VB.M[j]))ok=1}if(!ok)continue}BFl[i]=1}
+  nLimbB=shave(F.Lm,BFl,fw,fh,1,1,shFl,tF).length;if(c2)for(let i=0;i<NF;i++)if(c2[i]){for(let d=-tol;d<=tol;d++){const j=i+d;if(j>=0&&j<NF&&BFl[j]){BBl[i]=1;break}}}}
+ const bandsF=shave(Mc,BF,fw,fh,0,0,shF,tF),bandsS=shave(Sc,BS,sw,sh,0,0,shS,tS);
+ /* a band that dips or tilts: its regions carry on a little above and below the rows it covers from end to end */
+ const grow=(V,B,Mk,w,h,vert,T)=>{const ext=Math.round(figH*.03),ln=new Int32Array(w*h).fill(-1),q=[];for(let i=0;i<w*h;i++)if(B[i]){ln[i]=vert?i%w:(i/w)|0;q.push(i)}
+  for(let k=0;k<q.length;k++){const j=q[k],x=j%w,y=(j-x)/w;for(const n of[x>0?j-1:-1,x<w-1?j+1:-1,y>0?j-w:-1,y<h-1?j+w:-1]){if(n<0||B[n]||!Mk[n]||!V.M[n]||V.reg[n]!==V.reg[j])continue;if(Math.abs((vert?n%w:(n/w)|0)-ln[j])>ext)continue;B[n]=1;if(T)T[n]=T[j];ln[n]=ln[j];q.push(n)}}};
+ grow(VF,BF,Mc,fw,fh,0,tF);grow(VS,BS,Sc,sw,sh,0,tS);if(VB)grow(VB,BB,Mc,fw,fh,0);if(F.Lm){grow(VF,BFl,F.Lm,fw,fh,1,tF);if(VB)grow(VB,BBl,F.Lm,fw,fh,1)}
+ for(let i=0;i<NF;i++)if(BF[i])fBand[(i/fw)|0]=1;
+ L.log.push('bands core '+bandsF.length+' (bump px '+bandsF.map(b=>b[1].toFixed(1))+') side '+bandsS.length+' ('+bandsS.map(b=>b[1].toFixed(1))+') limb '+nLimbB);
+ /* ---- small parts on the side view's outline ---- a few pixels of one paint at the end of a row with another paint (not the body's) behind them, on rows where the outline bulges */
+ const Sr=Sc.slice(),RS=new Uint8Array(NS),maxR=Math.round(figH*.06),bulge=[new Float32Array(sh),new Float32Array(sh)];
+ const ends=r=>{const run=buildPRun(Sc,sw,r);return run?(sdir>0?[run[1],run[0]]:[run[0],run[1]]):null};/* [front end, back end] */
+ for(let r=0;r<sh;r++){const e=ends(r);if(!e)continue;for(let k=0;k<2;k++){const d=k?sdir:-sdir;let x=e[k];const f1=VS.fmat[r*sw+x];if(f1<0||f1===body)continue;let n=0;while(x!==e[1-k]&&VS.fmat[r*sw+x]===f1){x+=d;n++}
+   const f2=VS.fmat[r*sw+x];if(f2>=0&&f2!==body&&f2!==f1&&n>=2&&n<=maxR)for(let q=0;q<n;q++)RS[r*sw+e[k]+q*d]=k+1+2*f1}}
+ /* stretches of such rows must stand out from the outline above and below them */
+ for(let k=0;k<2;k++){let r=0;while(r<sh){const has=r2=>{const e=ends(r2);return e&&RS[r2*sw+e[k]]&&(RS[r2*sw+e[k]]-1)%2===k};if(!has(r)){r++;continue}let e=r;while(e<sh&&has(e))e++;
+   const ea=ends(r-tol),eb=ends(e-1+tol);let ok=0;if(ea&&eb&&e-r>=4){let s=0;for(let q=r;q<e;q++){const t=(q-r+tol)/(e-r+2*tol-1);s+=(ends(q)[k]-(ea[k]+(eb[k]-ea[k])*t))*(k?-sdir:sdir)}ok=s/(e-r)>=1.2}
+   if(!ok)for(let q=r;q<e;q++)for(let x=0;x<sw;x++)if(RS[q*sw+x]&&(RS[q*sw+x]-1)%2===k)RS[q*sw+x]=0;r=e}}
+ for(let i=0;i<NS;i++)if(RS[i])BS[i]=0;
+ const regCol=V=>{const m=V.regs.map(()=>[0,0,0,0,0]);for(let i=0;i<V.reg.length;i++){const r=V.reg[i];if(r<0)continue;if(!V.ink[i]){const c=m[r];c[0]++;c[1]+=V.lab[i*3];c[2]+=V.lab[i*3+1];c[3]+=V.lab[i*3+2]}if(V===VS||Mc[i])m[r][4]++}
+  V.regs.forEach((R,k)=>{const c=m[k];R.col=c[0]?[c[1]/c[0],c[2]/c[0],c[3]/c[0]]:[0,0,0];R.core=c[4]/Math.max(1,R.n)})};Vs.forEach(regCol);
+ const rowExt=(V,ids,ya,yb)=>{const xa=new Float32Array(fh).fill(NaN),xb=new Float32Array(fh).fill(NaN),set=new Set(ids);for(let y=Math.max(0,ya);y<=Math.min(fh-1,yb);y++){let a=-1,b=-1;for(let x=0;x<fw;x++)if(set.has(V.reg[y*fw+x])){if(a<0)a=x;b=x}if(a>=0){xa[y]=a;xb[y]=b}}return[xa,xb]};
+ const riderReg=[new Set(),new Set()],lip=Math.max(3,Math.round(figH*.022));
+ comps(RS,sw,sh).forEach(c=>{if(c.length<minA*.5)return;const k=(RS[c[0]]-1)%2,V=k?VB:VF;if(!V)return;const fam=VS.fmat[c[0]],zo=new Float32Array(sh).fill(NaN),zi=new Float32Array(sh).fill(NaN);let r0=1e9,r1=-1;
+   c.forEach(i=>{const x=i%sw,r=(i-x)/sw;if(r<r0)r0=r;if(r>r1)r1=r;const out=(k?-sdir:sdir);if(!(zo[r]===zo[r])||(x-zo[r])*out>0)zo[r]=x;if(!(zi[r]===zi[r])||(x-zi[r])*out<0)zi[r]=x});
+   const ya=rowF[r0],yb=rowF[r1];let hit=0;V.regs.forEach(R=>{if(R.mat!==fam||R.up>=0||R.n>.03*nFp||R.core<.6)return;const o=Math.min(R.y1,yb)-Math.max(R.y0,ya)+1;if(o<.5*Math.min(R.y1-R.y0+1,yb-ya+1))return;
+     const[xa,xb]=rowExt(V,[R.id].concat(R.kids),ya-tol,yb+tol),P2=buildPLoft(L,xa,xb,zo,zi,k?-sdir:sdir,Math.max(2,lip*.5),Math.round(figH*.03),Math.max(1,blur>>1));if(P2){P2.kind='rider';L.parts.push(P2);hit++;riderReg[k].add(R.id);R.kids.forEach(q=>riderReg[k].add(q))}});
+   if(hit)c.forEach(i=>Sr[i]=0);L.log.push('rider '+(k?'back':'front')+' paint '+fam+' rows '+r0+'-'+r1+' parts '+hit)});
+ /* ---- plates ---- how far the cover reaches in from the front and from the back outline on every side-view row (unknown where a band lies there, and on rows with no body at all) */
+ const dP=[new Float32Array(sh).fill(NaN),new Float32Array(sh).fill(NaN)],col=[[0,0,0,0],[0,0,0,0]],endR=r=>{const run=buildPRun(Sr,sw,r);return run?(sdir>0?[run[1],run[0]]:[run[0],run[1]]):null};
+ for(let r=0;r<sh;r++){const e=endR(r);if(!e||e[0]===e[1])continue;const len=Math.abs(e[0]-e[1])+1,n=[0,0];let full=0;
+  for(let k=0;k<2&&!full;k++){const d=k?sdir:-sdir;let x=e[k],b=0,c=0;if(BS[r*sw+x]){n[k]=NaN;continue}for(let q=0;q<len;q++,x+=d){const i=r*sw+x;if(VS.fmat[i]===body){if(++b>=3)break}else{c=q+1;b=0}}if(c>=len-1)full=1;n[k]=c}
+  if(full)continue;for(let k=0;k<2;k++){if(!(n[k]===n[k]))continue;dP[k][r]=n[k];const d=k?sdir:-sdir;for(let q=0;q<n[k];q++){const i=r*sw+e[k]+q*d;if(!VS.ink[i]&&cov(VS,i)){const c=col[k];c[0]++;c[1]+=VS.lab[i*3];c[2]+=VS.lab[i*3+1];c[3]+=VS.lab[i*3+2]}}}}
+ const sm=(A,rad)=>{const B=A.slice();for(let i=0;i<A.length;i++){if(!(A[i]===A[i]))continue;let s=0,n=0;for(let d=-rad;d<=rad;d++){const v=A[i+d];if(v===v){s+=v;n++}}B[i]=s/n}return B};
+ /* stretches of rows with cover deep enough to be a plate */
+ const stretch=[[],[]];for(let k=0;k<2;k++){buildPGap(dP[k],0);dP[k]=sm(dP[k],2);if(col[k][0])for(let q=1;q<4;q++)col[k][q]/=col[k][0];let r=0;
+  while(r<sh){if(!(dP[k][r]>1)){dP[k][r]=0;r++;continue}let e=r,sum=0;while(e<sh&&dP[k][e]>1)sum+=dP[k][e++];if(sum>=.01*nSp&&e-r>=.05*figH&&(k===0||VB))stretch[k].push([r,e-1]);else for(let q=r;q<e;q++)dP[k][q]=0;r=e}}
+ const d2=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2]);
+ /* pieces of a back plate that show beside the body in the front view: regions on the outline, on the back plate's rows, coloured like it (and not like the front plate) */
+ const PK=new Uint8Array(NF);let nPk=0;if(stretch[1].length){const pk=new Set();VF.regs.forEach(R=>{if(R.mat===body||R.mat<0||R.out<3||R.core<.7)return;let n=0;for(let y=R.y0;y<=R.y1;y++)if(dP[1][rowS[y]]>1)n++;if(n<.7*(R.y1-R.y0+1))return;
+    const db=d2(R.col,col[1].slice(1));if(db>2*(opt.paint||14)||(stretch[0].length&&d2(R.col,col[0].slice(1))<=db))return;pk.add(R.id)});
+  for(let i=0;i<NF;i++)if(pk.has(VF.reg[i])&&Mc[i]&&!BF[i]){PK[i]=1;nPk++}}
+ /* the plates' spans across, row by row */
+ const plates=[];for(let k=0;k<2;k++)stretch[k].forEach(st=>{const V=k?VB:VF,B=k?BB:BF,xa=new Float32Array(fh).fill(NaN),xb=new Float32Array(fh).fill(NaN);let any=0,y0=-1,y1=-1;
+  for(let y=Math.min(rowF[st[0]],rowF[st[1]]);y<=Math.max(rowF[st[0]],rowF[st[1]]);y++){if(!(dP[k][rowS[y]]>1)||fBand[y])continue;let a=-1,b=-1;for(let x=0;x<fw;x++){const i=y*fw+x;if(Mc[i]&&V.M[i]&&cov(V,i)&&!B[i]&&!(k===0&&PK[i])&&!riderReg[k].has(V.reg[i])){if(a<0)a=x;b=x}}
+   if(k===1){let pl=-1,pr=-1;const run=a>=0?buildPRun(Mc,fw,y,(a+b)>>1):null,mid=run?(run[0]+run[1])/2:a>=0?(a+b)/2:fw/2;for(let x=0;x<fw;x++)if(PK[y*fw+x]){if(x<mid){if(pl<0)pl=x}else pr=x}
+    if(a>=0&&run){a=Math.max(a,run[0]+1);b=Math.min(b,run[1]-1)}if(pl>=0)a=a<0?pl:Math.min(a,pl);if(pr>=0)b=b<0?pr:Math.max(b,pr);if(a<0&&(pl<0||pr<0))continue;if(a<0){a=pl;b=pr}}
+   if(a>=0&&b-a>=3){xa[y]=a;xb[y]=b;any++;if(y0<0)y0=y;y1=y}}
+  if(any<.03*figH)return;const ga=xa.slice(y0,y1+1),gb=xb.slice(y0,y1+1);buildPGap(ga,NaN);buildPGap(gb,NaN);xa.set(sm(ga,2),y0);xb.set(sm(gb,2),y0);plates.push({k,st,xa,xb,y0,y1})});
+ if(!plates.some(q=>q.k===1)){PK.fill(0);nPk=0}
+ /* the body's own outlines: front without band bumps and without the pieces of the back plate; side without band bumps, small parts, and (under a plate narrower than the body) the plate's depth */
+ const F0c=new Uint8Array(NF);let chF=0;for(let i=0;i<NF;i++){F0c[i]=Mc[i]&&!shF[i]?1:0;if(Mc[i]&&shF[i])chF++}
+ if(nPk){if(a1<1){const inv=new Uint8Array(NF);for(let i=0;i<NF;i++)inv[i]=F.M[i]&&!PK[i]?1:0;const dIn=buildEDT(inv,fw,fh,1);for(let i=0;i<NF;i++)if(PK[i]&&F0c[i]){const o=F.sd[i]+.5;if(o<=a1*(o+dIn[i]))F0c[i]=0}}else for(let i=0;i<NF;i++)if(PK[i])F0c[i]=0;chF+=nPk}
+ const S0c=new Uint8Array(NS);let chS=0;for(let i=0;i<NS;i++){S0c[i]=Sr[i]&&!shS[i]?1:0;if(Sc[i]&&!S0c[i])chS++}
+ plates.forEach(pl=>{const{k,st,xa,xb}=pl,tr=new Float32Array(sh).fill(NaN);
+  let ov=0,no=0;for(let y=pl.y0;y<=pl.y1;y++){if(!(xa[y]===xa[y])||fBand[y])continue;const run=buildPRun(F0c,fw,y,Math.round((xa[y]+xb[y])/2));if(run){if((xb[y]-xa[y]-run[1]+run[0])/2>=3)ov++;no++}}ov=no?ov/no:0;
+  for(let r=st[0];r<=st[1];r++){const y=rowF[r],D=dP[k][r],e=endR(r);if(!e||BS[r*sw+e[k]]||fBand[y])continue;tr[r]=0;if(!(xa[y]===xa[y]))continue;const run=buildPRun(F0c,fw,y,Math.round((xa[y]+xb[y])/2));if(!run)continue;
+   const u=Math.min(1,(xb[y]-xa[y]+1)/(run[1]-run[0]+1)),c=1-Math.pow(1-Math.pow(u,pw),1/pw),b=(Math.abs(e[0]-e[1])+1)/2;tr[r]=Math.max(u>.97?0:Math.max(0,Math.min(D,(D-b*c)/(1-c))),ov>.2?D*Math.max(.5,1-.25*Math.min(y-pl.y0,pl.y1-y)/lip):Math.min(.6*D,lip,(Math.min(y-pl.y0,pl.y1-y)-2)*.5))*a1}
+  const ts=sm(buildPGap(tr,0),3);for(let r=st[0];r<=st[1];r++){const n=Math.round(ts[r]),e=endR(r),y=rowF[r];if(n<1||!e||(ov<=.2&&(y<pl.y0+2||y>pl.y1-2)))continue;const d=k?sdir:-sdir;for(let q=0;q<n;q++){const i=r*sw+e[k]+q*d;if(S0c[i]){S0c[i]=0;chS++}}}
+  /* the last few rows of the plate beyond that (its rounded end, too shallow to count above) are not the body's either */
+  if(ov>.2)for(const[ra,step]of[[st[0]-1,-1],[st[1]+1,1]])for(let q=0,r=ra;q<lip&&r>=0&&r<sh;q++,r+=step){const e=endR(r);if(!e||BS[r*sw+e[k]])break;const d=k?sdir:-sdir;let x=e[k],n=0;while(x!==e[1-k]&&VS.fmat[r*sw+x]!==body&&n<maxR){if(S0c[r*sw+x]){S0c[r*sw+x]=0;chS++}x+=d;n++}if(!n)break}
+  if(ov>.2)for(let r=Math.max(0,st[0]-lip);r<=Math.min(sh-1,st[1]+lip);r++){let x=0;while(x<sw){if(!S0c[r*sw+x]){x++;continue}let e=x,c=0;while(e<sw&&S0c[r*sw+e]){if(VS.fmat[r*sw+e]!==body)c++;e++}if(c>=.9*(e-x)&&!BS[r*sw+x])for(let q=x;q<e;q++){S0c[r*sw+q]=0;chS++}x=e}}
+  /* the plate itself */
+  const zo=new Float32Array(sh).fill(NaN),zi=new Float32Array(sh).fill(NaN);for(let r=st[0];r<=st[1];r++){const e=endR(r);if(!e)continue;let o=e[k];const d=k?sdir:-sdir;while(o!==e[1-k]&&shS[r*sw+o])o+=d;zo[r]=o;zi[r]=e[k]+(dP[k][r]-1)*d}
+  const P2=buildPLoft(L,xa,xb,zo,zi,k?-sdir:sdir,Math.max(lip,3*blur),ov>.2?0:Math.round(figH*.03),blur);if(P2){P2.kind=k?'back plate':'front plate';P2.over=ov;L.parts.push(P2)}
+  L.log.push((k?'back':'front')+' plate side rows '+st+' front rows '+pl.y0+'-'+pl.y1+' overhanging rows '+ov.toFixed(2)+' colour '+col[k].slice(1).map(v=>v.toFixed(0)))});
+ L.log.push('pieces of the back plate in the front view: '+nPk+' px; body outline changed front '+chF+' side '+chS+' px');
+ /* maps of the changed outlines (softened like the others, for the cell size this face count gives) */
+ const maps=(M,keep)=>{const w=M.length===NF?fw:sw,h=M.length===NF?fh:sh,T=buildMaps(M,w,h,figH),d=buildBlur(buildBlur(T.sd,w,h,blur,null),w,h,blur,null),U=T.U;for(let i=0;i<U.length;i++)U[i]=1-d[i]/Math.max(1,T.R[i]);if(keep)L[keep]=T.R;
+  /* ends of parts (top of the head, soles): where a whole row of a part is near the outline, the row is measured from its own middle, so the part keeps its full width and depth right up to its end */
+  const mn=new Float32Array(w*h);for(let y=0;y<h;y++){let x=0,px2=-1,pm=0;while(x<w){if(!M[y*w+x]){x++;continue}let e=x,m=9;while(e<w&&M[y*w+e]){if(U[y*w+e]<m)m=U[y*w+e];e++}m=Math.max(0,Math.min(.9,m));
+    const a=px2<0?0:(px2+x)>>1;for(let q=a;q<e;q++)mn[y*w+q]=m;if(px2>=0)for(let q=px2;q<a;q++)mn[y*w+q]=pm;px2=e;pm=m;x=e}if(px2>=0)for(let q=px2;q<w;q++)mn[y*w+q]=pm}
+  const ms=buildBlur(mn,w,h,1,null);for(let i=0;i<U.length;i++)if(ms[i]>.001)U[i]=(U[i]-ms[i])/(1-ms[i]);return U};
+ L.RF0c=(F.C||F).R;L.RS0c=L.RSr=(S.C||S).R;L.UF0c=maps(F0c,'RF0c');L.US0c=maps(S0c,'RS0c');let chR=0;for(let i=0;i<NS;i++)if(Sc[i]!==Sr[i])chR++;L.USr=chR?maps(Sr,'RSr'):null;
+ let chL=0;for(let i=0;i<NF;i++)if(shFl[i])chL++;if(chL){const M2=new Uint8Array(NF);for(let i=0;i<NF;i++)M2[i]=F.M[i]&&!shFl[i]?1:0;L.UF0=maps(M2)}else L.UF0=null;
+ /* where the bands are (soft-edged), for the rings */
+ const ind=(B,w,h)=>{let any=0;const A=new Float32Array(w*h);for(let i=0;i<w*h;i++)if(B[i]){A[i]=1;any=1}return any?buildBlur(buildBlur(A,w,h,blur,null),w,h,blur,null):null};
+ L.IF=ind(BF,fw,fh);L.IB=VB?ind(BB,fw,fh):null;L.IS=ind(BS,sw,sh);L.IFl=ind(BFl,fw,fh);L.IBl=VB?ind(BBl,fw,fh):null;if(!L.IS)L.IF=null;
+ /* how thick each band is (pixels), spread a little beyond it */
+ const thick=(T,B,B2,w,h)=>{const A=new Float32Array(w*h),rad=Math.round(figH*.035);for(let i=0;i<w*h;i++)A[i]=B[i]||(B2&&B2[i])?1:0;const a=buildBlur(T,w,h,rad,null),b=buildBlur(A,w,h,rad,null);for(let i=0;i<w*h;i++)a[i]=b[i]>.002?a[i]/b[i]:0;return a};
+ L.TF=L.IF||L.IFl?thick(tF,BF,BFl,fw,fh):null;L.TS=L.IS?thick(tS,BS,null,sw,sh):null;L.riders=L.parts.filter(q=>q.kind==='rider');L.plates=L.parts.filter(q=>q.kind!=='rider');
+ /* drawn lines inside one paint (not the borders between parts), for the creases: 1 on a line, falling to 0 over the width a crease needs to show at this face count */
+ const wg=Math.max(2.5,.85*hEst/F.px),lines=(V,M,w,h,sd)=>{const K=new Uint8Array(w*h);let any=0;const mg=Math.max(4,figH*.012);for(let y=4;y<h-4;y++)for(let x=4;x<w-4;x++){const i=y*w+x;if(V.ink[i]!==1||!M[i]||!(sd[i]>mg))continue;let f=-1,one=1;for(let dy=-4;dy<=4&&one;dy+=2)for(let dx=-4;dx<=4;dx+=2){const m=V.mat[i+dy*w+dx];if(m>=0){if(f<0)f=m;else if(m!==f){one=0;break}}}if(one)K[i]=1}comps(K,w,h).forEach(c=>{if(c.length<figH*.07)c.forEach(i=>K[i]=0);else any+=c.length});if(any<figH*.5)return null;
+   const d=buildEDT(K,w,h,1),A=new Float32Array(w*h);for(let i=0;i<w*h;i++){const t=1-(d[i]-.5)/wg;A[i]=t>0?(t>1?1:t*t*(3-2*t)):0}return buildBlur(A,w,h,1,null)};
+ L.KF=lines(VF,F.M,fw,fh,F.sd);L.KS=lines(VS,S.M,sw,sh,S.sd);if(VB){const o=new Uint8Array(NF);for(let i=0;i<NF;i++)o[i]=VB.M[i]?0:1;L.KB=lines(VB,VB.M,fw,fh,buildEDT(o,fw,fh,1))}else L.KB=null;
+ L.dbg={F0c,S0c,Sr,BF,BB,BS,BFl,BBl,PK,RS,shF,shS,shFl,dP,plates};L.ms=Math.round(performance.now()-t0);return L}
 /* the volume and its quad mesh. Returns {v,f,info} in world units */
+/* ---- the quad mesher of Build from pictures (buildQ...): a coarse cage of boxes is laid over the volume, its skin (all quads) is split into smaller quads
+   and every point is put onto the volume's surface. Lines of the cage run around the limbs, the legs, the body and the head, and stay so when it is split ---- */
+/* the centre plane of the front figure: the x about which its outline mirrors best (world units) */
+function buildQPlane(F){const w=F.w,h=F.h,M=F.M;let sx=0,n=0;for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(M[y*w+x]){sx+=x;n++}if(!n)return null;
+ const c0=Math.round(2*sx/n),R=Math.max(4,Math.round(w*.06)),sc=new Map();/* c2 = twice the mirror column: x <-> c2-x */
+ const ov=c2=>{let s=0;const a=Math.max(0,c2-w+1),b=Math.min(w-1,c2);for(let y=0;y<h;y++){const o=y*w;for(let x=a;x<=b;x++)if(M[o+x]&&M[o+c2-x])s++}return s};
+ let best=-1,bc=c0;for(let c2=c0-R;c2<=c0+R;c2++){const s=ov(c2);sc.set(c2,s);if(s>best){best=s;bc=c2}}
+ let off=0;const a=sc.get(bc-1),b=sc.get(bc+1);if(a!==undefined&&b!==undefined){const den=a-2*best+b;if(den<0)off=.5*(a-b)/den}
+ return F.u0+((bc+off)/2+.5)*F.du}
+/* the closed all-quad skin of a set of boxes on a grid (S[c]=1; the grid has an empty border). W[a][c]=1 puts a wall between box c and the next box along axis a.
+   Boxes that touch only along an edge or at a corner stay separate, so no edge ever gets more than 2 faces. Returns faces as corner numbers, and per corner its grid point */
+function buildQSkin(S,W,dim){const nx=dim[0],ny=dim[1],nz=dim[2],st=[1,nx,nx*ny],lx=nx+1,ly=ny+1,ls=[1,lx,lx*ly],N=nx*ny*nz;
+ const closed=(c,a,s)=>{const n=c+s*st[a];return !S[n]||W[a][s>0?c:n]===1};
+ const fid=new Int32Array(N*6).fill(-1),FC=[],FD=[];let nf=0;for(let c=0;c<N;c++)if(S[c])for(let d=0;d<6;d++)if(closed(c,d>>1,d&1?1:-1)){fid[c*6+d]=nf++;FC.push(c);FD.push(d)}
+ const L=new Int32Array(nf*4),par=new Int32Array(nf*4);for(let i=0;i<nf*4;i++)par[i]=i;const find=i=>{while(par[i]!==i){par[i]=par[par[i]];i=par[i]}return i};
+ for(let f=0;f<nf;f++){const c=FC[f],d=FD[f],a=d>>1,u=(a+1)%3,v=(a+2)%3,x=c%nx,y=((c/nx)|0)%ny,z=(c/(nx*ny))|0,b=x+lx*(y+ly*z)+(d&1?ls[a]:0);L[f*4]=b;L[f*4+1]=b+ls[u];L[f*4+2]=b+ls[u]+ls[v];L[f*4+3]=b+ls[v]}
+ /* the face next to each of a face's 4 edges: walk round the edge through the boxes that are joined */
+ for(let f=0;f<nf;f++){const c=FC[f],d=FD[f],a=d>>1,s=d&1?1:-1,u=(a+1)%3,v=(a+2)%3;
+  for(let q=0;q<4;q++){const b=q&1?u:v,t=q===1||q===2?1:-1;let g;
+   if(closed(c,b,t))g=fid[c*6+b*2+(t>0?1:0)];else{const n2=c+t*st[b];if(closed(n2,a,s))g=fid[n2*6+a*2+(s>0?1:0)];else{const n3=n2+s*st[a];if(closed(n3,b,-t))g=fid[n3*6+b*2+(t>0?0:1)];else g=fid[(c+s*st[a])*6+a*2+(s>0?0:1)]}}
+   for(const e of[q,(q+1)&3]){const P=L[f*4+e];let k=0;while(k<4&&L[g*4+k]!==P)k++;if(k<4){const r1=find(f*4+e),r2=find(g*4+k);if(r1!==r2)par[r1]=r2}}}}
+ const vid=new Int32Array(nf*4).fill(-1),vl=[],f4=[];for(let f=0;f<nf;f++){const q=[];for(let k=0;k<4;k++){const r=find(f*4+k);if(vid[r]<0){vid[r]=vl.length;vl.push(L[r])}q.push(vid[r])}f4.push(FD[f]&1?q:[q[0],q[3],q[2],q[1]])}
+ return{f:f4,vl,FC,FD,fid,L,cv:(f,k)=>vid[find(f*4+k)]}}
+/* one step of splitting every quad into 4 (Catmull-Clark: the new points are smoothed). Children are [corner, edge point, face point, edge point].
+   M = {v,f,mir}; mir[i] = the point that mirrors point i (itself on the centre plane), or null */
+function buildQSplit(M,flat){const V=M.v,Q=M.f,nv=V.length,nf=Q.length,em=new Map(),E=[],ef=[];
+ const eid=(a,b)=>{const k=a<b?a*nv+b:b*nv+a;let e=em.get(k);if(e===undefined){e=E.length;em.set(k,e);E.push(a,b);ef.push(-1,-1)}return e>>1};
+ const fe=new Int32Array(nf*4);for(let f=0;f<nf;f++){const q=Q[f];for(let k=0;k<4;k++){const e=eid(q[k],q[(k+1)&3]);fe[f*4+k]=e;if(ef[e*2]<0)ef[e*2]=f;else ef[e*2+1]=f}}
+ const ne=E.length/2,P=new Array(nv+ne+nf),fp=i=>P[nv+ne+i];
+ for(let f=0;f<nf;f++){const q=Q[f],a=V[q[0]],b=V[q[1]],c=V[q[2]],d=V[q[3]];P[nv+ne+f]=[(a[0]+b[0]+c[0]+d[0])/4,(a[1]+b[1]+c[1]+d[1])/4,(a[2]+b[2]+c[2]+d[2])/4]}
+ for(let e=0;e<ne;e++){const a=V[E[e*2]],b=V[E[e*2+1]],f1=ef[e*2],f2=ef[e*2+1];if(flat||f1<0||f2<0)P[nv+e]=[(a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2];else{const p=fp(f1),q=fp(f2);P[nv+e]=[(a[0]+b[0]+p[0]+q[0])/4,(a[1]+b[1]+p[1]+q[1])/4,(a[2]+b[2]+p[2]+q[2])/4]}}
+ if(flat)for(let i=0;i<nv;i++)P[i]=V[i].slice();else{const sF=new Float64Array(nv*3),sR=new Float64Array(nv*3),nF=new Int32Array(nv),nR=new Int32Array(nv);
+  for(let f=0;f<nf;f++){const p=fp(f),q=Q[f];for(let k=0;k<4;k++){const i=q[k];sF[i*3]+=p[0];sF[i*3+1]+=p[1];sF[i*3+2]+=p[2];nF[i]++}}
+  for(let e=0;e<ne;e++){const i=E[e*2],j=E[e*2+1],a=V[i],b=V[j];for(let c=0;c<3;c++){const m=(a[c]+b[c])/2;sR[i*3+c]+=m;sR[j*3+c]+=m}nR[i]++;nR[j]++}
+  for(let i=0;i<nv;i++){const n=nF[i],p=V[i];P[i]=n<3||nR[i]!==n?p.slice():[0,1,2].map(c=>(sF[i*3+c]/n+2*sR[i*3+c]/n+(n-3)*p[c])/n)}}
+ const F2=new Array(nf*4);for(let f=0;f<nf;f++){const q=Q[f];for(let k=0;k<4;k++)F2[f*4+k]=[q[k],nv+fe[f*4+k],nv+ne+f,nv+fe[f*4+((k+3)&3)]]}
+ let mir=null;if(M.mir){const m=M.mir;mir=new Int32Array(nv+ne+nf);for(let i=0;i<nv;i++)mir[i]=m[i];for(let e=0;e<ne;e++){const a=m[E[e*2]],b=m[E[e*2+1]],k=em.get(a<b?a*nv+b:b*nv+a);mir[nv+e]=k===undefined?nv+e:nv+(k>>1)}
+  const vf=buildQStar(nv,Q);for(let f=0;f<nf;f++){const q=Q[f],a=m[q[0]],b=m[q[1]],c=m[q[2]],d=m[q[3]];let g=f;for(let s=vf.s[a];s<vf.s[a+1];s++){const h=Q[vf.l[s]];if(h.indexOf(b)>=0&&h.indexOf(c)>=0&&h.indexOf(d)>=0){g=vf.l[s];break}}mir[nv+ne+f]=nv+ne+g}}
+ return{v:P,f:F2,mir,E,nv,ne}}
+/* the faces round every point: l[s[i]..s[i+1]] */
+function buildQStar(nv,Q){const s=new Int32Array(nv+1);Q.forEach(q=>q.forEach(i=>s[i+1]++));for(let i=0;i<nv;i++)s[i+1]+=s[i];const l=new Int32Array(s[nv]),c=s.slice(0,nv);Q.forEach((q,f)=>q.forEach(i=>{l[c[i]++]=f}));return{s,l}}
+/* the neighbours of every point along edges: l[s[i]..s[i+1]] (closed quad mesh: one per face round the point) */
+function buildQRing(nv,Q){const s=new Int32Array(nv+1);Q.forEach(q=>q.forEach(i=>s[i+1]++));for(let i=0;i<nv;i++)s[i+1]+=s[i];const l=new Int32Array(s[nv]),c=s.slice(0,nv);Q.forEach(q=>{for(let k=0;k<4;k++)l[c[q[k]]++]=q[(k+1)&3]});return{s,l}}
+/* the face that mirrors each face (itself when none is found) */
+function buildQFaceMir(Q,mir,nv){const vf=buildQStar(nv,Q),R=new Int32Array(Q.length);for(let f=0;f<Q.length;f++){const q=Q[f],a=mir[q[0]],b=mir[q[1]],c=mir[q[2]],d=mir[q[3]];let g=f;for(let s=vf.s[a];s<vf.s[a+1];s++){const h=Q[vf.l[s]];if(h.indexOf(b)>=0&&h.indexOf(c)>=0&&h.indexOf(d)>=0){g=vf.l[s];break}}R[f]=g}return R}
+/* finer faces only where wanted: the faces round every marked point are split in 4 once more, and the faces between fine and coarse are re-cut so that
+   everything stays quads (a fine edge row meets a coarse one through a 2-to-1 join, as modellers do at a wrist). M = {v,f,mir,side,own}: own[f]=1 for a face
+   written [its point, edge point, face point, edge point] (what a split gives); only those can be split again, join faces can not. With dry, returns
+   only the number of faces it would give. mark is cleaned in place: a point whose faces can not all be split is unmarked */
+function buildQFine(M,mark,dry){const V=M.v,Q=M.f,own=M.own,nv=V.length,nf=Q.length;
+ let G=M._grp;if(!G){/* the 4 faces round each face point, in order */const by=new Map();Q.forEach((q,f)=>{if(own[f]){const g=by.get(q[2]);g?g.push(f):by.set(q[2],[f])}});const inG=new Uint8Array(nf),L=[];
+  by.forEach(fs=>{if(fs.length!==4)return;const o=[fs[0]];for(let k=1;k<4;k++){const e=Q[o[k-1]][1],n=fs.find(f=>Q[f][3]===e&&o.indexOf(f)<0);if(n===undefined)return;o.push(n)}if(Q[o[0]][3]!==Q[o[3]][1])return;L.push(o);o.forEach(f=>{inG[f]=1})});
+  const ok=new Uint8Array(nv).fill(1),cnt=new Int32Array(nv);Q.forEach((q,f)=>{q.forEach((i,k)=>{if(k)return;cnt[i]++});if(!inG[f])q.forEach(i=>{ok[i]=0});else{ok[q[1]]=0;ok[q[2]]=0;ok[q[3]]=0}});
+  /* a point can be marked when every face round it is its own */const star=new Int32Array(nv);Q.forEach(q=>q.forEach(i=>star[i]++));for(let i=0;i<nv;i++)if(cnt[i]!==star[i]||!cnt[i])ok[i]=0;G=M._grp={L,inG,ok}}
+ for(let i=0;i<nv;i++)if(mark[i]&&!G.ok[i])mark[i]=0;
+ if(dry){let n=nf;const add=[0,4,7,8,10,12];for(const o of G.L){const a=mark[Q[o[0]][0]],b=mark[Q[o[1]][0]],c=mark[Q[o[2]][0]],d=mark[Q[o[3]][0]],s=a+b+c+d;n+=s===2?(a===c?8:7):add[s===4?5:s===3?4:s]}return n}
+ const P=V.map(p=>p.slice()),F2=[],own2=[],mm=new Map(),E=[],cen=new Int32Array(nf).fill(-1);
+ const mid=(a,b)=>{const k=a<b?a*nv+b:b*nv+a;let i=mm.get(k);if(i===undefined){i=P.length;mm.set(k,i);const p=V[a],q=V[b];P.push([(p[0]+q[0])/2,(p[1]+q[1])/2,(p[2]+q[2])/2]);E.push(a,b)}return i};
+ const put=(q,o)=>{F2.push(q);own2.push(o)},fine=f=>{const q=Q[f],a=V[q[0]],b=V[q[1]],c2=V[q[2]],d=V[q[3]],c=P.length;P.push([(a[0]+b[0]+c2[0]+d[0])/4,(a[1]+b[1]+c2[1]+d[1])/4,(a[2]+b[2]+c2[2]+d[2])/4]);cen[f]=c;
+  const m0=mid(q[0],q[1]),m1=mid(q[1],q[2]),m2=mid(q[2],q[3]),m3=mid(q[3],q[0]);put([q[0],m0,c,m3],1);put([q[1],m1,c,m0],1);put([q[2],m2,c,m1],1);put([q[3],m3,c,m2],1)};
+ for(let f=0;f<nf;f++)if(!G.inG[f])put(Q[f],own[f]);
+ for(const o of G.L){const m=o.map(f=>mark[Q[f][0]]),s=m[0]+m[1]+m[2]+m[3],Fp=Q[o[0]][2],Vk=k=>Q[o[k&3]][0],Ek=k=>Q[o[k&3]][1];
+  for(let k=0;k<4;k++)if(m[k])fine(o[k]);if(s===4)continue;if(s===0){for(let k=0;k<4;k++)put(Q[o[k]],1);continue}
+  if(s===1){const k=m.indexOf(1),mb=mid(Ek(k),Fp),ml=mid(Ek(k+3),Fp);put([mb,Ek(k),Vk(k+1),Ek(k+1)],0);put([Fp,mb,Ek(k+1),Vk(k+2)],0);put([Fp,Vk(k+2),Ek(k+2),ml],0);put([ml,Ek(k+2),Vk(k+3),Ek(k+3)],0);continue}
+  if(s===2&&m[0]!==m[2]){const k=m[0]&&m[1]?0:m[1]&&m[2]?1:m[2]&&m[3]?2:3,m1=mid(Ek(k+3),Fp),m2=mid(Fp,Ek(k+1));put([Ek(k+3),m1,Ek(k+2),Vk(k+3)],0);put([m1,Fp,m2,Ek(k+2)],0);put([m2,Ek(k+1),Vk(k+2),Ek(k+2)],0);continue}
+  /* a face left between two fine ones: cut from its own point to the face point */for(let k=0;k<4;k++)if(!m[k]){put([Vk(k),Ek(k),mid(Ek(k),Fp),Fp],0);put([Vk(k),Fp,mid(Fp,Ek(k+3)),Ek(k+3)],0)}}
+ const n2=P.length,ne=E.length/2;let mir=null;if(M.mir){const mr=M.mir,fm=buildQFaceMir(Q,mr,nv);mir=new Int32Array(n2);for(let i=0;i<nv;i++)mir[i]=mr[i];for(let i=nv;i<n2;i++)mir[i]=i;
+  mm.forEach((i,k)=>{const a=mr[Math.floor(k/nv)],b=mr[k%nv],j=mm.get(a<b?a*nv+b:b*nv+a);if(j!==undefined)mir[i]=j});for(let f=0;f<nf;f++)if(cen[f]>=0&&cen[fm[f]]>=0)mir[cen[f]]=cen[fm[f]]}
+ const sd=new Int8Array(n2),o=M.side;if(o){for(let i=0;i<nv;i++)sd[i]=o[i];mm.forEach((i,k)=>{const a=o[Math.floor(k/nv)],b=o[k%nv];sd[i]=a*b<0?0:a||b});for(let f=0;f<nf;f++)if(cen[f]>=0){let s=0,mix=false;for(let k=0;k<4;k++){const a=o[Q[f][k]];if(a){if(s&&a!==s)mix=true;s=a}}sd[cen[f]]=mix?0:s}if(mir)for(let i=nv;i<n2;i++)if(mir[i]===i)sd[i]=0}
+ let tk=null;if(M.tk){const t=M.tk;tk=new Float32Array(n2);for(let i=0;i<nv;i++)tk[i]=t[i];mm.forEach((i,k)=>{tk[i]=(t[Math.floor(k/nv)]+t[k%nv])/2});for(let f=0;f<nf;f++)if(cen[f]>=0){const q=Q[f];tk[cen[f]]=(t[q[0]]+t[q[1]]+t[q[2]]+t[q[3]])/4}}
+ return{v:P,f:F2,mir,side:sd,own:Uint8Array.from(own2),nv,tk}}
+/* the mesher: field(x,y,z) < 0 inside, B = [x0,x1,y0,y1,z0,z1], softAll(h) prepares the maps for face size h. Returns {v,f,info} */
+function buildQMesh(field,B,softAll,opt,F){const T0=performance.now(),x0=B[0],x1=B[1],y0=B[2],y1=B[3],z0=B[4],z1=B[5],sym=opt.sym>0,faces=Math.max(200,opt.faces),HT=y1-y0,tm={};
+ let xc=(x0+x1)/2;if(sym){const c=buildQPlane(F);if(c!==null&&isFinite(c))xc=c;xc=Math.round(xc*1e5)/1e5}
+ const cl=opt.qclamp||.35,fs=!sym?field:opt.qsym===2?(x,y,z)=>Math.min(field(x,y,z),field(2*xc-x,y,z)):opt.qsym===3?(x,y,z)=>.5*(Math.min(cl,field(x,y,z))+Math.min(cl,field(2*xc-x,y,z))):(x,y,z)=>.5*(field(x,y,z)+field(2*xc-x,y,z));
+ /* the pictures' maps are smoothed for the size of the smallest faces (half as big for each step of Detail) */
+ const dt0=opt.detail>0?1:0,s0=HT/80*Math.sqrt(9000/faces)*(opt.qsoft||Math.pow(.5,opt.qsd===undefined?dt0:opt.qsd));softAll(s0);
+ /* 1. the volume sampled on a fine grid (mirrored when symmetric) */
+ const hw=Math.max(x1-xc,xc-x0),d=Math.cbrt(2*hw*HT*(z1-z0)/(opt.qsamp||8e5)),nfx=2*(Math.ceil(hw/d)+1),nfy=Math.ceil(HT/d)+2,nfz=Math.ceil((z1-z0)/d)+2,NF=nfx*nfy*nfz,A=new Uint8Array(NF),sxy=nfx*nfy;
+ const fx=i=>xc+(i-nfx/2+.5)*d,fy=j=>y0+(j-.5)*d,fz=k=>z0+(k-.5)*d;
+ for(let k=0;k<nfz;k++)for(let j=0;j<nfy;j++)for(let i=sym?nfx/2:0;i<nfx;i++)if(fs(fx(i),fy(j),fz(k))<0){A[i+nfx*(j+nfy*k)]=1;if(sym)A[nfx-1-i+nfx*(j+nfy*k)]=1}
+ const iid=new Int32Array(NF).fill(-1),ins=[],inI=[],inJ=[],inK=[];let stair=0;for(let k=1;k<nfz-1;k++)for(let j=1;j<nfy-1;j++)for(let i=1;i<nfx-1;i++){const p=i+nfx*(j+nfy*k);if(!A[p])continue;iid[p]=ins.length;ins.push(p);inI.push(i);inJ.push(j);inK.push(k);stair+=6-A[p-1]-A[p+1]-A[p-nfx]-A[p+nfx]-A[p-sxy]-A[p+sxy]}
+ const nIn=ins.length;if(nIn<8)return{v:[],f:[],info:{}};tm.samp=performance.now()-T0;
+ /* how deep inside the volume each sample is (in samples; two sweeps with 3-4-5 steps), and Rp = the depth on the centre line of the part the sample belongs to
+    (walk uphill while it climbs steeply; along a centre line the depth changes slowly). Twice that is the part's thickness */
+ const det0=dt0,Rd=new Float32Array(NF),Rp=new Float32Array(NF);{const big=1e6,o=[];for(let k=-1;k<=1;k++)for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++){const p=i+nfx*(j+nfy*k),n=Math.abs(i)+Math.abs(j)+Math.abs(k);if(n)o.push([p,(n+2)/3])}
+  for(let p=0;p<NF;p++)Rd[p]=iid[p]>=0?big:A[p]?.5:0;for(let q=0;q<nIn;q++){const p=ins[q];let m=Rd[p];for(const[e,w]of o)if(e<0){const v=Rd[p+e]+w;if(v<m)m=v}Rd[p]=m}for(let q=nIn-1;q>=0;q--){const p=ins[q];let m=Rd[p];for(const[e,w]of o)if(e>0){const v=Rd[p+e]+w;if(v<m)m=v}Rd[p]=m}
+  const od=Array.from(ins).sort((a,b)=>Rd[b]-Rd[a]);for(const p of od){let bs=.5,bn=-1;for(const[e,w]of o){if(iid[p+e]<0)continue;const sl=(Rd[p+e]-Rd[p])/w;if(sl>bs){bs=sl;bn=p+e}}Rp[p]=bn<0?Rd[p]:Math.max(Rd[p],Rp[bn])}}
+ /* how often the cage is split: the cage itself keeps a few hundred faces */
+ const share=opt.detail>0?(opt.qshare||.78):1,L=Math.max(0,Math.floor(Math.log(share*faces/250)/Math.log(4))),N0=share*faces/Math.pow(4,L),Hest=d*Math.sqrt(stair/N0);
+ /* 2. a cage of boxes of size H. A box is taken when the volume fills half of it, or when the volume sticks out of the boxes taken so far by more than about half a box
+    (thin parts); a box that holds two separate pieces of the volume (the gap between the legs) stays empty; boxes whose pieces do not touch get a wall between them */
+ const cage=(H,mx,oy,oz,tidy)=>{const cxO=new Int32Array(nfx),cyO=new Int32Array(nfy),czO=new Int32Array(nfz);let a0=1e9,a1=-1e9,b0=1e9,b1=-1e9,c0=1e9,c1=-1e9;
+  for(let i=0;i<nfx;i++){const t=(fx(i)-xc)/H;let c;if(sym){const a=Math.abs(t);c=mx?Math.floor(a):Math.floor(a+.5);if(t<0)c=mx?-c-1:-c}else c=Math.floor(t+mx);cxO[i]=c;if(c<a0)a0=c;if(c>a1)a1=c}
+  for(let j=0;j<nfy;j++){const c=Math.floor((fy(j)-y0)/H+oy);cyO[j]=c;if(c<b0)b0=c;if(c>b1)b1=c}
+  for(let k=0;k<nfz;k++){const c=Math.floor((fz(k)-z0)/H+oz);czO[k]=c;if(c<c0)c0=c;if(c>c1)c1=c}
+  const nx=a1-a0+3,ny=b1-b0+3,nz=c1-c0+3,NC=nx*ny*nz,st=[1,nx,nx*ny],cX=new Int32Array(nx),cY=new Int32Array(ny),cZ=new Int32Array(nz);
+  for(let i=0;i<nfx;i++)cX[cxO[i]+=1-a0]++;for(let j=0;j<nfy;j++)cY[cyO[j]+=1-b0]++;for(let k=0;k<nfz;k++)cZ[czO[k]+=1-c0]++;
+  const sx=sym?(mx?0:.5):mx,X=i=>xc+(i+a0-1-sx)*H,Y=j=>y0+(j+b0-1-oy)*H,Z=k=>z0+(k+c0-1-oz)*H,vc=c=>cX[c%nx]*cY[((c/nx)|0)%ny]*cZ[(c/st[2])|0];
+  /* pieces of the volume inside each box, and which pieces touch */
+  const cvI=new Int32Array(nIn);for(let q=0;q<nIn;q++)cvI[q]=cxO[inI[q]]+nx*(cyO[inJ[q]]+ny*czO[inK[q]]);
+  const lab=new Int32Array(nIn).fill(-1),ord=new Int32Array(nIn),bS=[0],bV=[],nb6=[1,-1,nfx,-nfx,sxy,-sxy];let no=0;
+  for(let s=0;s<nIn;s++){if(lab[s]>=0)continue;const b=bV.length,c=cvI[s];bV.push(c);lab[s]=b;let h=no;ord[no++]=s;while(h<no){const p=ins[ord[h++]];for(let e=0;e<6;e++){const r=iid[p+nb6[e]];if(r>=0&&lab[r]<0&&cvI[r]===c){lab[r]=b;ord[no++]=r}}}bS.push(no)}
+  const NB=bV.length,m1=new Int32Array(NC).fill(-1),s1=new Int32Array(NC),s2=new Int32Array(NC);for(let b=0;b<NB;b++){const c=bV[b],sz=bS[b+1]-bS[b];if(sz>s1[c]){s2[c]=s1[c];s1[c]=sz;m1[c]=b}else if(sz>s2[c])s2[c]=sz}
+  const con=new Map();for(let q=0;q<nIn;q++){const p=ins[q],b=lab[q];for(let e=0;e<6;e+=2){const r=iid[p+nb6[e]];if(r>=0&&lab[r]!==b){const b2=lab[r],k=b<b2?b*NB+b2:b2*NB+b;con.set(k,(con.get(k)||0)+1)}}}
+  const touch=(a,b)=>a>=0&&b>=0?(con.get(a<b?a*NB+b:b*NB+a)||0):0;
+  const S=new Uint8Array(NC),ex=new Uint8Array(NC),fr=new Float32Array(NC);for(let c=0;c<NC;c++){if(!s1[c])continue;const n=vc(c);fr[c]=s1[c]/n;if(s2[c]>=.5*s1[c]&&s2[c]>=.03*n)ex[c]=1;else if(fr[c]>=.5)S[c]=1}
+  /* thin parts: grow along the volume where it sticks out */
+  const lim=opt.qgrow||.6,tipK=opt.qtip===undefined?1:opt.qtip,tipMin=opt.qtipmin||.25,pr=new Float32Array(NC).fill(-1),pin=new Uint8Array(NC),n26=[];for(let k=-1;k<=1;k++)for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++)if(i||j||k)n26.push([i,j,k,i+nx*(j+ny*k)]);
+  /* how far (in boxes) the volume of box c reaches from the boxes taken round it; 9 when none is near */
+  const reach=c=>{const ci=c%nx,cj=((c/nx)|0)%ny,ck=(c/st[2])|0,bx=[];for(const o of n26){const n=c+o[3];if(n>=0&&n<NC&&S[n])bx.push(X(ci+o[0]),Y(cj+o[1]),Z(ck+o[2]))}if(!bx.length)return 9;
+   let mxd=0;const b=m1[c];for(let s=bS[b];s<bS[b+1];s++){const q=ord[s],px=fx(inI[q]),py=fy(inJ[q]),pz=fz(inK[q]);let mn=1e9;for(let e=0;e<bx.length;e+=3){const dx=Math.max(0,bx[e]-px,px-bx[e]-H),dy=Math.max(0,bx[e+1]-py,py-bx[e+1]-H),dz=Math.max(0,bx[e+2]-pz,pz-bx[e+2]-H),dd=dx*dx+dy*dy+dz*dz;if(dd<mn)mn=dd}if(mn>mxd)mxd=mn}
+   return(Math.sqrt(mxd)+.5*d)/H};
+  const elig=c=>{if(S[c]||ex[c]||m1[c]<0)return false;for(let a=0;a<3;a++)for(const s of[-1,1]){const n=c+s*st[a];if(S[n]&&touch(m1[c],m1[n])>0)return true}return false};
+  /* a box next to the cage counts when its own volume sticks out, or when the volume runs on through it into a box further out (the root of a thin part) */
+  /* a tip: the volume sticks out of the cage further than it is thick there (a fingertip, a thumb) */
+  const tip=(c,p)=>{if(p<=tipMin)return false;const b=m1[c];let m=0;for(let s=bS[b];s<bS[b+1];s++){const r=Rd[ins[ord[s]]];if(r>m)m=r}return p*H>tipK*2*d*m};
+  const prot=c=>{if(!elig(c))return 0;const p=reach(c);if(p>lim)return p;if(tip(c,p))return lim+.02;for(let a=0;a<3;a++)for(const s of[-1,1]){const n=c+s*st[a];if(n<0||n>=NC||S[n]||m1[n]<0||elig(n)||!(touch(m1[c],m1[n])>0))continue;if(reach(n)>lim+.25&&s1[n]>=.02*vc(n))return lim+.01}return p};
+  for(let pass=0;pass<200;pass++){const add=[];for(let c=0;c<NC;c++){if(pr[c]<0)pr[c]=prot(c)}
+   for(let c=0;c<NC;c++){const p=pr[c];if(p<=lim)continue;let top=true;for(const o of n26){const n=c+o[3];if(n<0||n>=NC)continue;const q=pr[n];if(q<=lim)continue;if(q>p+1e-6||(q>p-1e-6&&fr[n]>fr[c]+1e-6)){top=false;break}}if(top)add.push(c)}
+   if(!add.length)break;add.forEach(c=>{S[c]=1;pin[c]=1;const ci=c%nx,cj=((c/nx)|0)%ny,ck=(c/st[2])|0;for(let k=Math.max(0,ck-2);k<=Math.min(nz-1,ck+2);k++)for(let j=Math.max(0,cj-2);j<=Math.min(ny-1,cj+2);j++)for(let i=Math.max(0,ci-2);i<=Math.min(nx-1,ci+2);i++)pr[i+nx*(j+ny*k)]=-1})}
+  /* boxes that meet only along an edge while the volume runs on between them: take the box in between */
+  for(let pass=0;pass<8;pass++){const add=[];for(let c=0;c<NC;c++){if(!S[c])continue;for(let a=0;a<3;a++)for(let b=a+1;b<3;b++)for(const sb of[-1,1]){const c2=c+st[a]+sb*st[b];if(c2<0||c2>=NC||!S[c2])continue;const t1=c+st[a],t2=c+sb*st[b];if(S[t1]||S[t2])continue;
+     let best=-1,bs=0;for(const t of[t1,t2]){const m=m1[t];if(m>=0&&touch(m1[c],m)>0&&touch(m,m1[c2])>0&&s1[t]>bs){bs=s1[t];best=t}}if(best>=0)add.push(best)}}
+   if(!add.length)break;add.forEach(c=>{S[c]=1;pin[c]=1})}
+  if(sym)for(let c=0;c<NC;c++){const i=c%nx,m=c-i+nx-1-i;if(S[c]!==S[m])S[c]=S[m]=0}
+  /* tidy the cage: a box that is neither clearly full nor clearly empty is switched when that leaves fewer odd corners (a pit is filled, a lone bump goes),
+     as long as the shape stays in one piece with the same holes and no thin part is lost */
+  if(tidy&&opt.qtidy!==0){const mu=opt.qmu||6,lat=(i,j,k)=>{/* cost of the grid point at the low corner of box (i,j,k): its lines on the skin */let n=0;const o=i+nx*(j+ny*k),a=S[o],b=S[o-1],c2=S[o-nx],e=S[o-nx-1],f=S[o-st[2]],g=S[o-st[2]-1],h=S[o-st[2]-nx],m=S[o-st[2]-nx-1],t=a+b+c2+e+f+g+h+m;if(t===0||t===8)return 0;
+     if(a+c2+f+h!==0&&a+c2+f+h!==4)n++;if(b+e+g+m!==0&&b+e+g+m!==4)n++;if(a+b+f+g!==0&&a+b+f+g!==4)n++;if(c2+e+h+m!==0&&c2+e+h+m!==4)n++;if(a+b+c2+e!==0&&a+b+c2+e!==4)n++;if(f+g+h+m!==0&&f+g+h+m!==4)n++;return n===4?0:n>5?2:1};
+   const around=c=>{const i=c%nx,j=((c/nx)|0)%ny,k=(c/st[2])|0;let s=0;for(let q=0;q<8;q++)s+=lat(i+(q&1),j+(q>>1&1),k+(q>>2));return s},mis=c=>S[c]?Math.max(0,.5-fr[c]):Math.max(0,fr[c]-.5);
+   /* may box c be switched without changing how the shape hangs together? */
+   const simple=c=>{const B=new Uint8Array(27);for(const o of n26){const n=c+o[3];B[13+o[0]+3*o[1]+9*o[2]]=S[n]?1:0}for(let a=0;a<3;a++)for(const sg of[-1,1]){const n=c+sg*st[a];if(S[n]&&!(touch(m1[c],m1[n])>0))B[13+sg*(a===0?1:a===1?3:9)]=0}
+    const seen=new Uint8Array(27);let t6=0;for(const s0 of[12,14,10,16,4,22]){if(!B[s0]||seen[s0])continue;t6++;const q=[s0];seen[s0]=1;while(q.length){const p=q.pop(),x=p%3,y=((p/3)|0)%3,z=(p/9)|0;for(const[dx,dy,dz]of[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]){const X=x+dx,Y=y+dy,Z=z+dz;if(X<0||Y<0||Z<0||X>2||Y>2||Z>2)continue;const r=X+3*Y+9*Z;if(r===13||!B[r]||seen[r])continue;if((X!==1)+(Y!==1)+(Z!==1)>2)continue;seen[r]=1;q.push(r)}}}
+    if(t6!==1)return false;let t26=0;for(let s0=0;s0<27;s0++){if(s0===13||B[s0]||seen[s0])continue;t26++;const q=[s0];seen[s0]=1;while(q.length){const p=q.pop(),x=p%3,y=((p/3)|0)%3,z=(p/9)|0;for(let dz=-1;dz<=1;dz++)for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const X=x+dx,Y=y+dy,Z=z+dz;if(X<0||Y<0||Z<0||X>2||Y>2||Z>2)continue;const r=X+3*Y+9*Z;if(r===13||B[r]||seen[r])continue;seen[r]=1;q.push(r)}}}
+    return t26===1};
+   const lo=opt.qlo||.12,free=c=>!ex[c]&&!pin[c]&&m1[c]>=0&&(S[c]?fr[c]<1-lo:fr[c]>lo),mirOf=c=>{const i=c%nx;return c-i+nx-1-i};
+   /* switch a group of boxes (with their mirror images) if the cost drops and each switch is allowed in turn */
+   const tryMove=g=>{const all=[];for(const c of g){if(all.indexOf(c)<0)all.push(c);if(sym){const m=mirOf(c);if(all.indexOf(m)<0)all.push(m)}}for(const c of all)if(!free(c))return false;const v0=S[all[0]];for(const c of all)if(S[c]!==v0)return false;
+    const pts=new Set();for(const c of all){const i=c%nx,j=((c/nx)|0)%ny,k=(c/st[2])|0;for(let q=0;q<8;q++)pts.add((i+(q&1))+nx*((j+(q>>1&1))+ny*(k+(q>>2))))}const en=()=>{let e=0;pts.forEach(p=>{e+=lat(p%nx,((p/nx)|0)%ny,(p/st[2])|0)});for(const c of all)e+=mu*mis(c);return e};
+    const e0=en(),done=[];let ok=true;for(const c of all){if(!v0){let nb=false;for(let a=0;a<3&&!nb;a++)for(const sg of[-1,1]){const n=c+sg*st[a];if(S[n]&&touch(m1[c],m1[n])>0){nb=true;break}}if(!nb){ok=false;break}}if(!simple(c)){ok=false;break}S[c]^=1;done.push(c)}
+    if(ok&&v0)for(const c of all){const p=reach(c);if(p>lim||tip(c,p)){ok=false;break}}
+    if(ok&&en()<e0-1e-9)return true;for(const c of done)S[c]^=1;return false};
+   for(let pass=0;pass<12;pass++){let ch=0;for(let c=0;c<NC;c++){if(!free(c))continue;if(tryMove([c])){ch++;continue}for(let a=0;a<3;a++){const n=c+st[a];if(n<NC&&free(n)&&S[n]===S[c]&&tryMove([c,n])){ch++;break}}}if(!ch)break}}
+  /* enclosed holes are filled */
+  {const out=new Uint8Array(NC),q=[0];out[0]=1;while(q.length){const c=q.pop(),i=c%nx,j=((c/nx)|0)%ny,k=(c/st[2])|0;for(const[di,dj,dk]of[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]){const I=i+di,J=j+dj,K=k+dk;if(I<0||J<0||K<0||I>=nx||J>=ny||K>=nz)continue;const n=I+nx*(J+ny*K);if(!out[n]&&!S[n]){out[n]=1;q.push(n)}}}for(let c=0;c<NC;c++)if(!out[c]&&!S[c]){S[c]=1;if(m1[c]<0)m1[c]=-2}}
+  const W=[new Uint8Array(NC),new Uint8Array(NC),new Uint8Array(NC)];let nw=0;for(let c=0;c<NC;c++)if(S[c])for(let a=0;a<3;a++){const n=c+st[a];if(S[n]&&m1[c]>=0&&m1[n]>=0&&!touch(m1[c],m1[n])){W[a][c]=1;nw++}}
+  if(sym)for(let c=0;c<NC;c++){const i=c%nx,m=c-i+nx-1-i;for(let a=1;a<3;a++)if(W[a][c]!==W[a][m])W[a][c]=W[a][m]=1;if(i<nx-1){const m2=m-1;if(W[0][c]!==W[0][m2])W[0][c]=W[0][m2]=1}}
+  const sk=buildQSkin(S,W,[nx,ny,nz]),nv=sk.vl.length;
+  /* keep the biggest piece */
+  const par=new Int32Array(nv);for(let i=0;i<nv;i++)par[i]=i;const find=i=>{while(par[i]!==i){par[i]=par[par[i]];i=par[i]}return i};sk.f.forEach(q=>{const r=find(q[0]);for(let k=1;k<4;k++){const r2=find(q[k]);if(r2!==r)par[r2]=r}});
+  const cnt=new Map();sk.f.forEach(q=>{const r=find(q[0]);cnt.set(r,(cnt.get(r)||0)+1)});let root=-1,bn=0;cnt.forEach((n,r)=>{if(n>bn){bn=n;root=r}});
+  /* volume left well outside the cage (in boxes) */let unc=0,dbgU=null;if(tidy){const far=new Float32Array(NC).fill(-1);for(let c=0;c<NC;c++)if(!S[c]&&m1[c]>=0){const b=m1[c];const r=reach(c);if(r>.85){unc+=(bS[b+1]-bS[b])/vc(c);}}}
+  const val=new Int32Array(nv);let irr=0;sk.f.forEach(q=>{if(find(q[0])===root)q.forEach(i=>val[i]++)});for(let i=0;i<nv;i++)if(val[i]&&val[i]!==4)irr++;
+  return{H,mx,oy,oz,nf:bn,irr,unc,dbgU,lost:sk.f.length-bn,nw,sk,S,W,fr,cvI,dim:[nx,ny,nz],X,Y,Z,keep:i=>find(i)===root,m1,bS,ord,pieces:cnt.size}};
+ /* the grid is tried at a few sizes and offsets; the cage with the fewest odd points (not 4 lines) near the wanted face count wins */
+ let best=null;const tried=[];const cost=c=>c.irr+(opt.qwf||300)*Math.max(0,Math.abs(Math.log(c.nf/N0))-.06)+.5*c.lost+40*c.unc;
+ const Hs=opt.qH?[opt.qH]:[.92,1,1.08],os=opt.qoff||[0,.25,.5,.75],oz2=opt.qoffz||[0,.5];
+ const pre=[];for(const hk of Hs)for(const mx of(sym?[0,1]:oz2))for(const oy of os)for(const oz of oz2){const c=cage(Hest*hk,mx,oy,oz,false);pre.push([cost(c),c.H,mx,oy,oz])}pre.sort((a,b)=>a[0]-b[0]);tm.cage0=performance.now()-T0;
+ if(opt.qfix){pre.length=0;pre.push([0].concat(opt.qfix))}
+ for(const p of pre.slice(0,opt.qtop||8)){const c=cage(p[1],p[2],p[3],p[4],true);c.cost=cost(c);tried.push([+p[1].toFixed(3),p[2],p[3],p[4],c.nf,c.irr,c.lost,c.nw,+c.unc.toFixed(2),+p[0].toFixed(1),+c.cost.toFixed(1)]);if(!best||c.cost<best.cost)best=c}
+ tm.cage=performance.now()-T0;
+ const info={xc,sym:sym?1:0,samples:nIn,levels:L,cageWanted:Math.round(N0),cage:{box:+best.H.toFixed(4),onPlane:best.mx,oy:best.oy,oz:best.oz,faces:best.nf,odd:best.irr,left:+best.unc.toFixed(2),lost:best.lost,walls:best.nw,pieces:best.pieces},tm};
+ /* 3. the cage's skin as a mesh; each point starts on the volume's surface, on the side of its own boxes */
+ const C=best,sk=C.sk,nx=C.dim[0],lx=nx+1,ly=C.dim[1]+1,H=C.H,vmap=new Int32Array(sk.vl.length).fill(-1),V=[],Q=[],src=[],vox=[];
+ sk.f.forEach((q,f)=>{if(!C.keep(q[0]))return;Q.push(q.map(i=>{if(vmap[i]<0){vmap[i]=V.length;const l=sk.vl[i];V.push([C.X(l%lx),C.Y(((l/lx)|0)%ly),C.Z((l/(lx*ly))|0)]);vox.push([])}return vmap[i]}));src.push(f)});
+ let mir=null;if(sym){mir=new Int32Array(V.length).fill(-1);src.forEach(f=>{const c=sk.FC[f],dd=sk.FD[f],i=c%nx,g=sk.fid[(c-i+nx-1-i)*6+(dd>>1?dd:dd^1)];for(let k=0;k<4;k++){const l=sk.L[f*4+k],li=l%lx,ml=l-li+nx-li;let k2=0;while(k2<4&&sk.L[g*4+k2]!==ml)k2++;const a=vmap[sk.cv(f,k)];if(g<0||k2>3){info.mirFail=(info.mirFail||0)+1;mir[a]=a}else mir[a]=vmap[sk.cv(g,k2)]}});let bad=0;for(let i=0;i<mir.length;i++)if(mir[mir[i]]!==i)bad++;info.mirBad=bad}
+ src.forEach(f=>{for(let k=0;k<4;k++){const a=vox[vmap[sk.cv(f,k)]],c=sk.FC[f];if(a.indexOf(c)<0)a.push(c)}});
+ let M={v:V,f:Q,mir};
+ /* how thick the part under each cage point is: twice the biggest depth inside its boxes (world units). A limb one box across has it the same all the way round */
+ if(det0){const rb=new Float32Array(C.S.length),cv=C.cvI;for(let q=0;q<nIn;q++){const r=Rp[ins[q]];if(r>rb[cv[q]])rb[cv[q]]=r}M.tk=new Float32Array(V.length);for(let i=0;i<V.length;i++){let m=0;for(const c of vox[i])if(rb[c]>m)m=rb[c];M.tk[i]=2*d*m}}
+ const emin=HT/600,grad=(x,y,z,e)=>[(fs(x+e,y,z)-fs(x-e,y,z))/(2*e),(fs(x,y+e,z)-fs(x,y-e,z))/(2*e),(fs(x,y,z+e)-fs(x,y,z-e))/(2*e)];
+ /* the volume as a point of one half of the model sees it: the other side of the centre plane counts as outside, so the halves never run through each other */
+ const fg=(x,y,z,sd)=>sd&&(x-xc)*sd<0?1:fs(x,y,z);
+ /* the zero of the volume between an inside point a and an outside point b */
+ const cross=(a,b,n,sd)=>{let lo=0,hi=1;for(let k=0;k<(n||12);k++){const t=(lo+hi)/2;if(fg(a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t,sd)<0)lo=t;else hi=t}const t=(lo+hi)/2;return[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t]};
+ const geom=M=>{const V=M.v,n=V.length,el=new Float32Array(n),cn=new Int32Array(n),N=new Float32Array(n*3);
+  M.f.forEach(q=>{const a=V[q[0]],b=V[q[1]],c=V[q[2]],e=V[q[3]],ux=c[0]-a[0],uy=c[1]-a[1],uz=c[2]-a[2],vx=e[0]-b[0],vy=e[1]-b[1],vz=e[2]-b[2],nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
+   for(let k=0;k<4;k++){const i=q[k],j=q[(k+1)&3],p=V[i],r=V[j],l=Math.hypot(p[0]-r[0],p[1]-r[1],p[2]-r[2]);el[i]+=l;el[j]+=l;cn[i]++;cn[j]++;N[i*3]+=nx;N[i*3+1]+=ny;N[i*3+2]+=nz}});
+  for(let i=0;i<n;i++){el[i]/=Math.max(1,cn[i]);const l=Math.hypot(N[i*3],N[i*3+1],N[i*3+2])||1;N[i*3]/=l;N[i*3+1]/=l;N[i*3+2]/=l}return{el,N}};
+ const mirrorAll=M=>{const V=M.v,m=M.mir;if(!m)return;for(let i=0;i<V.length;i++){const j=m[i];if(j<i){V[i][0]=2*xc-V[j][0];V[i][1]=V[j][1];V[i][2]=V[j][2]}else if(j===i)V[i][0]=xc}};
+ /* each box has the middle of the volume inside it; a cage point is shifted the way its boxes' volume is off-centre (so a row of boxes that a thin limb runs
+    through off-centre is put round the limb), then sent from the middle of its boxes' volume through that place to the surface */
+ const side=new Int8Array(V.length);M.side=side;
+ {const cen=new Map(),ctr=c=>{let r=cen.get(c);if(r===undefined){const b=C.m1[c];if(b<0)r=null;else{let x=0,y=0,z=0;const a=C.bS[b],e=C.bS[b+1];for(let s=a;s<e;s++){const q=C.ord[s];x+=fx(inI[q]);y+=fy(inJ[q]);z+=fz(inK[q])}r=[x/(e-a),y/(e-a),z/(e-a)]}cen.set(c,r)}return r},ny=C.dim[1];
+  for(let i=0;i<V.length;i++){if(mir&&mir[i]<i)continue;const P=V[i],on=mir&&mir[i]===i;let ax=0,ay=0,az=0,sx=0,sy=0,sz=0,n=0;
+   for(const c of vox[i]){const m=ctr(c);if(!m)continue;const ci=c%nx,cj=((c/nx)|0)%ny,ck=(c/(nx*ny))|0;ax+=m[0];ay+=m[1];az+=m[2];sx+=m[0]-C.X(ci)-H/2;sy+=m[1]-C.Y(cj)-H/2;sz+=m[2]-C.Z(ck)-H/2;n++}
+   let I=null;if(n){P[0]+=sx/n;P[1]+=sy/n;P[2]+=sz/n;I=[ax/n,ay/n,az/n]}if(on){P[0]=xc;if(I)I[0]=xc}
+   const sd=!sym||on?0:(n?ax/n:P[0])<xc?-1:1;side[i]=sd;if(sd&&(P[0]-xc)*sd<0)P[0]=xc;if(I&&fs(I[0],I[1],I[2])>=0)I=null;
+   if(!I){/* the nearest inside sample of its boxes */let bd=1e18;for(let pass=0;pass<2&&!I;pass++)for(const c of vox[i]){const b=C.m1[c];if(b<0)continue;for(let s=C.bS[b];s<C.bS[b+1];s++){const q=C.ord[s];if(on&&!pass&&inI[q]!==nfx/2)continue;const x=on?xc:fx(inI[q]),y=fy(inJ[q]),z=fz(inK[q]),dd=(x-P[0])*(x-P[0])+(y-P[1])*(y-P[1])+(z-P[2])*(z-P[2]);if(dd<bd&&(!on||fs(x,y,z)<0)){bd=dd;I=[x,y,z]}}}}
+   if(!I)continue;const dx=P[0]-I[0],dy=P[1]-I[1],dz=P[2]-I[2],len=Math.hypot(dx,dy,dz);if(len<1e-9)continue;const st=d*.4/len,tm2=1+1.5*H/len;let a=I,hit=null;
+   for(let t=st;t<tm2;t+=st){const b=[I[0]+dx*t,I[1]+dy*t,I[2]+dz*t];if(fg(b[0],b[1],b[2],sd)>=0){hit=cross(a,b,12,sd);break}a=b}if(hit){P[0]=hit[0];P[1]=hit[1];P[2]=hit[2]}}
+  for(let i=0;i<V.length;i++)if(mir&&mir[i]<i)side[i]=-side[mir[i]];mirrorAll(M)}
+ /* the slope of the volume at a point on or near the surface, read on the inside wherever the outside jumps (beside the limbs) */
+ const gradIn=(q,e,g0)=>{const D=[0,0,0];for(let a=0;a<3;a++){const p=q.slice();p[a]+=e;const fp=fs(p[0],p[1],p[2]);p[a]-=2*e;const fm=fs(p[0],p[1],p[2]);D[a]=fm<0&&fp>=0?(g0-fm)/e:fp<0&&fm>=0?(fp-g0)/e:fp<0?(fp-fm)/(2*e):0}return D};
+ /* a point onto the surface along the line through it with direction N (out); looks both ways, at most `reach` far. False when the surface is not met */
+ const along=(q,N,reach,st,sd,rin)=>{const g=fg(q[0],q[1],q[2],sd),sg=g<0?1:-1;let a=q.slice();const n=Math.ceil((g<0&&rin>reach?rin:reach)/st);for(let s=1;s<=n;s++){const b=[q[0]+sg*N[0]*s*st,q[1]+sg*N[1]*s*st,q[2]+sg*N[2]*s*st];if((fg(b[0],b[1],b[2],sd)<0)!==(g<0)){const c=g<0?cross(a,b,8,sd):cross(b,a,8,sd);q[0]=c[0];q[1]=c[1];q[2]=c[2];return true}a=b}return false};
+ /* after a split: every point back onto the surface along the mesh's own normal */
+ const projectN=(M,G)=>{const V=M.v,m=M.mir,n=V.length;let lost=0;for(let i=0;i<n;i++){if(m&&m[i]<i)continue;const q=V[i],l=G.el[i],on=m&&m[i]===i;if(on)q[0]=xc;if(!along(q,[on?0:G.N[i*3],G.N[i*3+1],G.N[i*3+2]],2.5*l,.2*l,M.side[i],1.25*H))lost++}mirrorAll(M);return lost};
+ /* spread the points evenly: each moves towards the middle of its neighbours, but only along the surface, and is put back on it. So ends and thin parts are not eaten away */
+ const relax=(M,G,R,lam)=>{const V=M.v,m=M.mir,n=V.length,P=new Float64Array(n*3),NF=new Float32Array(n*3);let lost=0;
+  for(let i=0;i<n;i++){if(m&&m[i]<i)continue;const D=gradIn(V[i],emin,0);if(m&&m[i]===i)D[0]=0;let gl=Math.hypot(D[0],D[1],D[2]);if(gl<1e-6){D[0]=G.N[i*3];D[1]=G.N[i*3+1];D[2]=G.N[i*3+2];gl=1}NF[i*3]=D[0]/gl;NF[i*3+1]=D[1]/gl;NF[i*3+2]=D[2]/gl}
+  if(m)for(let i=0;i<n;i++){const j=m[i];if(j<i){NF[i*3]=-NF[j*3];NF[i*3+1]=NF[j*3+1];NF[i*3+2]=NF[j*3+2]}}
+  for(let i=0;i<n;i++){const q=V[i];P[i*3]=q[0];P[i*3+1]=q[1];P[i*3+2]=q[2];if(m&&m[i]<i)continue;const on=m&&m[i]===i,nx=NF[i*3],ny=NF[i*3+1],nz=NF[i*3+2];let x=0,y=0,z=0;const a=R.s[i],b=R.s[i+1];
+   for(let s=a;s<b;s++){const p=V[R.l[s]];x+=p[0];y+=p[1];z+=p[2]}x=x/(b-a)-q[0];y=y/(b-a)-q[1];z=z/(b-a)-q[2];
+   const w=lam;
+   const l=G.el[i],dn=x*nx+y*ny+z*nz,p=[q[0]+w*(x-dn*nx),q[1]+w*(y-dn*ny),q[2]+w*(z-dn*nz)];if(on)p[0]=xc;if(along(p,[nx,ny,nz],.5*l,Math.max(emin,.07*l),M.side[i])){P[i*3]=p[0];P[i*3+1]=p[1];P[i*3+2]=p[2]}else lost++}
+  for(let i=0;i<n;i++){if(m&&m[i]<i)continue;V[i][0]=P[i*3];V[i][1]=P[i*3+1];V[i][2]=P[i*3+2]}mirrorAll(M);return lost};
+ let lostN=0;const settle=(M,rounds,first)=>{const R=buildQRing(M.v.length,M.f);lostN=first?projectN(M,geom(M)):0;for(let r=0;r<rounds;r++)lostN+=relax(M,geom(M),R,.5)};
+ tm.place=performance.now()-T0;
+ const stop=opt.qstop===undefined?99:opt.qstop,sm=opt.smooth|0;if(stop>0)settle(M,opt.qr0||0,false);
+ /* which half a new point belongs to */
+ const split=(M,flat)=>{const N=buildQSplit(M,flat),nv=N.nv,ne=N.ne,sd=new Int8Array(N.v.length),o=M.side;for(let i=0;i<nv;i++)sd[i]=o[i];for(let e=0;e<ne;e++){const a=o[N.E[e*2]],b=o[N.E[e*2+1]];sd[nv+e]=a*b<0?0:a||b}
+  M.f.forEach((q,f)=>{let s=0,mix=false;for(let k=0;k<4;k++){const a=o[q[k]];if(a){if(s&&a!==s)mix=true;s=a}}sd[nv+ne+f]=mix?0:s});if(N.mir)for(let i=nv;i<sd.length;i++)if(N.mir[i]===i)sd[i]=0;N.side=sd;N.own=new Uint8Array(N.f.length).fill(1);if(M.tk){const t=M.tk,T=N.tk=new Float32Array(N.v.length);for(let i=0;i<nv;i++)T[i]=t[i];for(let e=0;e<ne;e++)T[nv+e]=(t[N.E[e*2]]+t[N.E[e*2+1]])/2;M.f.forEach((q,f)=>{T[nv+ne+f]=(t[q[0]]+t[q[1]]+t[q[2]]+t[q[3]])/4})}return N};
+ for(let l=1;l<=L&&l<stop;l++){M=split(M,false);settle(M,l<L?(opt.qr1===undefined?4+2*sm:opt.qr1):(opt.qr2===undefined?2+sm:opt.qr2),true)}
+ tm.even=performance.now()-T0;
+ /* 5. finer faces on the thin parts (hands, toes, bandana tails), thinnest first, as far as the face budget goes. The thickness changes along a limb and not
+    round it, so a fine part ends at a ring round the limb */
+ const refine=(M,target)=>{const nv=M.v.length,tk=M.tk,ok=new Uint8Array(nv).fill(1);buildQFine(M,ok,true);const GO=M._grp.L.map(o=>[M.f[o[0]][0],M.f[o[1]][0],M.f[o[2]][0],M.f[o[3]][0]]);
+  /* thinnest first */
+  const key=new Float32Array(nv),cap=(opt.qthin||1e6)*H,cand=[],ym=(y0+y1)/2,zm=(z0+z1)/2;/* equally thin: the furthest from the middle of the figure first, so a part is made finer from its tip inwards */
+  for(let i=0;i<nv;i++){const p=M.v[i];key[i]=tk[i]-.02*H*Math.hypot(p[0]-xc,p[1]-ym,p[2]-zm)/HT}if(M.mir)for(let i=0;i<nv;i++){const j=M.mir[i];if(j<i)key[i]=key[j]}for(let i=0;i<nv;i++)if(ok[i]&&tk[i]<cap)cand.push(i);cand.sort((a,b)=>key[a]-key[b]||a-b);
+  const marks=k=>{const m=new Uint8Array(nv);if(k>0){const t=key[cand[k-1]]+1e-9;for(const i of cand){if(key[i]>t)break;m[i]=1}}
+   /* no small coarse islands inside a fine part */for(let it=0;it<2;it++){const cn=new Uint8Array(nv),tn=new Uint8Array(nv);for(const g of GO)for(let a=0;a<4;a++){const p=g[a],q=g[(a+1)&3];tn[p]++;tn[q]++;if(m[q])cn[p]++;if(m[p])cn[q]++}for(let i=0;i<nv;i++)if(!m[i]&&ok[i]&&tn[i]&&cn[i]*4>=tn[i]*3)m[i]=1}return m};
+  let lo=0,hi=cand.length;while(lo<hi){const k=(lo+hi+1)>>1;if(buildQFine(M,marks(k),true)<=target)lo=k;else hi=k-1}if(!lo)return null;return buildQFine(M,marks(lo))};
+ const det=L>0?det0:0;info.fine=[];
+ for(let p=0;p<det&&stop>90;p++){const n0=M.f.length,N=refine(M,p<det-1?n0+.6*(faces-n0):faces);if(!N)break;M=N;const R=buildQRing(M.v.length,M.f),G=geom(M),V=M.v,m=M.mir;
+  for(let i=N.nv;i<V.length;i++){if(m&&m[i]<i)continue;const on=m&&m[i]===i;if(on)V[i][0]=xc;along(V[i],[on?0:G.N[i*3],G.N[i*3+1],G.N[i*3+2]],2.5*G.el[i],.2*G.el[i],M.side[i],H)}mirrorAll(M);
+  for(let r=0;r<(opt.qr3===undefined?2+sm:opt.qr3);r++)relax(M,geom(M),R,.5);info.fine.push(M.f.length-n0)}
+ /* 6. safety: where two neighbouring faces still fold back on each other (a crease thinner than a face), their points are eased towards their neighbours until they lie flat */
+ {const V=M.v,Q=M.f,nv=V.length,m=M.mir,R=buildQRing(nv,Q),em=new Map(),pr=[];Q.forEach((q,f)=>{for(let k=0;k<4;k++){const a=q[k],b=q[(k+1)&3],key=a<b?a*nv+b:b*nv+a,g=em.get(key);if(g===undefined)em.set(key,f);else pr.push(g,f)}});let fixed=0;
+  for(let it=0;it<12;it++){const FN=new Float32Array(Q.length*3);Q.forEach((q,f)=>{const a=V[q[0]],b=V[q[1]],c=V[q[2]],e=V[q[3]],ux=c[0]-a[0],uy=c[1]-a[1],uz=c[2]-a[2],vx=e[0]-b[0],vy=e[1]-b[1],vz=e[2]-b[2];let x=uy*vz-uz*vy,y=uz*vx-ux*vz,z=ux*vy-uy*vx;const l=Math.hypot(x,y,z)||1;FN[f*3]=x/l;FN[f*3+1]=y/l;FN[f*3+2]=z/l});
+   const bad=new Uint8Array(nv);let nb=0;for(let p=0;p<pr.length;p+=2){const f=pr[p],g=pr[p+1];if(FN[f*3]*FN[g*3]+FN[f*3+1]*FN[g*3+1]+FN[f*3+2]*FN[g*3+2]<-.2){nb++;Q[f].forEach(i=>{bad[i]=1});Q[g].forEach(i=>{bad[i]=1})}}if(!nb)break;fixed+=nb;
+   if(m)for(let i=0;i<nv;i++)if(bad[i])bad[m[i]]=1;const P=[];for(let i=0;i<nv;i++){if(!bad[i]||(m&&m[i]<i))continue;let x=0,y=0,z=0;const a=R.s[i],b=R.s[i+1];for(let s=a;s<b;s++){const p=V[R.l[s]];x+=p[0];y+=p[1];z+=p[2]}P.push(i,(V[i][0]+x/(b-a))/2,(V[i][1]+y/(b-a))/2,(V[i][2]+z/(b-a))/2)}
+   for(let p=0;p<P.length;p+=4){const q=V[P[p]];q[0]=P[p+1];q[1]=P[p+2];q[2]=P[p+3]}mirrorAll(M)}info.eased=fixed}
+ tm.all=performance.now()-T0;info.lost=lostN;
+ 
+ return{v:M.v,f:M.f,info}}
 function buildMesh(F,S,opt){opt=Object.assign({},BUILD,opt||{});const p=Math.max(1.5,Math.min(6,opt.round));
  /* rows of the two pictures are matched top to top and bottom to bottom when they nearly agree already */
  const fh=F.vMax-F.vMin,sh=S.vMax-S.vMin,remap=Math.abs(F.vMax-S.vMax)<.06*fh&&Math.abs(F.vMin-S.vMin)<.06*fh,sy=y=>remap?S.vMin+(y-F.vMin)/fh*sh:y;
@@ -1783,34 +2233,48 @@ function buildMesh(F,S,opt){opt=Object.assign({},BUILD,opt||{});const p=Math.max
  const C=F.C||F,SC=S.C||S,nrm=(U,V)=>Math.pow(Math.pow(U,p)+Math.pow(V,p),1/p)-1;
  /* depth part of a sideways part: the side picture's own sideways part where it has one on that row, else a round tube inside the side outline */
  const limbV=(x,y,z,ys)=>{const r=sideRow(y);if(r>=0&&r<S.h&&sRow[r])return buildAt(S,S.L,z,ys,0)>.5?Math.max(0,buildAt(S,S.U,z,ys,3)):3;return Math.max(Math.max(0,buildAt(S,S.U,z,ys,3)),Math.abs(z-zcAt(y))/Math.max(F.px,buildAt(F,F.RL,x,y,1)*F.px))};
- const field=(x,y,z)=>{const ys=sy(y);let g=nrm(Math.max(0,buildAt(F,C.U,x,y,3)),Math.max(0,buildAt(S,SC.U,z,ys,3)));if(F.L&&buildAt(F,F.L,x,y,0)>.5){const gl=nrm(Math.max(0,buildAt(F,F.U,x,y,3)),limbV(x,y,z,ys));if(gl<g)g=gl}return g};
+ /* layered parts (see buildPLayers): the body with its own outlines, the plates and small parts as shapes of their own, the bands as rings of the whole outline */
+ const syi=y=>remap?F.vMin+(y-S.vMin)/sh*fh:y,zw=Math.max(F.px,.05*fh);let LY=null;if(opt.layers>0)try{LY=buildPLayers(F,S,opt,sy,syi)}catch(e){console.warn('Build from pictures: layered parts left out ('+e.message+')')}BUILD._lay=LY&&{log:LY.log,ms:LY.ms};
+ if(LY){LY.eps=.02*LY.hEst;LY.cr=Math.max(0,+opt.crease||0)*fh;LY.crn=3*LY.hEst;LY.amt=Math.max(0,Math.min(2,opt.layers));LY.a1=Math.min(1,LY.amt);LY.tmin=Math.max(0,+opt.band||0)*fh/F.px}
+ /* With layers the volume is measured in world units (about the distance to the surface), so that shapes of very different sizes join cleanly:
+    dst = a rounded cross-section from its two maps (a across, b in depth; sa, sb = what one unit of each map is in world units) */
+ const dstq=(a,b,sa,sb,p)=>{if(a>1.7||b>1.7)return((a>b?a:b)-1)*(sa<sb?sa:sb);if(a<0)a=0;if(b<0)b=0;const n=Math.pow(Math.pow(a,p)+Math.pow(b,p),1/p);if(n<1e-4)return-(sa<sb?sa:sb);
+   const na=a>0?Math.pow(a/n,p-1)/sa:0,nb=b>0?Math.pow(b/n,p-1)/sb:0;return(n-1)/Math.sqrt(na*na+nb*nb)},dst=(a,b,sa,sb)=>dstq(a,b,sa,sb,p),pr=Math.max(p,4.5);/* small parts are flatter on top: a buckle is a disc, not a dome */
+ /* which shape is the surface here, and how it lies there: fa / fb = its two map values, fk = 0 body, 1 a plate on the front, 2 a plate on the back, 3 a small part (no creases), 4 a part that sticks out sideways (the side view does not show it) */
+ let fa=0,fb=0,fk=0;
+ /* two shapes joined, with the corner between them rounded over about a cell */
+ const ksm=LY?1.4*LY.hEst:0,joink=(a,b,k)=>{const d=a-b,h=k-(d<0?-d:d);return h<=0?(a<b?a:b):(a<b?a:b)-h*h/(4*k)},join=(a,b)=>joink(a,b,ksm),px=F.px;
+ const near=(A,w,h,x,y)=>{const xi=x<0?0:x>w-1?w-1:Math.round(x),yi=y<0?0:y>h-1?h-1:Math.round(y),v=A[yi*w+xi];return v>1?v:1};
+ /* the body, the parts that stick out sideways, and the plates. With ef / es (pixels) everything is that much thicker: across by ef, in depth by es */
+ const under=!LY?null:(x,y,z,ef,es)=>{const ys=sy(y),fx=(x-F.u0)/F.du-.5,fy=(y-F.v0)/F.dv-.5,sx=(z-S.u0)/S.du-.5,sr=(ys-S.v0)/S.dv-.5;
+   let a=LY.UF0c?buildPAt(LY.UF0c,F.w,F.h,fx,fy,3):buildAt(F,C.U,x,y,3),b=LY.US0c?buildPAt(LY.US0c,S.w,S.h,sx,sr,3):buildAt(S,SC.U,z,ys,3),ra=near(LY.RF0c,F.w,F.h,fx,fy),rb=near(LY.RS0c,S.w,S.h,sx,sr);
+   if(ef){a-=ef/ra;b-=es/rb}let g=dst(a,b,ra*px,rb*px);fa=a;fb=b;fk=0;
+   if(F.L&&buildAt(F,F.L,x,y,0)>.5){a=LY.UF0?buildPAt(LY.UF0,F.w,F.h,fx,fy,3):buildAt(F,F.U,x,y,3);b=limbV(x,y,z,ys);ra=near(F.R,F.w,F.h,fx,fy);rb=near(F.RL,F.w,F.h,fx,fy);if(ef){a-=ef/ra;b-=ef/rb}const gl=dst(a,b,ra*px,rb*px);if(gl<g){fa=a;fb=b;fk=4}g=joink(g,gl,2*ksm)}
+   for(let k=0;k<LY.plates.length;k++){const P=LY.plates[k];a=buildPAt(P.Ux,P.bw,P.bh,fx-P.bx,fy-P.by,3);b=buildPAt(P.Uz,P.zw,P.zh,sx-P.sx,sr-P.sy,3);ra=P.hw[Math.max(0,Math.min(P.bh-1,Math.round(fy-P.by)))];rb=P.D[Math.max(0,Math.min(P.zh-1,Math.round(sr-P.sy)))];
+    if(ef){a-=ef/ra;b-=es/rb}if(a>=1.7||b>=1.7)continue;const gp=dst(a,b,ra*px,rb*px);if(gp<g){fa=a;fb=b;fk=P.kind==='back plate'?2:1}g=join(g,gp)}
+   return g};
+ const field=!LY?(x,y,z)=>{const ys=sy(y);let g=nrm(Math.max(0,buildAt(F,C.U,x,y,3)),Math.max(0,buildAt(S,SC.U,z,ys,3)));if(F.L&&buildAt(F,F.L,x,y,0)>.5){const gl=nrm(Math.max(0,buildAt(F,F.U,x,y,3)),limbV(x,y,z,ys));if(gl<g)g=gl}return g}:
+  (x,y,z)=>{const ys=sy(y),fx=(x-F.u0)/F.du-.5,fy=(y-F.v0)/F.dv-.5,sx=(z-S.u0)/S.du-.5,sr=(ys-S.v0)/S.dv-.5;let g,m=0,ml=0;
+   /* bands: a ring as thick as the drawn outline steps out (at least `band`) on whatever lies under it, joined straight across the hollows (the whole outline), as far as the band
+      reaches in the views; its edges slope over about a cell and a half */
+   if(LY.TF){const limb=F.L&&buildAt(F,F.L,x,y,0)>.5,w=LY.IB||LY.IBl?Math.max(0,Math.min(1,.5+(z-zcAt(y))/zw)):0;
+    if(LY.IF){m=buildPAt(LY.IF,F.w,F.h,fx,fy,0);if(LY.IB)m=m*(1-w)+buildPAt(LY.IB,F.w,F.h,fx,fy,0)*w;if(m>.01)m=Math.min(m,buildPAt(LY.IS,S.w,S.h,sx,sr,0))}
+    if(LY.IFl&&limb){ml=buildPAt(LY.IFl,F.w,F.h,fx,fy,0);if(LY.IBl)ml=ml*(1-w)+buildPAt(LY.IBl,F.w,F.h,fx,fy,0)*w}}
+   if(m>.01||ml>.01){const mm=Math.max(m,ml),s=mm*mm*(3-2*mm),tf=buildPAt(LY.TF,F.w,F.h,fx,fy,0),ts=ml>m||!LY.TS?tf:buildPAt(LY.TS,S.w,S.h,sx,sr,0),ef=Math.max(tf,LY.tmin)*LY.amt,es=Math.max(ts,LY.tmin)*LY.amt;g=under(x,y,z,ef*s+1e-6,es*s);
+    if(m>=ml){const hf=ef-tf*LY.a1,hs=es-ts*LY.a1,ra=near(C.R,F.w,F.h,fx,fy),rb=near(LY.RSr,S.w,S.h,sx,sr),gh=dst(buildAt(F,C.U,x,y,3)-hf/ra,(LY.USr?buildPAt(LY.USr,S.w,S.h,sx,sr,3):buildAt(S,SC.U,z,ys,3))-hs/rb,ra*px,rb*px)+.1*fh*(1-s);if(gh<g){g=gh;fa=buildAt(F,C.U,x,y,3);fb=LY.USr?buildPAt(LY.USr,S.w,S.h,sx,sr,3):buildAt(S,SC.U,z,ys,3);fk=0}}}
+   else g=under(x,y,z,0,0);
+   /* small parts on the outline */
+   for(let k=0;k<LY.riders.length;k++){const P=LY.riders[k],a=buildPAt(P.Ux,P.bw,P.bh,fx-P.bx,fy-P.by,3);if(a>=1.7)continue;const b=buildPAt(P.Uz,P.zw,P.zh,sx-P.sx,sr-P.sy,3);if(b>=1.7)continue;
+    const gp=dstq(a,b,P.hw[Math.max(0,Math.min(P.bh-1,Math.round(fy-P.by)))]*px,P.D[Math.max(0,Math.min(P.zh-1,Math.round(sr-P.sy)))]*px,pr);if(gp<g){fa=a;fb=b;fk=3}g=join(g,gp)}
+   /* creases: the drawn lines of the view a face is turned to, pressed in a little */
+   if(LY.cr>0&&fk<3&&m<.5&&ml<.5&&g<LY.crn&&g>-LY.crn){const ap=Math.pow(fa>0?fa:0,p),bp=Math.pow(fb>0?fb:0,p),t=ap+bp;if(t>1e-6){const wz=bp/t,wb=fk===2?1:fk===1?0:Math.max(0,Math.min(1,.5+(z-zcAt(y))/zw));/* wz: how far the face is turned to the front or back, wb: to the back */let q=0;
+     if(LY.KF&&wb<1)q+=wz*(1-wb)*buildPAt(LY.KF,F.w,F.h,fx,fy,0);if(LY.KB&&wb>0)q+=wz*wb*buildPAt(LY.KB,F.w,F.h,fx,fy,0);if(LY.KS&&fk<3)q+=(1-wz)*buildPAt(LY.KS,S.w,S.h,sx,sr,0);g+=LY.cr*q}}
+   /* nothing reaches past the pictures' own box (the grid of the mesher ends one cell beyond it) */
+   const o=Math.max(x0-x,x-x1,y0-y,y-y1,z0-z,z-z1)+LY.eps;return o>g?o:g};
  let V=null,Q=null,info=null;const soft=(G,h)=>{const r=Math.max(1,Math.round(.45*h/G.px));let d=buildBlur(buildBlur(G.sd,G.w,G.h,r,null),G.w,G.h,r,null);const U=G.U;for(let i=0;i<U.length;i++)U[i]=1-d[i]/Math.max(1,G.R[i])};
- const run=(h,full)=>{soft(F,h);soft(S,h);if(F.C)soft(F.C,h);if(S.C)soft(S.C,h);const nx=Math.ceil((x1-x0)/h)+3,ny=Math.ceil((y1-y0)/h)+3,nz=Math.ceil((z1-z0)/h)+3,ox=x0-h,oy=y0-h,oz=z0-h,G=new Float32Array(nx*ny*nz);
-  /* the two pictures' maps are the same along one axis each, so they are read once per column */
-  const UF=new Float32Array(nx*ny),LF=new Uint8Array(nx*ny),VS=new Float32Array(nz*ny);
-  for(let j=0;j<ny;j++){const y=oy+j*h;for(let i=0;i<nx;i++){const x=ox+i*h;UF[j*nx+i]=Math.max(0,buildAt(F,C.U,x,y,3));if(F.L&&buildAt(F,F.L,x,y,0)>.5)LF[j*nx+i]=1}const ys=sy(y);for(let k2=0;k2<nz;k2++)VS[j*nz+k2]=Math.max(0,buildAt(S,SC.U,oz+k2*h,ys,3))}
-  for(let k2=0;k2<nz;k2++){const z=oz+k2*h;for(let j=0;j<ny;j++)for(let i=0;i<nx;i++)G[i+nx*(j+ny*k2)]=LF[j*nx+i]?field(ox+i*h,oy+j*h,z):nrm(UF[j*nx+i],VS[j*nz+k2])}
-  const cx=nx-1,cy=ny-1,cz=nz-1,vid=full?new Int32Array(cx*cy*cz).fill(-1):null,vs=[],fs=[];let nq=0;
-  if(full)for(let k2=0;k2<cz;k2++)for(let j=0;j<cy;j++)for(let i=0;i<cx;i++){const b=i+nx*(j+ny*k2),c=[G[b],G[b+1],G[b+nx],G[b+nx+1],G[b+nx*ny],G[b+nx*ny+1],G[b+nx*ny+nx],G[b+nx*ny+nx+1]];let neg=0;for(let q=0;q<8;q++)if(c[q]<0)neg++;if(!neg||neg===8)continue;
-   let sx=0,sy2=0,sz=0,n=0;const E=[[0,1],[2,3],[4,5],[6,7],[0,2],[1,3],[4,6],[5,7],[0,4],[1,5],[2,6],[3,7]];for(const[a,d]of E){if((c[a]<0)===(c[d]<0))continue;const t=c[a]/(c[a]-c[d]);sx+=(a&1)+((d&1)-(a&1))*t;sy2+=(a>>1&1)+((d>>1&1)-(a>>1&1))*t;sz+=(a>>2)+((d>>2)-(a>>2))*t;n++}
-   vid[i+cx*(j+cy*k2)]=vs.length;vs.push([ox+(i+sx/n)*h,oy+(j+sy2/n)*h,oz+(k2+sz/n)*h])}
-  const cell=(i,j,k2)=>vid[i+cx*(j+cy*k2)];
-  for(let k2=1;k2<nz-1;k2++)for(let j=1;j<ny-1;j++)for(let i=1;i<nx-1;i++){const b=i+nx*(j+ny*k2),g=G[b]<0;
-   if(i<nx-2&&(G[b+1]<0)!==g){nq++;if(full){const q=[cell(i,j-1,k2-1),cell(i,j,k2-1),cell(i,j,k2),cell(i,j-1,k2)];fs.push(g?q:q.reverse())}}
-   if(j<ny-2&&(G[b+nx]<0)!==g){nq++;if(full){const q=[cell(i-1,j,k2-1),cell(i-1,j,k2),cell(i,j,k2),cell(i,j,k2-1)];fs.push(g?q:q.reverse())}}
-   if(k2<nz-2&&(G[b+nx*ny]<0)!==g){nq++;if(full){const q=[cell(i-1,j-1,k2),cell(i,j-1,k2),cell(i,j,k2),cell(i-1,j,k2)];fs.push(g?q:q.reverse())}}}
-  return{nq,vs,fs,h,dims:[nx,ny,nz]}};
- let h=(y1-y0)/40;const c0=run(h,false);h*=Math.sqrt(c0.nq/Math.max(200,opt.faces));const c1=run(h,false);h*=Math.sqrt(c1.nq/Math.max(200,opt.faces));const r=run(h,true);V=r.vs;Q=r.fs.filter(f=>f.every(i=>i>=0)&&new Set(f).size===4);
- /* put every point exactly on the volume's surface, relax the grid a little along the surface, and put it back */
- const grad=(q,e)=>[(field(q[0]+e,q[1],q[2])-field(q[0]-e,q[1],q[2]))/(2*e),(field(q[0],q[1]+e,q[2])-field(q[0],q[1]-e,q[2]))/(2*e),(field(q[0],q[1],q[2]+e)-field(q[0],q[1],q[2]-e))/(2*e)];
- const proj=()=>{for(let it=0;it<2;it++)V.forEach(q=>{const g=field(q[0],q[1],q[2]),G2=grad(q,h*.25),l2=G2[0]*G2[0]+G2[1]*G2[1]+G2[2]*G2[2];if(l2<1e-12)return;let s=g/l2;const st=Math.sqrt(l2)*Math.abs(s),mxs=h*.5;if(st>mxs)s*=mxs/st;q[0]-=G2[0]*s;q[1]-=G2[1]*s;q[2]-=G2[2]*s})};
- proj();const nb=V.map(()=>[]);Q.forEach(f=>{for(let q=0;q<4;q++){const a=f[q],b=f[(q+1)%4];nb[a].push(b);nb[b].push(a)}});
- for(let it=0;it<(opt.smooth|0);it++){const P2=V.map((q,i)=>{const N=nb[i];if(!N.length)return q;let s=[0,0,0];N.forEach(j=>{s[0]+=V[j][0];s[1]+=V[j][1];s[2]+=V[j][2]});return[q[0]*.5+s[0]/N.length*.5,q[1]*.5+s[1]/N.length*.5,q[2]*.5+s[2]/N.length*.5]});P2.forEach((q,i)=>{V[i][0]=q[0];V[i][1]=q[1];V[i][2]=q[2]});proj()}
- /* drop points no face uses */
- const used=new Int32Array(V.length).fill(-1),v2=[];Q.forEach(f=>f.forEach(i=>{if(used[i]<0){used[i]=v2.length;v2.push(V[i].map(c=>+c.toFixed(5)))}}));const f2=Q.map(f=>f.map(i=>used[i]));
- /* faces must look outwards */
- let vol=0;f2.forEach(f=>{const a=v2[f[0]];for(let q=1;q<3;q++){const b=v2[f[q]],c=v2[f[q+1]];vol+=a[0]*(b[1]*c[2]-b[2]*c[1])-a[1]*(b[0]*c[2]-b[2]*c[0])+a[2]*(b[0]*c[1]-b[1]*c[0])}});if(vol<0)f2.forEach(f=>f.reverse());
- return{v:v2,f:f2,info:{cell:h,zc,remap,dims:r.dims,vol:vol/6}}}
+ const m=buildQMesh(field,[x0,x1,y0,y1,z0,z1],h=>{soft(F,h);soft(S,h);if(F.C)soft(F.C,h);if(S.C)soft(S.C,h)},opt,F);
+ const v2=m.v.map(q=>q.map(c=>+c.toFixed(5)));let vol=0;m.f.forEach(f=>{const a=v2[f[0]];for(let q=1;q<3;q++){const b=v2[f[q]],c=v2[f[q+1]];vol+=a[0]*(b[1]*c[2]-b[2]*c[1])-a[1]*(b[0]*c[2]-b[2]*c[0])+a[2]*(b[0]*c[1]-b[1]*c[0])}});if(vol<0)m.f.forEach(f=>f.reverse());
+ return{v:v2,f:m.f,info:Object.assign({zc,remap,vol:vol/6},m.info)}}
 /* the command: one new object made from the front and side pictures (it replaces the one made just before, if that is still untouched) */
 function buildFromPictures(opt){opt=Object.assign({},BUILD,opt||{});const Fs=skinPic('front'),Ss=skinPic('side');if(!Fs||!Ss){toast('Build from pictures needs a front picture and a side picture of the same figure: load them on the Rotoscope tab first',8000);return null}
  const t0=performance.now(),F=buildFig(Fs,'front',0,1);let S=buildFig(Ss,'side',0);if(!F||!S){toast('Build from pictures found no figure in the '+(F?'side':'front')+' picture. It needs a drawing on a plain background');return null}
@@ -1830,6 +2294,10 @@ function buildPop(){let f=document.getElementById('buildPop');if(!f){f=document.
    row('faces','Faces',2000,30000,500,'About how many faces the model gets. Around 9,000 is mid poly; lower is low poly, higher keeps more of the outline')+
    row('round','Roundness',1.6,4,.1,'How round the model is when cut across: 2 = round like an egg, higher = squarer with flatter sides')+
    row('smooth','Smoothing',0,4,1,'How much the grid of faces is relaxed. 0 keeps every bump of the outline')+
+   row('layers','Layered parts',0,2,.1,'Reads the colour regions of the pictures: bands (belt, arm and knee bands) become raised rings, a plate on the front or back (chest plate, shell) becomes a part of its own with its rim standing clear of the body, small things on the outline (a buckle) get their own shape. 1 = as drawn, lower = flatter, higher = bands stand out more, 0 = off (outlines only)')+
+   row('band','Band height',0,.02,.001,'The least a band stands out from what it lies on, as a part of the figure’s height. Bands drawn flush with the outline (a headband) get this much; 0 = exactly as drawn')+
+   row('crease','Creases',0,.012,.001,'How deep the drawn lines inside a colour region (muscles, plate segments) are pressed into the surface, as a part of the figure’s height. 0 = none')+
+   chk('sym','Symmetric','Makes the left and right halves exact mirror images about the centre of the front picture')+chk('detail','Finer thin parts','Gives hands, toes and other thin parts faces half the size, and the big smooth areas slightly bigger ones, inside the same face count')+
    chk('skin','Picture skin','Shows the front, side and back pictures on the new model')+chk('hide','Hide the other objects','Hides everything else in the scene so the new model is not drawn through your rough shapes (Ctrl+Z brings them back)')+
    '<div style="font-size:11px;opacity:.75;line-height:1.35;margin:4px 0 8px">Makes one new model from the front and side pictures, with no rough shapes needed: the outlines of both pictures are combined into a solid, and its surface becomes a grid of quads. Parts that stick out sideways (arms) become round tubes. Works best with a drawing on a plain background, in a T-pose, with the two pictures lined up.</div>'+
    '<div style="display:flex;gap:6px;justify-content:flex-end"><button data-x="close" style="padding:3px 12px">Close</button><button data-x="go" style="padding:3px 12px">Build</button></div></div>';

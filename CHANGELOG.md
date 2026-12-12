@@ -4,6 +4,15 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v242
+- **Build from pictures: clean lines, symmetry and layered parts.** Same command, new result. On the turtle test sheet: 8,984 quads, closed, about 4.5 seconds, outline match 95.2% front and 94.9% side (was 94.8% / 94.4%).
+  - **Lines that follow the body**: the model is now made from a coarse cage of boxes that is split twice and laid onto the volume, instead of a staircase grid. Points with exactly four edges went from 59% to 96%, there are closed edge loops around the arms, legs, torso, neck and head, and the odd points sit mostly at junctions (shoulders, crotch) and where face sizes change. No edges with more than two faces, no folded faces.
+  - **Symmetric** (on by default): the centre plane is found from the front figure and the model is built as exact mirrored halves.
+  - **Finer thin parts** (on by default): hands, bandana tails and the front of the feet get faces half the size, inside the same Faces budget, with a clean ring where the size changes (around each wrist). Turn it off for the cleanest loops.
+  - **Layered parts** (slider, 0 = off): the drawing's colour regions and inner lines are read from the front, side and back views, and what lies on the body becomes real geometry: the shell as its own dome whose rim overhangs the body, the plastron as a front plate with its segment lines pressed in, the belt as a ring all the way round with its buckle and knot, and the arm, wrist and knee bands as raised rings. **Band height** sets the least a band stands out; **Creases** sets how deep inner lines are pressed in.
+  - Part ends (top of the head, soles) now reach the drawn outline instead of being rounded short.
+  - Known limits: fingers do not separate, because the pictures show the hand as one block plus a thumb; toes are too small in the drawing to come out; the edges of the layered parts are softened and a little wavy at 9,000 faces because the lines do not yet run along them (they are clean at 20,000); the headband is only a faint ring; the shell needs the back view. Tested on the turtle sheet only.
+
 ## v241
 - **Build from pictures** (Rotoscope tab): makes one new model straight from the front and side pictures, with no rough shapes. It follows the steps the picture-to-3D services use, without their trained model: several views in, a solid volume first, then a quad mesh at a face budget, then the pictures as the skin.
   - **How it works**: each picture's figure is turned into a map of how far every point is from the outline, relative to the thickness of the part it is in. The front and side maps are combined into a solid with rounded cross-sections, and the solid's surface is meshed as a grid of quads.
