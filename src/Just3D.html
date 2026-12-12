@@ -777,7 +777,7 @@ function addObj(type,x,ops=[]){const o={name:type+(++uid),pos:[x,0,0],rot:[0,0,0
 function dirtyFrom(o,i){for(let j=i;j<o.nodes.length;j++)o.nodes[j].dirty=true}
 const editNode=o=>{const n=o&&o.nodes[o.nodes.length-1];return n&&n.type==='Edit'?n:undefined};
 function ensureEdit(o){let n=editNode(o);if(!n){n=mk('Edit');o.nodes.push(n)}return n}
-function setTool(t){if(typeof fselOn!=='undefined'&&t!=='face')fselOn=false;if(typeof loopOn!=='undefined'&&t!=='edge'){loopOn=false;slideOn=false;loopHov=null}if(typeof fhOn!=='undefined'&&fhOn&&t!==null)fhEnd();/* picking any tool ends the Cluster picker and lets go of a selected rotoscope, so they never catch clicks meant for the tool */if(typeof cpOn!=='undefined'&&cpOn&&!setTool.keepCp)cpOn=false;if(rotoEdit&&t!==null){rotoEdit=false}if(t==='ce'&&objs[sel]){const m=evaluate(objs[sel]);if(m&&m.f&&heavyFast(objs[sel],m)&&gpuOn&&GL&&!GL.lost){toast('This model has '+m.f.length.toLocaleString()+' polygons, which is too many for '+'Add loop edge'+' to stay responsive. Use Loop cut (Component mode) to add loops on a model this size.');return}}
+function setTool(t){if(typeof fselOn!=='undefined'&&t!=='face')fselOn=false;if(typeof loopOn!=='undefined'&&t!=='edge'){loopOn=false;slideOn=false;loopHov=null}if(typeof fhOn!=='undefined'&&fhOn&&t!==null)fhEnd();/* picking any tool ends the Cluster picker and lets go of a selected rotoscope, so they never catch clicks meant for the tool */if(typeof cpOn!=='undefined'&&cpOn&&!setTool.keepCp)cpOn=false;if(rotoEdit&&t!==null){rotoEdit=false}
  const same=t==='sepcut'?scOn:t==='ce'?ceOn:t==='karea'?knife&&kaOn:t==='odraw'?odOn&&!odFree:t==='fdraw'?odOn&&odFree:t==='draw'?drawOn:t==='knife'?knife&&!kaOn&&!scOn:t==='paint'?paintOn&&!wpOn:t==='wpaint'?wpOn:t==='joint'?jointOn:t==='sculpt'?sculptOn:(editMode&&sub===t);editMode=false;knife=false;kaOn=false;scOn=false;paintOn=false;wpOn=false;jointOn=false;sculptOn=false;kn=null;drawOn=false;dw=null;odOn=false;odFree=false;od=null;odCand=null;ceOn=false;ce=null;ceCand=null;selPts.clear();
  if(!same&&t){if(t==='ce')ceOn=true;else if(t==='odraw')odOn=true;else if(t==='fdraw'){odOn=true;odFree=true}else if(t==='draw')drawOn=true;else if(t==='knife')knife=true;else if(t==='karea'){knife=true;kaOn=true}else if(t==='sepcut'){knife=true;scOn=true}else if(t==='sculpt')sculptOn=true;else if(t==='joint')jointOn=true;else if(t==='paint')paintOn=true;else if(t==='wpaint'){paintOn=true;wpOn=true}else{editMode=true;sub=t;if(xf==='select')setXf('move')}}
  $('#tpt').classList.toggle('on',editMode&&sub==='pt');$('#tfc').classList.toggle('on',editMode&&sub==='face');$('#tkn').classList.toggle('on',knife);$('#tdg').classList.toggle('on',editMode&&sub==='edge');$('#tlp').classList.toggle('on',editMode&&sub==='loop');$('#tpn').classList.toggle('on',paintOn&&!wpOn);ringPrev=null;hoverK=null;if(typeof syncSelPanel==='function')syncSelPanel()}
@@ -976,13 +976,15 @@ function heavySync(gl,e,c){if(e.c===c&&e.ver===c.ver)return;
   for(const r of seen){if(a>=0&&r[0]<=b)b=Math.max(b,r[1]);else{flush();a=r[0];b=r[1]}}flush();gl.bindBuffer(gl.ARRAY_BUFFER,null)}
  e.c=c;e.ver=c.ver;e.count=c.w}
 function heavyEntry(o,m,oi,cy,sy,cp,sp,selList){let gl;try{gl=GL.gl;heavyProg(gl)}catch(_){return null}
- const sig=o.color;let e=hGet(GL.heavy,o,sig);
+ const wp=wpOn&&!!wpNode(o),sig=wp?o.color+'|w'+wpRev+'|'+rigSel:o.color;/* v245: weight colours (fcol) change with every stroke and bone */
+ if(wp)for(const W of [HCPU,GL.heavy]){const a=W.get(hKey(o));if(a)for(const x of a.slice())if(x.sig!==sig&&String(x.sig).indexOf('|w')>=0)hDel(W,o,x)}
+ let e=hGet(GL.heavy,o,sig);
  {try{const c=heavyCPU(o,m,sig);if(!e){e={vbo:gl.createBuffer(),c:null,ver:-1};e.drop=()=>{gl.deleteBuffer(e.vbo);if(e.wire){gl.deleteBuffer(e.wire.vbo);gl.deleteBuffer(e.wire.ibo);e.wire=null}};hPut(GL.heavy,o,sig,e)}e.m=m;heavySync(gl,e,c)}catch(_){console.warn('big model draw failed',_&&_.stack||_);if(e)hDel(GL.heavy,o,e);return null}}
  const sc=o.sc||[1,1,1],R=rotMat(o.rot),Rv=[[cy,0,sy],[sy*sp,cp,-cy*sp],[-sy*cp,sp,cy*cp]],A=mulM(Rv,mulM(R,diag(sc))),NM=mulM(Rv,mulM(R,diag(sc.map(v=>Math.abs(v)<1e-9?1:1/v)))),
   t=mulv(Rv,[o.pos[0]-tgt[0],o.pos[1]-tgt[1],o.pos[2]-tgt[2]]),col=M=>new Float32Array([M[0][0],M[1][0],M[2][0],M[0][1],M[1][1],M[2][1],M[0][2],M[1][2],M[2][2]]);
  const he={vbo:e.vbo,count:e.count,A:col(A),NM:col(NM),t:new Float32Array(t),sel:(oi===sel||osel.has(o))?1:.88,ort:ortho?1:0,cul:(frontOnly&&editMode&&oi===sel)?1:0,cam:new Float32Array([dist,draw.F,panX,panY])};
  /* edges, exactly when the old path drew them: Shaded+wire, any object while editing or cutting with the knife (not the selected one while its loops are shown). Only for models under HEAVY_MIN, so the bigger ones look as they always did. */
- if(m.f.length<HEAVY_MIN&&(om(o)>0||editMode||knife)&&!(loopOn&&oi===sel)){try{const w=heavyWire(gl,e,m);if(w&&w.n){const isel=oi===sel||osel.has(o),A=isel?hexRgb(getComputedStyle(document.documentElement).getPropertyValue('--acc').trim()||'#4c8dff'):null;he.wire=w;he.wc=isel?[A[0]/255,A[1]/255,A[2]/255,1]:[.63,.67,.72,.55]}}catch(_){console.warn('big model edges failed',_)}}
+ if(((m.f.length<HEAVY_MIN&&(om(o)>0||editMode||knife))||ceOn)&&!(loopOn&&oi===sel)){try{const w=heavyWire(gl,e,m);if(w&&w.n){const isel=oi===sel||osel.has(o),A=isel?hexRgb(getComputedStyle(document.documentElement).getPropertyValue('--acc').trim()||'#4c8dff'):null;he.wire=w;he.wc=isel?[A[0]/255,A[1]/255,A[2]/255,1]:[.63,.67,.72,.55]}}catch(_){console.warn('big model edges failed',_)}}
  if(!selList||!selList.length)return he;
  /* selected faces of a big model: a small second buffer drawn over the first in the accent colour */
  let h=selList.length;for(const i of selList)h=(h*31+i)|0;const key=h+'|'+sig;let se=GL.hsel.get(hKey(o));
@@ -2593,10 +2595,12 @@ function projMesh(o,m,W,H,F){const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos
  for(let i=0;i<n;i++){const v=V[i],x=v[0],y=v[1],z=v[2],vx=a0*x+a1*y+a2*z+T[0],vy=b0*x+b1*y+b2*z+T[1],vz=c0*x+c1*y+c2*z+T[2],d=ortho?dist:vz+dist;
   if(d<.05){PX[i]=NaN;PY[i]=NaN;PZ[i]=vz;continue}PX[i]=hx+F*vx/d;PY[i]=hy-F*vy/d;PZ[i]=vz}
  return{PX,PY,PZ}}
+/* v245: projMesh kept per window (one entry): reused while the camera (angle, distance, pan, target, lens, window size), the mesh object and the object's position / rotation / scale are all the same */
+function projMeshC(o,m){const sc=o.sc||[1,1,1],key=[draw.W,draw.H,draw.F,yaw,pitch,dist,panX,panY,tgt[0],tgt[1],tgt[2],ortho?1:0,meshUid(m),o.pos[0],o.pos[1],o.pos[2],o.rot[0],o.rot[1],o.rot[2],sc[0],sc[1],sc[2]].join(','),w=VW[curV];if(w.pmc&&w.pmc.key===key)return w.pmc.P;const P=projMesh(o,m,draw.W,draw.H,draw.F);w.pmc={key,P};return P}
 /* the same ray test as heavyHit, for many pixels at once: one pass over the faces that lie near the pixels */
 function heavyHitMany(pts,only){const hv=draw.heavy||[],out=pts.map(()=>null);if(!hv.length||!pts.length)return out;const rays=pts.map(q=>pixRay(q.x,q.y)),fw=unview(0,0,1);
  let ux0=1e9,ux1=-1e9,uy0=1e9,uy1=-1e9;for(const q of pts){if(q.x<ux0)ux0=q.x;if(q.x>ux1)ux1=q.x;if(q.y<uy0)uy0=q.y;if(q.y>uy1)uy1=q.y}ux0-=2;uy0-=2;ux1+=2;uy1+=2;
- for(const oi of hv){if(only!==undefined&&oi!==only)continue;const o=objs[oi];if(!o)continue;const m=evaluate(o),V=m.v,Fa=m.f,P=projMesh(o,m,draw.W,draw.H,draw.F),PX=P.PX,PY=P.PY,ro=rays.map(r=>odPt(o,r.o)),rd=rays.map(r=>odDir(o,r.d)),bt=new Float64Array(pts.length).fill(Infinity),bf=new Int32Array(pts.length).fill(-1);
+ for(const oi of hv){if(only!==undefined&&oi!==only)continue;const o=objs[oi];if(!o)continue;const m=evaluate(o),V=m.v,Fa=m.f,P=projMeshC(o,m),PX=P.PX,PY=P.PY,ro=rays.map(r=>odPt(o,r.o)),rd=rays.map(r=>odDir(o,r.d)),bt=new Float64Array(pts.length).fill(Infinity),bf=new Int32Array(pts.length).fill(-1);
   for(let fi=0;fi<Fa.length;fi++){const f=Fa[fi],n=f.length;let mnx=1e30,mxx=-1e30,mny=1e30,mxy=-1e30;for(let k=0;k<n;k++){const x=PX[f[k]],y=PY[f[k]];if(x<mnx)mnx=x;if(x>mxx)mxx=x;if(y<mny)mny=y;if(y>mxy)mxy=y}
    if(mxx<ux0||mnx>ux1||mxy<uy0||mny>uy1)continue;
    for(let s=0;s<pts.length;s++){const px=pts[s].x,py=pts[s].y;if(px<mnx-1||px>mxx+1||py<mny-1||py>mxy+1)continue;const r0=ro[s],d0=rd[s],a=V[f[0]];
@@ -2610,14 +2614,18 @@ let drawHold=false;
 /* v244: when only the camera of one window moved (orbit, pan, zoom, wheel), only that window is redrawn: nothing the other window shows depends on it, so it keeps exactly what it had (this also saves drawing the hidden window in single-window layout).
    Falls back to the full redraw while a scene camera exists (its icon in the other window follows the view) and while recording. Every other change still goes through draw() and redraws both. */
 let drawOne=-1;
+/* v245: hidLate = the hidden first window still has to be redrawn after a point drag on a big model. hidFlush does it; it runs from a 0 ms timer and, so that nothing can read the old data first, before every key press and mouse press (capture listeners below). Any full redraw clears the flag. */
+function drawSeenFirst(){if(soloV===1&&!recOn&&!draw.inner&&!drawHold){drawOne=1;draw();hidLate=true;setTimeout(hidFlush,0)}else draw()}
+let hidLate=false;function hidFlush(){if(!hidLate)return;if(draw.inner||drawHold){setTimeout(hidFlush,0);return}hidLate=false;drawOne=0;draw()}
+['pointerdown','keydown','click','change','input'].forEach(t=>document.addEventListener(t,()=>{if(hidLate)hidFlush();if(typeof liteT!=='undefined'&&liteT&&!drag){clearTimeout(liteT);liteT=0;draw()}/* a light picture (no graphics card) is replaced by the full one before a press or key is handled */},true));
 /* v244 guard rail for computers without graphics card rendering: camMove is true only inside a camera-only redraw. An object of LITE_MIN faces or more is then drawn with one face in every few (about LITE_KEEP faces), the status line says so, and liteRest() draws everything again once no such frame came for a moment. Never used with the graphics card on. */
 let camMove=false,liteT=0;const LITE_MIN=30000,LITE_KEEP=12000;
-function liteRest(){clearTimeout(liteT);liteT=setTimeout(()=>{liteT=0;if(drag&&(drag.rc||drag.orb||drag.pan||drag.zm)){liteRest();return}/* still holding the mouse: wait for the release */draw()},220)}
+function liteRest(){clearTimeout(liteT);liteT=setTimeout(()=>{liteT=0;if(drag){liteRest();return}/* still holding the mouse: wait for the release */draw()},220)}
 function drawCam(){camMove=true;try{if(draw.inner||drawHold||recOn||cams.length||camAct>=0||(soloV>=0&&soloV!==curV)){draw();return}drawOne=curV;try{draw()}finally{drawOne=-1}}finally{camMove=false}}
 function draw(){
  if(drawHold)return;
- /* v244: while points of a big model are dragged in the single-window layout (drag.stale, set below), the hidden first window is left as it was: the mouse release redraws both windows before anything can read its data. */
- if(!draw.inner){draw.inner=true;const k0=curV,one=drawOne,hid0=soloV===1&&!recOn&&!!drag&&drag.stale===true;drawOne=-1;try{if(one!==1&&!hid0){activate(0);draw()}if(soloV!==0&&one!==0){activate(1);draw()}}finally{activate(k0);draw.inner=false}if(recOn)recFrame();return}
+ /* v244: while points of a big model are dragged in the single-window layout (drag.stale, set below), the hidden first window is left as it was: the mouse release redraws both windows before anything can read its data. v245: the same during a sculpt, paint or weight-paint stroke (drag.sc / drag.pn / drag.wp) and during light frames without a graphics card (drag.lite); see hidFlush. */
+ if(!draw.inner){draw.inner=true;const k0=curV,one=drawOne,hid0=soloV===1&&!recOn&&!!drag&&(drag.stale===true||drag.lite===true||drag.sc===true||drag.wp===true||drag.pn===true);drawOne=-1;try{if(one!==1&&!hid0){hidLate=false;activate(0);draw()}if(soloV!==0&&one!==0){activate(1);draw()}}finally{activate(k0);draw.inner=false}if(recOn)recFrame();return}
 
  /* the orthographic view is always flat: it can only sit on one of the six straight-on views (Front, Back, Right, Left, Top, Bottom) */
  if(ortho){const q=Math.PI/2;if(Math.abs(pitch)>Math.PI/4){pitch=pitch>0?q:-q;yaw=0}else{pitch=0;yaw=Math.round(yaw/q)*q}}
@@ -2625,7 +2633,7 @@ function draw(){
  if(cv.width!==Math.round(W*dpr)||cv.height!==Math.round(H*dpr)){cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr)}
  const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,H);
  const cs=getComputedStyle(document.documentElement),acc=cs.getPropertyValue('--acc').trim(),gridc=cs.getPropertyValue('--grid').trim();
- const useGPU=gpuOn&&!!GL&&!GL.lost;glc.style.display=useGPU?'block':'none';if(useGPU){GP.T.length=0;GP.L.length=0}GP.H=[];draw.heavy=[];let heavyN=0;const hedOK=useGPU&&(editMode||sculptOn||paintOn)&&!jointOn&&!drawOn&&!odOn&&!ceOn&&!knife,hvAll=[];let hedO=null;const heavyOn=useGPU&&!editMode&&!sculptOn&&!paintOn&&!ceOn;
+ const useGPU=gpuOn&&!!GL&&!GL.lost;glc.style.display=useGPU?'block':'none';if(useGPU){GP.T.length=0;GP.L.length=0}GP.H=[];draw.heavy=[];let heavyN=0;const hedOK=useGPU&&(editMode||sculptOn||paintOn)&&!jointOn&&!drawOn&&!odOn&&!ceOn&&!knife,hvAll=[];let hedO=null;const heavyOn=useGPU&&!editMode&&!sculptOn&&!paintOn;/* v245: Add loop edge (ceOn) no longer forces the slow path */
  const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch),F=camAct>=0&&cams[camAct]?H*cams[camAct].f/24:Math.min(W,H)*1.1;draw.F=F;draw.W=W;draw.H=H;
  const view=(x,y,z)=>{x-=tgt[0];y-=tgt[1];z-=tgt[2];const x1=x*cy+z*sy,z1=-x*sy+z*cy;return[x1,y*cp-z1*sp,y*sp+z1*cp]};
  const scr=v=>{const d=ortho?dist:v[2]+dist;return[W/2+panX+F*v[0]/d,H/2+panY-F*v[1]/d]};draw.proj=(x,y,z)=>scr(view(x,y,z));draw.projOrtho=ortho;
@@ -2651,16 +2659,18 @@ function draw(){
  if(gridOn)for(let i=-6;i<=6;i++)for(const [a,b,c,d] of [[i,-6,i,6],[-6,i,6,i]]){
   const pv=view(a,-1.3,b),qv=view(c,-1.3,d),p=scr(pv),q=scr(qv);if(useGPU){const gr=hexRgb(gridc);GP.line(p,pv[2],q,qv[2],[gr[0]/255,gr[1]/255,gr[2]/255,1])}else{g.moveTo(p[0],p[1]);g.lineTo(q[0],q[1])}}
  g.stroke();
- const polys=[],centers=[];let liteN=1;
+ const polys=[],centers=[];let liteN=1,skey='';
  objs.forEach((o,oi)=>{
   if(o.hid){centers.push([-1e9,-1e9]);return}
   const m0=evaluate(o),pvm=prevMesh(o,m0),m=pvm||m0,FS=pvm?pvm.src:null;
   if((heavyOn||hedOK)&&heavyFast(o,m)){const fs=hedOK&&editMode&&oi===sel&&sub==='face'?[...selPts].filter(i=>i<m.f.length):null,he=heavyEntry(o,m,oi,cy,sy,cp,sp,fs);if(he){if(Array.isArray(he))GP.H.push(...he);else GP.H.push(he);draw.heavy.push(oi);heavyN+=m.f.length;if(hedOK){const rec={o,m,oi};hvAll.push(rec);if(oi===sel)hedO=rec}centers.push(scr(view(...o.pos)));return}}
   const M=mulM(rotMat(o.rot),diag(o.sc||[1,1,1])),V=m.v.map(v=>{const q=mulv(M,v);return view(q[0]+o.pos[0],q[1]+o.pos[1],q[2]+o.pos[2])}),S=V.map(scr);let frontFlips=null;
-  const lite=!useGPU&&camMove&&m.f.length>=LITE_MIN?Math.ceil(m.f.length/LITE_KEEP):1;if(lite>1)liteN=Math.max(liteN,lite);
+  const lite=!useGPU&&(camMove||(!!drag&&drag.moved>4&&!!(drag.pt||drag.gz||drag.ot||drag.exm)))&&m.f.length>=LITE_MIN?Math.ceil(m.f.length/LITE_KEEP):1;if(lite>1)liteN=Math.max(liteN,lite);/* v245: also while points, the gizmo, an object or the extrude arrow are dragged (drags that pick nothing from the picture); liteFlush below makes sure nothing is ever picked from a light picture */
   if(!useGPU&&m.f.length>=LITE_MIN&&!draw.slowTold){draw.slowTold=true;setTimeout(()=>toast('This computer is drawing without graphics card rendering, so a model of '+m.f.length.toLocaleString()+' faces redraws slowly. While you turn the view only part of its faces is drawn; the whole model comes back when you stop. If your computer has a graphics card, switch it on with View > Toggle GPU rendering. Rebuild as mid poly makes a lighter model.',14000),1200)}
   centers.push(scr(view(...o.pos)));
   const HF=o.hf&&Object.keys(o.hf).length?o.hf:null;
+  /* v245: what the faces of this small object on screen depend on, for the frame cache key below: its finished (or preview) mesh, placement, hidden faces, and the front-only cull of the selected object */
+  if(hedOK){const sc=o.sc||[1,1,1];skey+='/'+oi+':'+meshUid(m)+','+o.pos[0]+','+o.pos[1]+','+o.pos[2]+','+o.rot[0]+','+o.rot[1]+','+o.rot[2]+','+sc[0]+','+sc[1]+','+sc[2]+(HF?',h'+Object.keys(HF).join('.'):'')+(frontOnly&&editMode&&oi===sel?',f':'')+(lite>1?',L'+lite:'')}
   m.f.forEach((f,fi_)=>{if(lite>1&&fi_%lite)return;const fi=FS?FS[fi_]:fi_;if(HF&&HF[fi])return;if(!ortho&&f.some(i=>V[i][2]+dist<.05))return;const a=V[f[0]],b=V[f[1]],c=V[f[2]];
    let nx=(b[1]-a[1])*(c[2]-a[2])-(b[2]-a[2])*(c[1]-a[1]),ny=(b[2]-a[2])*(c[0]-a[0])-(b[0]-a[0])*(c[2]-a[2]),nz=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
    nx=ny=nz=0;for(let k=0;k<f.length;k++){const u=V[f[k]],w=V[f[(k+1)%f.length]];nx+=(u[1]-w[1])*(u[2]+w[2]);ny+=(u[2]-w[2])*(u[0]+w[0]);nz+=(u[0]-w[0])*(u[1]+w[1])}
@@ -2673,7 +2683,7 @@ function draw(){
  skinPolys(polys);
  polys.sort((p,q)=>q.z-p.z);
  /* v244: per window, the screen positions of a big model's points, the hidden-surface buffer and the list of visible points are kept from the last frame and reused while NOTHING they depend on changed: the camera (angle, distance, pan, target, lens, window size), every big model's finished mesh (a new object after any edit) and its position / rotation / scale. Only used when every face on screen belongs to big models (no small objects mixed in). A click, a selection change or a panel refresh then costs no pass over the mesh. */
- const VF=VW[curV];let fkey=null;if(hvAll.length&&!polys.length&&(editMode||sculptOn||paintOn)){fkey=[W,H,F,yaw,pitch,dist,panX,panY,tgt[0],tgt[1],tgt[2],ortho?1:0].join(',');for(const r of hvAll){const o=r.o,sc=o.sc||[1,1,1];fkey+='|'+meshUid(r.m)+','+o.pos[0]+','+o.pos[1]+','+o.pos[2]+','+o.rot[0]+','+o.rot[1]+','+o.rot[2]+','+sc[0]+','+sc[1]+','+sc[2]}}
+ const VF=VW[curV];let fkey=null;if(hvAll.length&&(editMode||sculptOn||paintOn)){fkey=[W,H,F,yaw,pitch,dist,panX,panY,tgt[0],tgt[1],tgt[2],ortho?1:0].join(',')+skey;for(const r of hvAll){const o=r.o,sc=o.sc||[1,1,1];fkey+='|'+meshUid(r.m)+','+o.pos[0]+','+o.pos[1]+','+o.pos[2]+','+o.rot[0]+','+o.rot[1]+','+o.rot[2]+','+sc[0]+','+sc[1]+','+sc[2]}}
  const fhit=fkey!==null&&VF.hfc&&VF.hfc.key===fkey&&VF.hfc.P.length===hvAll.length?VF.hfc:null;
  const bigD=hvAll.map((r,i)=>{r.P=fhit?fhit.P[i]:projAll(r.o,r.m);return{PX:r.P.PX,PY:r.P.PY,PZ:r.P.PZ,f:r.m.f}});
  /* while points of a big model are being dragged (drag.pt, or the gizmo drag.gz) the buffer from before the drag is kept, as sculpting and painting already did: only the dragged points move, and nothing is picked during a drag. drag.stale makes the mouse release redraw once with a fresh buffer. */
@@ -2703,6 +2713,7 @@ function draw(){
  if(en&&en.out&&en.rep){const big=hedE&&hedE.m===en.out;
   if(big&&dstale&&VF.hp&&VF.hp.rp===en.rep&&VF.hp.b===_pp[curV]&&VF.hp.nv===hedE.P.PZ.length){/* mid-drag: the same visible points as when the drag began, at their new places on screen */const b=VF.hp.b,n=VF.hp.pn,PX=hedE.P.PX,PY=hedE.P.PY,PZ=hedE.P.PZ;for(let k=0;k<n;k++){const i=b.I[k];b.X[k]=PX[i];b.Y[k]=PY[i];b.Z[k]=PZ[i]}const h=draw.hed;h.rp=en.rep;h.W=W;h.H=H;h.pb=b;h.pn=n}
   else if(big){const fc=VF.hfc;/* the visible points: same frame as above and the same welded-point table */if(fc&&fc.zb===draw.zb&&fc.rp===en.rep&&_pp[curV]&&fc.P.includes(hedE.P)){const h=draw.hed;h.rp=en.rep;h.W=W;h.H=H;h.pb=_pp[curV];h.pn=fc.pn}else{hugePts(hedE.P,en.rep,W,H);if(fc&&fc.zb===draw.zb){fc.rp=en.rep;fc.pn=draw.hed.pn}}VF.hp={rp:en.rep,b:_pp[curV],pn:draw.hed.pn,nv:hedE.P.PZ.length}}
+  else if(liteN>1&&drag&&!camMove){/* v245, no graphics card, mid-drag light picture: just the selected points */drag.lite=true;selPts.forEach(i=>{const v=en.out.v[i];if(!v||en.rep[i]!==i)return;const q=mulv(Ms,v),w=view(q[0]+so.pos[0],q[1]+so.pos[1],q[2]+so.pos[2]),s=scr(w);draw.pts.push({i,x:s[0],y:s[1],z:w[2]})})}
   else{const usedV=new Set(visF(so,en.out).flat().map(i=>en.rep[i]));en.out.v.forEach((v,i)=>{if(en.rep[i]!==i||!usedV.has(i))return;const q=mulv(Ms,v),w=view(q[0]+so.pos[0],q[1]+so.pos[1],q[2]+so.pos[2]),s=scr(w);draw.allPts.push({i,x:s[0],y:s[1],z:w[2]});if(vis(s[0],s[1],w[2]))draw.pts.push({i,x:s[0],y:s[1],z:w[2]})})}
   const swp=softWeights(so,en);
   if(big)hugeDots(g,acc,swp);
@@ -2711,7 +2722,7 @@ function draw(){
   if(sw3&&en3.out){g.save();for(const p of polys){if(p.oi!==sel)continue;const f=en3.out.f[p.fi];if(!f)continue;let t=0;f.forEach(i=>{t+=sw3.get(en3.rep[i])||0});t/=f.length;if(t<.02)continue;
    const cx=p.pts.reduce((a,q)=>a+q[0],0)/p.pts.length,cy=p.pts.reduce((a,q)=>a+q[1],0)/p.pts.length;if(!vis(cx,cy,p.z))continue;
    g.globalAlpha=.55;g.fillStyle=softHeat(t);g.beginPath();p.pts.forEach((q,i)=>i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]));g.closePath();g.fill()}g.restore()}}
- $('#stat').textContent=`${polys.length+heavyN} polys · ${useGPU?'GPU':'CPU'} render · graph: ${stats.ran} node(s) evaluated, ${stats.hit} cached`+(draw.hed?' · Big model: '+'the shaded body is drawn by the graphics card; points, edges and faces are picked from what is on screen':'')+(liteN>1?' · Turning the view: 1 face in '+liteN+' is drawn until you stop (no graphics card rendering)':'')+' · '+XF[xf]+(ortho?' · Orthographic':'')+(drag&&drag.zm?' · Zooming (middle mouse)':'')+(axisK===null?'':' on '+'XYZ'[axisK])+(sculptOn?' · Sculpt ('+sBrush+(sSub?', subtract':'')+(sSym?', X symmetry':'')+'): drag on the surface (Shift smooths, Ctrl reverses, [ ] change the radius, Alt+drag orbits)':jointOn?' · Joint tool: click empty space to add a joint under the selected one, click a joint to select it':paintOn?' · Paint: click or drag over faces (Shift erases, Ctrl+click picks the color)':kaOn&&knife?' · Knife Area: drag a straight line from edge to edge across the surface. Only the faces the line crosses are cut (nothing behind them), starting and stopping where the line does. Shift snaps the angle.':ceOn?' · Add loop edge: click a point, then another point on the same face to cut the face with a new edge between them. Edges keep chaining from the last point you clicked; right-click leaves the tool, Esc cancels the current start point.':odOn?' · '+(odFree?'Free Draw: drag on the object to draw a curve that follows its surface, with points placed exactly where you draw (no snapping)':'Object Draw: drag on the object to draw a curve that follows its surface (it snaps to points and edges)')+', click to add a corner, then right-click (or Enter) to cut it into the mesh. Backspace undoes the last stroke, Esc cancels, Alt+drag orbits':drawOn?' · World Draw on the '+(['YZ','XZ','XY'][dw?dw.k:dwPlane().k])+' plane: drag to draw a curve, click to add a corner, then right-click (or Enter) to close the shape. Backspace undoes the last stroke, Esc cancels, Alt+drag orbits':knife?' · Knife: drag a line across the object (Shift snaps the angle, Alt+drag orbits)':editMode?(sub==='loop'?' · Loop cut: hover an edge to preview the ring, click to insert it (tune cuts and position in the stack)':' · click or box-select '+(sub==='face'?'faces':sub==='edge'?'edges':'points')+' (Shift or Multi adds, Ctrl+A all, Esc clears, X/Y/Z lock an axis)'):'');stats={ran:0,hit:0};
+ $('#stat').textContent=`${polys.length+heavyN} polys · ${useGPU?'GPU':'CPU'} render · graph: ${stats.ran} node(s) evaluated, ${stats.hit} cached`+(draw.hed?' · Big model: '+'the shaded body is drawn by the graphics card; points, edges and faces are picked from what is on screen':'')+(liteN>1?' · While you turn or drag: 1 face in '+liteN+' is drawn until you stop (no graphics card rendering)':'')+' · '+XF[xf]+(ortho?' · Orthographic':'')+(drag&&drag.zm?' · Zooming (middle mouse)':'')+(axisK===null?'':' on '+'XYZ'[axisK])+(sculptOn?' · Sculpt ('+sBrush+(sSub?', subtract':'')+(sSym?', X symmetry':'')+'): drag on the surface (Shift smooths, Ctrl reverses, [ ] change the radius, Alt+drag orbits)':jointOn?' · Joint tool: click empty space to add a joint under the selected one, click a joint to select it':paintOn?' · Paint: click or drag over faces (Shift erases, Ctrl+click picks the color)':kaOn&&knife?' · Knife Area: drag a straight line from edge to edge across the surface. Only the faces the line crosses are cut (nothing behind them), starting and stopping where the line does. Shift snaps the angle.':ceOn?' · Add loop edge: click a point, then another point on the same face to cut the face with a new edge between them. Edges keep chaining from the last point you clicked; right-click leaves the tool, Esc cancels the current start point.':odOn?' · '+(odFree?'Free Draw: drag on the object to draw a curve that follows its surface, with points placed exactly where you draw (no snapping)':'Object Draw: drag on the object to draw a curve that follows its surface (it snaps to points and edges)')+', click to add a corner, then right-click (or Enter) to cut it into the mesh. Backspace undoes the last stroke, Esc cancels, Alt+drag orbits':drawOn?' · World Draw on the '+(['YZ','XZ','XY'][dw?dw.k:dwPlane().k])+' plane: drag to draw a curve, click to add a corner, then right-click (or Enter) to close the shape. Backspace undoes the last stroke, Esc cancels, Alt+drag orbits':knife?' · Knife: drag a line across the object (Shift snaps the angle, Alt+drag orbits)':editMode?(sub==='loop'?' · Loop cut: hover an edge to preview the ring, click to insert it (tune cuts and position in the stack)':' · click or box-select '+(sub==='face'?'faces':sub==='edge'?'edges':'points')+' (Shift or Multi adds, Ctrl+A all, Esc clears, X/Y/Z lock an axis)'):'');stats={ran:0,hit:0};
  if(fhOn&&objs[sel]){const o=objs[sel];let L=[];try{L=holeLoops(evaluate(o))}catch(_){}const m=evaluate(o);
   draw.fh=L.map(loop=>({loop,pts:loop.map(i=>{const w=odW(o,m.v[i]),v=view(w[0],w[1],w[2]);return(!ortho&&v[2]+dist<.05)?null:scr(v)})}));
   g.save();draw.fh.forEach((h,i)=>{const P=h.pts;if(P.some(q=>!q))return;g.beginPath();P.forEach((q,k)=>k?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]));g.closePath();
@@ -2735,6 +2746,7 @@ function draw(){
    if(bigE)draw.hed.en=en2;else visF(so,en2.out).forEach(f=>f.forEach((a,k)=>{const ra=rp[a],rb=rp[f[(k+1)%f.length]];if(ra===rb||ra<0||rb<0)return;const kk=ek(ra,rb);if(seen.has(kk))return;seen.add(kk);
     const A=P[ra],B=P[rb],en={k:kk,a:Math.min(ra,rb),b:Math.max(ra,rb),ra,rb,x1:A[0],y1:A[1],x2:B[0],y2:B[1],z:(A[2]+B[2])/2,z1:A[2],z2:B[2]};EA.push(en);if(vis((A[0]+B[0])/2,(A[1]+B[1])/2,(A[2]+B[2])/2))E.push(en)}));
    draw.edges=E;draw.edgesAll=EA;
+   if(loopOn&&sub==='edge'&&bigE){const LI=loopIds(en2);if(LI&&LI.big)loopsDrawBig(g,acc,LI,hedE.P)}
    if(loopOn&&sub==='edge'&&!bigE){const LI=loopIds(en2);if(LI){
      /* with the smooth preview on, every edge is drawn as a curve along the smooth surface (and clicked there) */
      const pc=so.preview?prevMesh(so,evaluate(so)):null,useC=pc&&pc.base===en2.out,PJ=new Map(),pj=i=>{let q=PJ.get(i);if(!q){const v=pc.v[i],w=mulv(Ms,v),vw=view(w[0]+so.pos[0],w[1]+so.pos[1],w[2]+so.pos[2]);q=scr(vw);PJ.set(i,q)}return q};
@@ -2745,7 +2757,7 @@ function draw(){
      {const dn=new Set();g.fillStyle='rgba(255,255,255,.9)';g.beginPath();for(const e of E)for(const[v,x,y]of[[e.ra,e.x1,e.y1],[e.rb,e.x2,e.y2]]){if(dn.has(v))continue;dn.add(v);g.moveTo(x+2.2,y);g.arc(x,y,2.2,0,TAU)}g.fill()}
      if(selEdges.size){g.strokeStyle=acc;g.lineWidth=4;g.beginPath();for(const e of E)if(selEdges.has(e.k))path(e);g.stroke()}
      if(loopHov!=null){const LS=LI.loops[loopHov]||[],S2=new Set(LS);g.strokeStyle='#fff';g.lineWidth=4;g.beginPath();for(const e of E)if(S2.has(e.k))path(e);g.stroke()}g.restore()}}
-   if(bigE&&sub==='edge'&&selPts.size&&selEdges.size){let c=0;g.strokeStyle=acc;g.lineWidth=3.5;g.beginPath();const PX=hedE.P.PX,PY=hedE.P.PY;for(const k of selEdges){if(++c>20000)break;const[a,b]=k.split('_');g.moveTo(PX[a],PY[a]);g.lineTo(PX[b],PY[b])}g.stroke()}
+   if(bigE&&sub==='edge'&&selPts.size&&selEdges.size&&!loopOn){/* v245: only the selected edges that can be seen, as on small models (middle of the edge against the hidden-surface buffer) */g.strokeStyle=acc;g.lineWidth=3.5;g.beginPath();const PX=hedE.P.PX,PY=hedE.P.PY,PZ=hedE.P.PZ;for(const k of selEdges){const q=k.indexOf('_'),a=+k.slice(0,q),b=+k.slice(q+1);if(!vis((PX[a]+PX[b])/2,(PY[a]+PY[b])/2,(PZ[a]+PZ[b])/2))continue;g.moveTo(PX[a],PY[a]);g.lineTo(PX[b],PY[b])}g.stroke()}
    if(!loopOn)for(const e of E){const sl=sub==='edge'&&selPts.size&&selEdges.has(e.k);if(!sl)continue;
     g.strokeStyle=acc;g.lineWidth=3.5;g.beginPath();g.moveTo(e.x1,e.y1);g.lineTo(e.x2,e.y2);g.stroke()}
    /* loop cut preview: a straight yellow line through the middle of each ring edge, drawn where the cut will go */
@@ -3327,9 +3339,10 @@ function connectEdges(m,pairs){
   F.splice(best,1,p1,p2);src.splice(best,1,src[best],src[best]);done++}
  return done?{v:V,f:F,src}:m}
 const ceCanon=new WeakMap();
-function ceInfo(m){let c=ceCanon.get(m);if(!c){const cmap=new Map(),canon=m.v.map((v,i)=>{const k=pkey(v);if(!cmap.has(k))cmap.set(k,i);return cmap.get(k)});const vf=new Map();m.f.forEach((f,fi)=>f.forEach(i=>{const k=canon[i];let l=vf.get(k);if(!l)vf.set(k,l=[]);if(l[l.length-1]!==fi)l.push(fi)}));c={canon,vf};ceCanon.set(m,c)}return c}
+function ceInfo(m){let c=ceCanon.get(m);if(!c&&m.f.length>=HEAVY_DRAW){/* v245: big mesh */const T=canonCSR(m);c={canon:T.rep,big:true,vf:{get:k=>{if(!(k>=0))return undefined;const l=[];for(let q=T.start[k];q<T.start[k+1];q++){const fi=T.list[q];if(l[l.length-1]!==fi)l.push(fi)}return l}}};ceCanon.set(m,c)}if(!c){const cmap=new Map(),canon=m.v.map((v,i)=>{const k=pkey(v);if(!cmap.has(k))cmap.set(k,i);return cmap.get(k)});const vf=new Map();m.f.forEach((f,fi)=>f.forEach(i=>{const k=canon[i];let l=vf.get(k);if(!l)vf.set(k,l=[]);if(l[l.length-1]!==fi)l.push(fi)}));c={canon,vf};ceCanon.set(m,c)}return c}
 /* the point nearest the cursor: any visible point for the first click; for the second click only the points that share a face with the first one (and are not already joined to it by an edge of that face) */
 function ceFind(x,y,oi,allowed){const o=objs[oi],m=evaluate(o),I=ceInfo(m),R=allowed?20:14,seen=new Set(),c=[];
+ if(I.big&&draw.heavy&&draw.heavy.includes(oi))return ceFindBig(x,y,oi,allowed,o,m,I,R);
  m.v.forEach((v,i)=>{const k=I.canon[i];if(seen.has(k))return;seen.add(k);if(allowed&&!allowed.has(k))return;const s=w2s(odW(o,v)),d=Math.hypot(s[0]-x,s[1]-y);if(d<=R)c.push({k,i,d,s})});
  c.sort((a,b)=>a.d-b.d);
  if(allowed)return c.length?c[0]:null;
@@ -3337,6 +3350,16 @@ function ceFind(x,y,oi,allowed){const o=objs[oi],m=evaluate(o),I=ceInfo(m),R=all
  /* a point is visible when the nearest surface seen just beside it (a pixel or two away, never exactly on the corner) is at its depth */
  const dz=w=>{const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch),x=w[0]-tgt[0],y=w[1]-tgt[1],z=w[2]-tgt[2];return y*sp+(-x*sy+z*cy)*cp},dt=tol*15,N=[[2,0],[-2,0],[0,2],[0,-2],[1.5,1.5],[-1.5,1.5],[1.5,-1.5],[-1.5,-1.5]];
  for(const q of c){const zq=dz(odW(o,m.v[q.i]));let zn=1e18;for(const d of N){const h=odPick(q.s[0]+d[0],q.s[1]+d[1],oi);if(h){const z=dz(odW(o,h.P));if(z<zn)zn=z}}if(zn<1e17&&Math.abs(zn-zq)<=dt)return q}
+ return null}
+/* v245: the same search on a big model drawn by the card: points near the cursor are found from the flat projected arrays (then measured exactly as above), and the eight visibility probes of all candidates go through one pass of heavyHitMany instead of one ray pass each */
+const _ceTol=new WeakMap();
+function ceFindBig(x,y,oi,allowed,o,m,I,R){const P=projMeshC(o,m),PX=P.PX,PY=P.PY,rp=I.canon,nv=m.v.length,R2=(R+.5)*(R+.5),c=[];
+ for(let i=0;i<nv;i++){if(rp[i]!==i)continue;const dx=PX[i]-x,dy=PY[i]-y;if(!(dx*dx+dy*dy<=R2))continue;if(allowed&&!allowed.has(i))continue;const s=w2s(odW(o,m.v[i])),d=Math.hypot(s[0]-x,s[1]-y);if(d<=R)c.push({k:i,i,d,s})}
+ c.sort((a,b)=>a.d-b.d);if(allowed)return c.length?c[0]:null;if(!c.length)return null;
+ let tol=_ceTol.get(m);if(tol===undefined){let mn=[1e9,1e9,1e9],mx=[-1e9,-1e9,-1e9];const V=m.v;for(let i=0;i<nv;i++){const v=V[i];for(let q=0;q<3;q++){if(v[q]<mn[q])mn[q]=v[q];if(v[q]>mx[q])mx[q]=v[q]}}tol=2e-3*Math.hypot(mx[0]-mn[0],mx[1]-mn[1],mx[2]-mn[2])+1e-6;_ceTol.set(m,tol)}
+ const dz=w=>{const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch),x=w[0]-tgt[0],y=w[1]-tgt[1],z=w[2]-tgt[2];return y*sp+(-x*sy+z*cy)*cp},dt=tol*15,N=[[2,0],[-2,0],[0,2],[0,-2],[1.5,1.5],[-1.5,1.5],[1.5,-1.5],[-1.5,-1.5]];
+ for(let a=0;a<c.length;a+=6){const part=c.slice(a,a+6),pts=[];for(const q of part)for(const d of N)pts.push({x:q.s[0]+d[0],y:q.s[1]+d[1]});const H=heavyHitMany(pts,oi);
+  for(let j=0;j<part.length;j++){const q=part[j],zq=dz(odW(o,m.v[q.i]));let zn=1e18;for(let e=0;e<8;e++){const h=H[j*8+e];if(h&&h.fi>=0){const z=dz(odW(o,h.P));if(z<zn)zn=z}}if(zn<1e17&&Math.abs(zn-zq)<=dt)return q}}
  return null}
 function ceAllowed(m,k){const I=ceInfo(m),set=new Set();(I.vf.get(k)||[]).forEach(fi=>{const f=m.f[fi],L=f.length;if(L<4)return;const ka=f.findIndex(i=>I.canon[i]===k);if(ka<0)return;for(let j=0;j<L;j++){const dj=Math.abs(j-ka);if(dj===0||dj===1||dj===L-1)continue;set.add(I.canon[f[j]])}});set.delete(k);return set}
 function ceHover(e){const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;let c=null,oi=-1;
@@ -3442,7 +3465,11 @@ function polyHitsRect(pts,x0,y0,x1,y1){for(const q of pts)if(q[0]>=x0&&q[0]<=x1&
  return inPoly(x0,y0,pts)}
 /* Object mode box: every visible object with a polygon (or its centre) inside the box is selected */
 function objBoxSelect(b){const x0=Math.min(b.x0,b.x1),x1=Math.max(b.x0,b.x1),y0=Math.min(b.y0,b.y1),y1=Math.max(b.y0,b.y1),hit=new Set(),inR=q=>q[0]>=x0&&q[0]<=x1&&q[1]>=y0&&q[1]<=y1;
- (draw.polys||[]).forEach(p=>{if(hit.has(p.oi))return;if(p.pts.some(inR))hit.add(p.oi)});(draw.centers||[]).forEach((c,i)=>{if(c&&inR(c)&&objs[i]&&!objs[i].hid)hit.add(i)});
+ (draw.polys||[]).forEach(p=>{if(hit.has(p.oi))return;if(p.pts.some(inR))hit.add(p.oi)});
+ /* v245: big models drawn by the card have no polygons in draw.polys: the same test (a corner of any drawn face inside the box) from the projected points */
+ (draw.heavy||[]).forEach(oi=>{const o=objs[oi];if(hit.has(oi)||!o||o.hid)return;const m=evaluate(o),P=projMeshC(o,m),PX=P.PX,PY=P.PY,F=m.f,HF=o.hf&&hasKeys(o.hf)?o.hf:null;
+  for(let fi=0;fi<F.length;fi++){if(HF&&HF[fi])continue;const f=F[fi];let any=false,cut=false;for(let k=0;k<f.length;k++){const x=PX[f[k]],y=PY[f[k]];if(x!==x){cut=true;break}if(x>=x0&&x<=x1&&y>=y0&&y<=y1)any=true}if(any&&!cut){hit.add(oi);break}}});
+ (draw.centers||[]).forEach((c,i)=>{if(c&&inR(c)&&objs[i]&&!objs[i].hid)hit.add(i)});
  const H=[...hit].filter(i=>objs[i]&&!objs[i].hid),cur=new Set([...osel]);if(objs[sel])cur.add(objs[sel]);
  if(b.sub)H.forEach(i=>cur.delete(objs[i]));else{if(!b.sh)cur.clear();H.forEach(i=>cur.add(objs[i]))}
  const L=objs.filter(o=>cur.has(o));camSel=-1;osel.clear();if(!L.length){sel=-1}else{sel=objs.indexOf(L[0]);L.slice(1).forEach(o=>osel.add(o))}selPts.clear();
@@ -3557,7 +3584,39 @@ function syncEdges(){selPts.clear();selEdges.forEach(k=>{const[a,b]=k.split('_')
    (Shift adds, Ctrl removes), Delete removes the selected loops (the quads on both sides join, so it stays all quads), the gizmo moves/rotates/scales them,
    Slide drags them along the surface between their neighbouring loops, Spread spaces the selected loops evenly. ---- */
 let loopOn=false,loopHov=null,slideOn=false;const _lp=new WeakMap();
-function loopIds(en){if(!en||!en.out||!en.rep)return null;let c=_lp.get(en.out);if(c&&c.rp===en.rep)return c;const{eF}=edgeGraph(en),id=new Map(),loops=[];
+/* v245: Loops on a big mesh. The same rules as edgeLoop/loopIds below (same edge order, same neighbour order, same arithmetic), worked on flat number arrays so 180,000 faces take a few hundredths of a second instead of failing.
+   loopTopo: the edge table of a face list, kept per face list (m.f) and welded-point table; loopIdsBig: the loop of every edge, kept per finished mesh (points matter where 3 or 5 lines meet), as loopIds is. */
+const _lpT=new WeakMap();
+function loopTopo(F,rp,nv){let T=_lpT.get(F);if(T&&T.rp===rp&&T.nv===nv)return T;const idx=new Map(),ea=[],eb=[],f0=[],f1=[],fn=[],more=new Map();
+ for(let fi=0;fi<F.length;fi++){const f=F[fi],L=f.length;for(let k=0;k<L;k++){const ra=rp[f[k]],rb=rp[f[k+1===L?0:k+1]];if(ra===rb||ra<0||rb<0)continue;const key=ra<rb?ra*nv+rb:rb*nv+ra;let e=idx.get(key);
+   if(e===undefined){e=ea.length;idx.set(key,e);ea.push(ra<rb?ra:rb);eb.push(ra<rb?rb:ra);f0.push(fi);f1.push(-1);fn.push(1)}
+   else if(f0[e]!==fi&&f1[e]!==fi){if(fn[e]===1)f1[e]=fi;else{let x=more.get(e);if(!x){x=[];more.set(e,x)}if(x.indexOf(fi)<0)x.push(fi);else continue}fn[e]++}}}
+ const ne=ea.length,deg=new Int32Array(nv+1);for(let e=0;e<ne;e++){deg[ea[e]+1]++;deg[eb[e]+1]++}for(let i=0;i<nv;i++)deg[i+1]+=deg[i];const pos=deg.slice(0,nv),nb=new Int32Array(ne*2),nbe=new Int32Array(ne*2);
+ for(let e=0;e<ne;e++){const a=ea[e],b=eb[e];nb[pos[a]]=b;nbe[pos[a]++]=e;nb[pos[b]]=a;nbe[pos[b]++]=e}
+ T={rp,nv,ne,idx,ea:Int32Array.from(ea),eb:Int32Array.from(eb),f0:Int32Array.from(f0),f1:Int32Array.from(f1),fn:Int32Array.from(fn),more,start:deg,nb,nbe};_lpT.set(F,T);return T}
+function loopIdsBig(en){const m=en.out,V=m.v,rp=en.rep,nv=V.length,T=loopTopo(m.f,rp,nv),ne=T.ne,ea=T.ea,eb=T.eb,f0=T.f0,f1=T.f1,fn=T.fn,more=T.more,st=T.start,nb=T.nb,nbe=T.nbe,id=new Int32Array(ne).fill(-1),mark=new Int32Array(ne),C35=Math.cos(35*Math.PI/180);
+ const eOf=(q,c)=>{for(let j=st[q];j<st[q+1];j++)if(nb[j]===c)return nbe[j];return -1};
+ const share=(x,y)=>{const a0=f0[x],a1=f1[x],b0=f0[y],b1=f1[y];if(a0===b0||(b1>=0&&a0===b1)||(a1>=0&&(a1===b0||a1===b1)))return true;if(fn[x]>2||fn[y]>2){const A=[a0,a1,...(more.get(x)||[])],B=[b0,b1,...(more.get(y)||[])];return A.some(v=>v>=0&&B.indexOf(v)>=0)}return false};
+ const dirOf=(p,q)=>{const P=V[p],Q=V[q];if(!P||!Q)return null;const d0=Q[0]-P[0],d1=Q[1]-P[1],d2=Q[2]-P[2],l=Math.hypot(d0,d1,d2)||1;return[d0/l,d1/l,d2/l]};
+ /* kind 0: along a border (only border edges); kind 1: at a 3- or 5-line point (only two-faced edges that share no face with the incoming one) */
+ const straightest=(p,q,kind,ein)=>{const d=dirOf(p,q);if(!d)return -1;let best=-1,bd=C35;for(let j=st[q];j<st[q+1];j++){const c=nb[j];if(c===p)continue;const e2=nbe[j];if(kind===0){if(fn[e2]!==1)continue}else if(fn[e2]!==2||share(e2,ein))continue;const e=dirOf(q,c);if(!e)continue;const t=d[0]*e[0]+d[1]*e[1]+d[2]*e[2];if(t>bd){bd=t;best=c}}return best};
+ let stamp=0,out;const walk=(p,q)=>{let ein=eOf(p,q);const border=fn[ein]===1;for(let guard=0;guard<5000;guard++){const n=st[q+1]-st[q];if(!n)break;let nxt=-1;
+   if(border)nxt=straightest(p,q,0,ein);else if(n===4){for(let j=st[q];j<st[q+1];j++){const c=nb[j];if(c===p)continue;if(!share(nbe[j],ein))nxt=c}}else nxt=straightest(p,q,1,ein);
+   if(nxt<0)break;const e2=eOf(q,nxt);if(mark[e2]===stamp)break;mark[e2]=stamp;out.push(e2);p=q;q=nxt;ein=e2}};
+ const lst=new Int32Array(ne+1),led=new Int32Array(ne);let nl=0,w=0;
+ for(let e=0;e<ne;e++){if(id[e]>=0)continue;stamp++;out=[e];mark[e]=stamp;walk(ea[e],eb[e]);walk(eb[e],ea[e]);lst[nl]=w;for(const q of out)if(id[q]<0){id[q]=nl;led[w++]=q}nl++}lst[nl]=w;
+ const eIdx=k=>{const q=k.indexOf('_'),a=+k.slice(0,q),b=+k.slice(q+1),e=T.idx.get(a<b?a*nv+b:b*nv+a);return e===undefined?-1:e};
+ /* loops[i] as the list of edge names, made when asked (the small-model drawing code uses it when such a mesh is drawn the old way) */
+ const loops=new Proxy({length:nl},{get:(t,p)=>{if(p==='length')return nl;if(typeof p!=='string'||!/^\d+$/.test(p)||+p>=nl)return undefined;const a=[];for(let j=lst[+p];j<lst[+p+1];j++){const e=led[j];a.push(ea[e]+'_'+eb[e])}return a}});
+ return{rp,big:{T,id,nl,lst,led,eIdx},id:{get:k=>{const e=eIdx(k);return e<0?undefined:id[e]}},loops}}
+/* the coloured loops of a big model: per loop one line path of its visible edges (same colours, widths and visibility test as the small-model code), one dot per visible loop point, the selected loops and the loop under the mouse on top */
+function loopsDrawBig(g,acc,LI,P){const B=LI.big,T=B.T,ea=T.ea,eb=T.eb,PX=P.PX,PY=P.PY,PZ=P.PZ,ne=T.ne,seen=new Uint8Array(ne),dot=new Uint8Array(PZ.length),dl=[];
+ g.save();g.lineWidth=2;for(let li=0;li<B.nl;li++){let open=false;for(let j=B.lst[li];j<B.lst[li+1];j++){const e=B.led[j],a=ea[e],b=eb[e];if(!vis((PX[a]+PX[b])/2,(PY[a]+PY[b])/2,(PZ[a]+PZ[b])/2))continue;seen[e]=1;if(!open){g.beginPath();open=true}g.moveTo(PX[a],PY[a]);g.lineTo(PX[b],PY[b]);if(!dot[a]){dot[a]=1;dl.push(a)}if(!dot[b]){dot[b]=1;dl.push(b)}}
+  if(open){g.strokeStyle='hsl('+((li*137.5)%360)+',75%,62%)';g.stroke()}}
+ g.fillStyle='rgba(255,255,255,.9)';g.beginPath();for(const v of dl){const x=PX[v],y=PY[v];g.moveTo(x+2.2,y);g.arc(x,y,2.2,0,TAU)}g.fill();
+ if(selEdges.size){g.strokeStyle=acc;g.lineWidth=4;g.beginPath();for(const k of selEdges){const e=B.eIdx(k);if(e<0||!seen[e])continue;g.moveTo(PX[ea[e]],PY[ea[e]]);g.lineTo(PX[eb[e]],PY[eb[e]])}g.stroke()}
+ if(loopHov!=null&&loopHov>=0&&loopHov<B.nl){g.strokeStyle='#fff';g.lineWidth=4;g.beginPath();for(let j=B.lst[loopHov];j<B.lst[loopHov+1];j++){const e=B.led[j];if(!seen[e])continue;g.moveTo(PX[ea[e]],PY[ea[e]]);g.lineTo(PX[eb[e]],PY[eb[e]])}g.stroke()}g.restore()}
+function loopIds(en){if(!en||!en.out||!en.rep)return null;let c=_lp.get(en.out);if(c&&c.rp===en.rep)return c;if(en.out.f.length>=HEAVY_DRAW){c=loopIdsBig(en);_lp.set(en.out,c);return c}const{eF}=edgeGraph(en),id=new Map(),loops=[];
  for(const k of eF.keys()){if(id.has(k))continue;const[a,b]=k.split('_').map(Number);const L=edgeLoop(en,a,b),n=loops.length;let mine=[];L.forEach(q=>{if(!id.has(q)){id.set(q,n);mine.push(q)}});loops.push(mine)}
  c={rp:en.rep,id,loops};_lp.set(en.out,c);return c}
 function loopsOff(){if(!loopOn)return;loopOn=false;slideOn=false;loopHov=null;all();syncShelf();toast('Loops off: the model\'s own lines are shown again')}
@@ -3777,7 +3836,29 @@ function resetEdits(){const o=objs[sel],en=editNode(o);if(!en)return;en.off={};d
 let frontOnly=false;const BACKSIGN=1;
 /* Which polygons are wound the wrong way round? Some shapes (the sides of a cube, a trapezoid) are built from pieces wound opposite to their neighbours, which would make a back-face test hide the wrong polygons. Neighbouring polygons are brought into agreement across every shared edge, then each connected piece is turned so its normals point away from its middle. Returns a flag per polygon (1 = flip), cached per mesh. */
 const _flipC=new WeakMap();
-function faceFlips(m){let r=_flipC.get(m);if(r)return r;const c=canonOf(m),F=m.f,n=F.length;r=new Uint8Array(n);
+/* v245: the same procedure and the same order of work as before (kept below as faceFlipsOld for checking), on flat number arrays.
+   flipTopo: which faces meet at each edge, the pieces of the mesh and how each face is wound against the first face of its piece. It depends only on the face lists and the welded-point table, so it is kept per face-list array (m.f) and reused while that array and the table (weldRep) are the same objects: moving points keeps both. Only the inside/outside test of each piece, which needs the point positions, is redone per mesh (and kept per mesh in _flipC as before). */
+const _flipT=new WeakMap();
+function flipTopo(F,c){let T=_flipT.get(F);if(T&&T.c===c)return T;const n=F.length,fo=new Int32Array(n+1);for(let i=0;i<n;i++)fo[i+1]=fo[i]+F[i].length;const nh=fo[n];let cap=16;while(cap<nh)cap<<=1;const mask=cap-1,
+  ka=new Int32Array(cap).fill(-1),kb=new Int32Array(cap),cnt=new Int32Array(cap),e0=new Int32Array(cap),e1=new Int32Array(cap),slot=new Int32Array(nh).fill(-1);
+ for(let i=0;i<n;i++){const f=F[i],L=f.length;for(let k=0;k<L;k++){let a=c[f[k]],b=c[f[k+1===L?0:k+1]];if(a===b||a<0||b<0)continue;if(a>b){const t=a;a=b;b=t}let h=(Math.imul(a,73856093)^Math.imul(b,19349663))&mask;
+   for(;;){if(ka[h]<0){ka[h]=a;kb[h]=b;break}if(ka[h]===a&&kb[h]===b)break;h=(h+1)&mask}if(cnt[h]===0)e0[h]=i;else if(cnt[h]===1)e1[h]=i;cnt[h]++;slot[fo[i]+k]=h}}
+ const dirOf=(i,x,y)=>{const f=F[i],L=f.length;for(let k=0;k<L;k++){const a=c[f[k]],b=c[f[k+1===L?0:k+1]];if(a===x&&b===y)return 1;if(a===y&&b===x)return 0}return -1};
+ const r=new Uint8Array(n),seen=new Uint8Array(n),ord=new Int32Array(n),cs=[0],st=new Int32Array(n);let w=0;
+ for(let s0=0;s0<n;s0++){if(seen[s0])continue;let sp=0;st[sp++]=s0;ord[w++]=s0;seen[s0]=1;
+  while(sp){const i=st[--sp],f=F[i],L=f.length,o=fo[i];for(let k=0;k<L;k++){const h=slot[o+k];if(h<0||cnt[h]!==2)continue;const j=e0[h]===i?e1[h]:e0[h];if(seen[j])continue;const x=c[f[k]],y=c[f[k+1===L?0:k+1]];
+    const eff=dirOf(i,x,y)^r[i],dj=dirOf(j,x,y);if(dj<0)continue;r[j]=dj^(1-eff);seen[j]=1;ord[w++]=j;st[sp++]=j}}
+  cs.push(w)}
+ T={c,r,ord,cs};_flipT.set(F,T);return T}
+function faceFlips(m){let r=_flipC.get(m);if(r)return r;const c=canonOf(m),F=m.f,V=m.v,T=flipTopo(F,c),ord=T.ord,cs=T.cs;r=T.r.slice();
+ for(let q=0;q+1<cs.length;q++){const a=cs[q],b=cs[q+1];
+  /* turn the whole piece so that its normals point away from its middle */
+  let m0=0,m1=0,m2=0,cnt=0;for(let j=a;j<b;j++){const f=F[ord[j]];for(let k=0;k<f.length;k++){const p=V[f[k]];m0+=p[0];m1+=p[1];m2+=p[2];cnt++}}m0/=cnt;m1/=cnt;m2/=cnt;
+  let sum=0;for(let j=a;j<b;j++){const i=ord[j],f=F[i],L=f.length;let nx=0,ny=0,nz=0,cx=0,cy=0,cz=0;for(let k=0;k<L;k++){const u=V[f[k]],w=V[f[(k+1)%L]];nx+=(u[1]-w[1])*(u[2]+w[2]);ny+=(u[2]-w[2])*(u[0]+w[0]);nz+=(u[0]-w[0])*(u[1]+w[1]);cx+=u[0];cy+=u[1];cz+=u[2]}
+   const d=nx*(cx/L-m0)+ny*(cy/L-m1)+nz*(cz/L-m2);sum+=r[i]?-d:d}
+  if(sum<0)for(let j=a;j<b;j++)r[ord[j]]^=1}
+ _flipC.set(m,r);return r}
+function faceFlipsOld(m){let r;const c=canonOf(m),F=m.f,n=F.length;r=new Uint8Array(n);
  const E=new Map(),eK=(a,b)=>a<b?a*4194304+b:b*4194304+a;
  for(let i=0;i<n;i++){const f=F[i],L=f.length;for(let k=0;k<L;k++){const a=c[f[k]],b=c[f[(k+1)%L]];if(a===b||a<0||b<0)continue;const q=eK(a,b);let e=E.get(q);if(!e){e=[];E.set(q,e)}e.push(i)}}
  const dirOf=(i,x,y)=>{const f=F[i],L=f.length;for(let k=0;k<L;k++){const a=c[f[k]],b=c[f[(k+1)%L]];if(a===x&&b===y)return 1;if(a===y&&b===x)return 0}return -1};
@@ -3790,7 +3871,7 @@ function faceFlips(m){let r=_flipC.get(m);if(r)return r;const c=canonOf(m),F=m.f
   let sum=0;comp.forEach(i=>{const f=F[i],L=f.length;let nx=0,ny=0,nz=0,cx=0,cy=0,cz=0;for(let k=0;k<L;k++){const u=m.v[f[k]],w=m.v[f[(k+1)%L]];nx+=(u[1]-w[1])*(u[2]+w[2]);ny+=(u[2]-w[2])*(u[0]+w[0]);nz+=(u[0]-w[0])*(u[1]+w[1]);cx+=u[0];cy+=u[1];cz+=u[2]}
    const d=nx*(cx/L-mid[0])+ny*(cy/L-mid[1])+nz*(cz/L-mid[2]);sum+=r[i]?-d:d});
   if(sum<0)comp.forEach(i=>r[i]^=1)}
- _flipC.set(m,r);return r}
+ return r}
 function pruneFront(){if(!frontOnly||!editMode)return;
  if(sub==='pt'){const v=draw.hed&&draw.hed.pb?hugeVisSet():new Set((draw.pts||[]).map(p=>p.i));[...selPts].forEach(i=>{if(!v.has(i))selPts.delete(i)})}
  else if(sub==='face'&&draw.hed){}
@@ -4091,8 +4172,8 @@ function commit(){softCache=null;const s=snap();if(s!==lastSnap){undoSt.push(las
 function updateFname(){const e=document.getElementById('fname'),n=curFile.name||'Untitled',dirty=!!curFile.name&&lastSnap!==curFile.saved;
  if(e){e.textContent=n;e.classList.toggle('dirty',dirty);e.title=(curFile.name?'This project is saved as '+curFile.name:'Not saved yet. Use Save As to name the file.')+(dirty?' (changes since the last save)':'')}
  document.title=n+(dirty?' *':'')+' - NOVA 3D'}
-function undo(){commit();if(!undoSt.length){toast('Nothing to undo');return}redoSt.push(lastSnap);redoSel.push(selState());lastSnap=undoSt.pop();const st=undoSel.pop();drawHold=true;try{restore(lastSnap);applySel(st)}finally{drawHold=false}draw()}
-function redo(){commit();if(!redoSt.length){toast('Nothing to redo');return}undoSt.push(lastSnap);undoSel.push(selState());lastSnap=redoSt.pop();const st=redoSel.pop();drawHold=true;try{restore(lastSnap);applySel(st)}finally{drawHold=false}draw()}
+function undo(){commit();if(!undoSt.length){toast('Nothing to undo');return}redoSt.push(lastSnap);redoSel.push(selState());lastSnap=undoSt.pop();const st=undoSel.pop();drawHold=true;try{restore(lastSnap);applySel(st)}finally{drawHold=false}drawSeenFirst()}
+function redo(){commit();if(!redoSt.length){toast('Nothing to redo');return}undoSt.push(lastSnap);undoSel.push(selState());lastSnap=redoSt.pop();const st=redoSel.pop();drawHold=true;try{restore(lastSnap);applySel(st)}finally{drawHold=false}drawSeenFirst()}
 function toast(m,ms){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(toast.h);toast.h=setTimeout(()=>{t.hidden=true},ms||(m.length>120?7000:2600))}
 function openScene(){$('#dtx').value=snap(true);$('#dlg').hidden=false;$('#ddl').hidden=true;
  try{claude.use('downloads').then(d=>{$('#ddl').hidden=!d}).catch(()=>{})}catch(_){}}
@@ -4110,7 +4191,38 @@ function rotoUnpack(text){VW.forEach((w,i)=>{const R2=rotoOf(i);['front','side',
  let o;try{o=JSON.parse(m[1])}catch(_){return}
  Object.keys(o).forEach(pl=>{if(!RAX[pl]||!o[pl]||!o[pl].d)return;const r=o[pl],im=new Image();
   im.onload=()=>{const c=document.createElement('canvas');c.width=im.naturalWidth;c.height=im.naturalHeight;c.getContext('2d').drawImage(im,0,0);const nr={img:c,iw:c.width,ih:c.height,name:r.name||'image',w:r.w,ox:r.ox,oy:r.oy,op:r.op,vis:r.vis!==false,_d:r.d},hd=Array.isArray(r.hide)?r.hide:[];VW.forEach((w,i)=>{rotoOf(i)[pl]=hd.includes(i)?false:nr});rotoSync();draw()};im.src=r.d})}
-function projectText(){return buildObj(worldMeshes(),true,true)[0]}
+/* v245: the project text, piece by piece, with nothing rebuilt that did not change. The result is byte for byte what buildObj(worldMeshes(),true,true)[0] gives (projectTextOld, kept for checking).
+   - the scene line: the small undo snapshot (snap(), big meshes as {"$M":n} pointers) with each pointer replaced by the JSON text of its mesh. That text is kept per stored mesh object (_mjs); stored meshes are never changed after they are made (the undo system relies on the same rule), so the entry never goes stale and is freed with the mesh.
+   - the v and f lines of each visible object: kept in blocks of SAVE_CH per face list (_objTx, keyed by the mesh's face-list array). A block is reused only if the numbers it was written from are all equal to the numbers now (world-space coordinates for v lines, point numbers for f lines): compared value by value, so a moved point, a moved object or an edit rewrites just the blocks it touches.
+   projectGen yields between blocks: projectText() runs it straight through (Save), projectTextIdle() gives the window back every few milliseconds (auto save). All data is read at the first step or from values that later edits never change in place, so edits made while the slices run do not mix into the text. */
+function projectTextOld(){return buildObj(worldMeshes(),true,true)[0]}
+const _mjs=new WeakMap(),_objTx=new WeakMap(),SAVE_CH=4096;
+function* meshJsonGen(m){const parts=['{'];let first=true;for(const k of Object.keys(m)){const val=m[k];if(val===undefined||typeof val==='function'||typeof val==='symbol')continue;parts.push((first?'':',')+JSON.stringify(k)+':');first=false;
+  if(Array.isArray(val)&&val.length>2*SAVE_CH){parts.push('[');for(let a=0;a<val.length;a+=SAVE_CH){const t=JSON.stringify(val.slice(a,a+SAVE_CH));parts.push((a?',':'')+t.slice(1,-1));yield}parts.push(']')}else{parts.push(JSON.stringify(val));yield}}
+ parts.push('}');const t=parts.join('');_mjs.set(m,t);return t}
+function* projectGen(){const s0=snap(),need=[];s0.replace(/\{"\$M":(\d+)\}/g,(_,id)=>{const m=MREG.get(+id);if(m&&!_mjs.has(m)&&need.indexOf(m)<0)need.push(m);return''});
+ /* everything that describes the scene is read now, before the first pause */
+ const roto=rotoPack(),L=objs.filter(o=>!o.hid).map(o=>({m:evaluate(o),M:mulM(rotMat(o.rot),diag(o.sc||[1,1,1])),pos:o.pos.slice(),name:(o.name||'Object').replace(/\s+/g,'_')})),wj=new Map();
+ s0.replace(/\{"\$W":(\d+)\}/g,(_,id)=>{if(!wj.has(id))wj.set(id,JSON.stringify(swPack(WREG.get(+id))));return''});yield;
+ for(const m of need)yield* meshJsonGen(m);
+ const full=s0.replace(/\{"\$([MW])":(\d+)\}/g,(all,t,id)=>t==='M'?_mjs.get(MREG.get(+id)):wj.get(id)),P=['# Exported from NOVA 3D\n','#PROTOXSI '+full+'\n'+roto],r=v=>+v.toFixed(6);yield;let base=1;
+ for(const it of L){const m=it.m,V=m.v,F=m.f,nv=V.length,nf=F.length,used=new Uint8Array(nv),map=new Int32Array(nv).fill(-1),M=it.M,px=it.pos[0],py=it.pos[1],pz=it.pos[2];if(!nf)continue;
+  for(let i=0;i<nf;i++){const f=F[i];for(let k=0;k<f.length;k++)used[f[k]]=1}const ul=[];for(let i=0;i<nv;i++)if(used[i]){map[i]=ul.length;ul.push(i)}
+  let c=_objTx.get(F);if(!c){c={v:[],f:[]};_objTx.set(F,c)}P.push('o '+it.name+'\n');yield;
+  const nu=ul.length,tmp=new Float64Array(SAVE_CH*3);
+  for(let a=0,ci=0;a<nu;a+=SAVE_CH,ci++){const b=Math.min(nu,a+SAVE_CH),n3=(b-a)*3;for(let i=a,w=0;i<b;i++){const q=mulv(M,V[ul[i]]);tmp[w++]=q[0]+px;tmp[w++]=q[1]+py;tmp[w++]=q[2]+pz}
+   let e=c.v[ci],same=!!e&&e.sig.length===n3;if(same){const sg=e.sig;for(let w=0;w<n3;w++)if(sg[w]!==tmp[w]&&!(sg[w]!==sg[w]&&tmp[w]!==tmp[w])){same=false;break}}
+   if(!same){const buf=[];for(let w=0;w<n3;w+=3)buf.push('v '+r(tmp[w])+' '+r(tmp[w+1])+' '+r(tmp[w+2])+'\n');e=c.v[ci]={sig:tmp.slice(0,n3),text:buf.join('')}}P.push(e.text);yield}
+  c.v.length=Math.ceil(nu/SAVE_CH);
+  for(let a=0,ci=0;a<nf;a+=SAVE_CH,ci++){const b=Math.min(nf,a+SAVE_CH);let len=0;for(let i=a;i<b;i++)len+=F[i].length+1;const sg=new Int32Array(len);let w=0;for(let i=a;i<b;i++){const f=F[i];sg[w++]=f.length;for(let k=0;k<f.length;k++)sg[w++]=map[f[k]]+base}
+   let e=c.f[ci],same=!!e&&e.sig.length===len;if(same){const og=e.sig;for(let q=0;q<len;q++)if(og[q]!==sg[q]){same=false;break}}
+   if(!same){const buf=[];for(let q=0;q<len;){const n=sg[q++];if(n===3)buf.push('f '+sg[q]+' '+sg[q+1]+' '+sg[q+2]+'\n');else{let t='f';for(let k=0;k<n;k++)t+=' '+sg[q+k];buf.push(n?t+'\n':'f \n')}q+=n}e=c.f[ci]={sig:sg,text:buf.join('')}}P.push(e.text);yield}
+  c.f.length=Math.ceil(nf/SAVE_CH);base+=nu}
+ return P.join('')}
+function projectText(){const it=projectGen();let r;while(!(r=it.next()).done);return r.value}
+/* the same text, built a few milliseconds at a time (never more than about SAVE_SLICE ms without giving the window back) */
+const SAVE_SLICE=12;
+async function projectTextIdle(){const it=projectGen();let r,t=performance.now();for(;;){r=it.next();if(r.done)return r.value;if(performance.now()-t>SAVE_SLICE){await new Promise(res=>setTimeout(res,0));t=performance.now()}}}
 function setFile(name,handle){commit();curFile={name,handle:handle||null,saved:lastSnap};updateFname()}
 function markSaved(){commit();curFile.saved=lastSnap;updateFname()}
 function anchorSave(name,text){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'application/octet-stream'}));a.download=name;a.style.display='none';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)}
@@ -4144,9 +4256,9 @@ function idbOpen(){return new Promise((res,rej)=>{try{const r=indexedDB.open('no
 async function idbPut(k,v){const db=await idbOpen();return new Promise((res,rej)=>{const t=db.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=()=>res();t.onerror=()=>rej(t.error)})}
 async function idbGet(k){const db=await idbOpen();return new Promise((res,rej)=>{const t=db.transaction('kv','readonly'),q=t.objectStore('kv').get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})}
 const hhmm=()=>new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
-async function autoSaveNow(){if(autoBusy||!autoDirty())return;commit();if(lastSnap===autoSnap)return;autoBusy=true;try{autoSnap=lastSnap;const text=projectText(),h=curFile.handle;
+async function autoSaveNow(){if(autoBusy||!autoDirty())return;commit();if(lastSnap===autoSnap)return;autoBusy=true;try{autoSnap=lastSnap;const snap0=lastSnap,text=await projectTextIdle(),h=curFile.handle,saved=()=>{if(lastSnap===snap0)markSaved();else{/* v245: edited while the text was being made: the file holds the earlier state */curFile.saved=snap0;updateFname()}};
   if(h){let ok=true;if(!h.native&&h.queryPermission){try{ok=(await h.queryPermission({mode:'readwrite'}))==='granted'}catch(_){ok=false}}
-   if(ok){await writeHandle(h,text);markSaved();toast('Auto-saved '+(h.path||curFile.name)+' at '+hhmm());return}}
+   if(ok){await writeHandle(h,text);saved();toast('Auto-saved '+(h.path||curFile.name)+' at '+hhmm());return}}
   const base=objName(curFile.name||'Untitled').replace(/\.obj$/i,'');
   if(NATIVE()&&window.j3dAppDir){const dir=await window.j3dAppDir();const path=dir+'\\autosave\\'+base+'.autosave.obj';const e=await window.j3dWrite(path,text);
    if(!e){toast('Auto-saved a recovery copy at '+hhmm()+(curFile.name?' (Save As to choose where your file goes)':'. Use Save As to choose where your file goes'));return}}
@@ -4519,17 +4631,20 @@ const skinTargets=()=>{const o=objs[sel];if(!o)return[];return[o,...osel,...(o.g
 function wpTool(){if(wpOn){setTool(null);panels();draw();return}
  const o=objs[sel];if(!o){toast('Select the model first');return}
  if(!rig.joints.length){toast('There is no skeleton yet. Use Auto-rig biped (or the Joint tool), then bind and paint.');return}
- const m0=evaluate(o);if(heavyFast(o,m0)&&gpuOn&&GL&&!GL.lost){toast('This model has '+m0.f.length.toLocaleString()+' polygons, too many to paint weights on smoothly. Binding still works with automatic weights. For painting, use a lighter version of the model.');return}
  if(!skinTargets().some(wpNode))bindSkin(true);evaluate(o);
  if(rigSel<0||!rig.joints[rigSel])rigSel=Math.max(0,rig.joints.findIndex(j=>j.parent<0));
  setTool('wpaint');wpRev++;panels();draw();toast('Paint weights: the colours show how much the chosen bone moves each part (blue none, red all). Pick the bone in the list on the right, then drag on the model. Shift+drag smooths; Ctrl+click on the model picks the bone that owns that spot.')}
-function wpHit(x,y){if(!draw.polys)return null;const ok=new Map();
+function wpHit(x,y){if(!draw.polys)return null;const ok=new Map();let hb=null;
+ if(draw.hed&&wpNode(draw.hed.o)){/* v245 */const H=draw.hed,o=H.o,m=o.nodes[o.nodes.length-1].out,h=m===H.m?hugeFaceAt(x,y):null,f=h&&m.f[h.fi],PX=H.P.PX,PY=H.P.PY,PZ=H.P.PZ;
+  if(f)for(let j=1;j<f.length-1;j++){const ia=f[0],ib=f[j],ic=f[j+1],A=[PX[ia],PY[ia]],B=[PX[ib],PY[ib]],C=[PX[ic],PY[ic]],den=(B[1]-C[1])*(A[0]-C[0])+(C[0]-B[0])*(A[1]-C[1]);if(Math.abs(den)<1e-9)continue;
+   const l1=((B[1]-C[1])*(x-C[0])+(C[0]-B[0])*(y-C[1]))/den,l2=((C[1]-A[1])*(x-C[0])+(A[0]-C[0])*(y-C[1]))/den,l3=1-l1-l2;if(l1<-.001||l2<-.001||l3<-.001)continue;
+   const a=m.v[ia],b=m.v[ib],c=m.v[ic],P=[0,1,2].map(i=>l1*a[i]+l2*b[i]+l3*c[i]),q=mulv(mulM(rotMat(o.rot),diag(o.sc||[1,1,1])),P);hb={o,P,W:[q[0]+o.pos[0],q[1]+o.pos[1],q[2]+o.pos[2]],z:l1*PZ[ia]+l2*PZ[ib]+l3*PZ[ic]};break}}
  for(let k=draw.polys.length-1;k>=0;k--){const p=draw.polys[k];if(!inPoly(x,y,p.pts))continue;const o=objs[p.oi];if(!o)continue;let sk=ok.get(o);if(sk===undefined)ok.set(o,sk=!!wpNode(o));if(!sk)continue;const m=o.nodes[o.nodes.length-1].out,f=m&&m.f[p.fi];if(!f)continue;
   for(let j=1;j<p.pts.length-1;j++){const A=p.pts[0],B=p.pts[j],C=p.pts[j+1],den=(B[1]-C[1])*(A[0]-C[0])+(C[0]-B[0])*(A[1]-C[1]);if(Math.abs(den)<1e-9)continue;
    const l1=((B[1]-C[1])*(x-C[0])+(C[0]-B[0])*(y-C[1]))/den,l2=((C[1]-A[1])*(x-C[0])+(A[0]-C[0])*(y-C[1]))/den,l3=1-l1-l2;if(l1<-.001||l2<-.001||l3<-.001)continue;
    const a=m.v[f[0]],b=m.v[f[j]],c=m.v[f[j+1]],P=[0,1,2].map(i=>l1*a[i]+l2*b[i]+l3*c[i]),q=mulv(mulM(rotMat(o.rot),diag(o.sc||[1,1,1])),P);
-   return{o,P,W:[q[0]+o.pos[0],q[1]+o.pos[1],q[2]+o.pos[2]],z:l1*p.zs[0]+l2*p.zs[j]+l3*p.zs[j+1]}}}
- return null}
+   const hs={o,P,W:[q[0]+o.pos[0],q[1]+o.pos[1],q[2]+o.pos[2]],z:l1*p.zs[0]+l2*p.zs[j]+l3*p.zs[j+1]};return hb&&hb.z<hs.z?hb:hs}}
+ return hb}
 function wpSelect(S,H,R,front){const V=S.m.v,rp=S.rep,R2=R*R,out=[],o=S.o,Ms=front?mulM(rotMat(o.rot),diag(o.sc||[1,1,1])):null;
  for(let i=0;i<V.length;i++){if(rp[i]!==i)continue;const P=V[i],dx=P[0]-H[0],dy=P[1]-H[1],dz=P[2]-H[2],d2=dx*dx+dy*dy+dz*dz;if(d2>=R2)continue;
   if(front){const q=mulv(Ms,P),w=toViewP([q[0]+o.pos[0],q[1]+o.pos[1],q[2]+o.pos[2]]),s=scrPt(w);if(!vis(s[0],s[1],w[2]))continue}
@@ -5154,7 +5269,21 @@ function hugeBoxPts(x0,y0,x1,y1,front,sub){const h=draw.hed,b=h.pb,P=h.P,rp=h.rp
  if(front){for(let k=0;k<h.pn;k++){const x=b.X[k],y=b.Y[k];if(x>=x0&&x<=x1&&y>=y0&&y<=y1)put(b.I[k])}}
  else for(let i=0;i<P.PZ.length;i++){if(rp[i]!==i)continue;const x=P.PX[i],y=P.PY[i];if(x>=x0&&x<=x1&&y>=y0&&y<=y1)put(i)}}
 function hugeVisSet(){const h=draw.hed,s=new Set();if(h&&h.pb)for(let k=0;k<h.pn;k++)s.add(h.pb.I[k]);return s}
-function hugeDots(g,acc,swp){const h=draw.hed,b=h.pb,N=h.pn,st=Math.max(1,Math.ceil(N/HUGE_DOTS));g.fillStyle='rgba(255,255,255,.9)';
+/* v245: the point dots of a big model are drawn by the graphics card, on top of the finished picture: every visible point as the same white dot with a dark rim the small models get (radius 2.6), the selected ones as the bigger accent dot with a white rim (radius 5). Nothing is kept between frames: the screen positions come from the visible-point list of this frame. Points with a soft-selection weight keep their heat colour on the 2D layer. */
+const _pd=[];
+function gpuDots(W,H,dpr,sets){const gl=GL.gl;if(!GL.dp){const sh=(t,src)=>{const o=gl.createShader(t);gl.shaderSource(o,src);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(o));return o},pr=gl.createProgram();
+  gl.attachShader(pr,sh(gl.VERTEX_SHADER,'attribute vec2 p;uniform vec2 res;uniform float ps;void main(){gl_Position=vec4(p.x/res.x*2.0-1.0,1.0-p.y/res.y*2.0,0.0,1.0);gl_PointSize=ps;}'));
+  gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,'precision mediump float;uniform float pf;uniform vec2 rr;uniform vec3 fc;uniform vec3 sc;void main(){float d=length(gl_PointCoord-vec2(0.5))*pf;float a=1.0-smoothstep(rr.y-0.5,rr.y+0.5,d);if(a<=0.0)discard;float f=1.0-smoothstep(rr.x-0.5,rr.x+0.5,d);gl_FragColor=vec4(mix(sc,fc,f),a);}'));
+  gl.bindAttribLocation(pr,0,'p');gl.linkProgram(pr);if(!gl.getProgramParameter(pr,gl.LINK_STATUS))throw new Error('link');GL.dp={pr,buf:gl.createBuffer(),u:{}};['res','ps','pf','rr','fc','sc'].forEach(k=>GL.dp.u[k]=gl.getUniformLocation(pr,k))}
+ const D=GL.dp;gl.useProgram(D.pr);gl.uniform2f(D.u.res,W,H);gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.bindBuffer(gl.ARRAY_BUFFER,D.buf);gl.enableVertexAttribArray(0);gl.disableVertexAttribArray(1);gl.disableVertexAttribArray(2);gl.vertexAttribPointer(0,2,gl.FLOAT,false,8,0);
+ for(const S of sets){if(!S.n)continue;gl.bufferData(gl.ARRAY_BUFFER,S.a.subarray(0,S.n*2),gl.DYNAMIC_DRAW);gl.uniform1f(D.u.ps,(S.r+1.5)*2*dpr);gl.uniform1f(D.u.pf,(S.r+1.5)*2*dpr);gl.uniform2f(D.u.rr,(S.r-.5)*dpr,(S.r+.5)*dpr);gl.uniform3f(D.u.fc,S.f[0]/255,S.f[1]/255,S.f[2]/255);gl.uniform3f(D.u.sc,S.s[0]/255,S.s[1]/255,S.s[2]/255);gl.drawArrays(gl.POINTS,0,S.n)}
+ gl.bindBuffer(gl.ARRAY_BUFFER,null);gl.enable(gl.DEPTH_TEST)}
+function hugeDots(g,acc,swp){const h=draw.hed,b=h.pb,N=h.pn,st=Math.max(1,Math.ceil(N/HUGE_DOTS));
+ if(gpuOn&&GL&&!GL.lost){try{let d=_pd[curV];if(!d||d.a.length<N*2)d=_pd[curV]={a:new Float32Array(N*2+2048),s:new Float32Array(N*2+2048)};const A=d.a,S=d.s,X=b.X,Y=b.Y,I=b.I,any=selPts.size>0,wl=[];let na=0,ns=0;
+   for(let k=0;k<N;k++){const i=I[k];if(any&&selPts.has(i)){S[ns++]=X[k];S[ns++]=Y[k]}else if(swp&&swp.get(i))wl.push(k);else{A[na++]=X[k];A[na++]=Y[k]}}
+   gpuDots(h.W,h.H,devicePixelRatio||1,[{a:A,n:na>>1,r:2.6,f:[255,255,255],s:[0x1b,0x20,0x26]},{a:S,n:ns>>1,r:5,f:hexRgb(acc),s:[255,255,255]}]);
+   for(const k of wl){const wt=swp.get(I[k]);g.beginPath();g.arc(X[k],Y[k],3.6,0,TAU);g.fillStyle=softHeat(wt);g.fill();g.strokeStyle='#1b2026';g.lineWidth=1;g.stroke()}return}catch(err){console.warn('big model dots: falling back to the 2D layer',err)}}
+ g.fillStyle='rgba(255,255,255,.9)';
  if(N>HUGE_DOTS)for(let k=0;k<N;k+=st)g.fillRect(b.X[k]-1,b.Y[k]-1,2,2);
  let c=0;for(let k=0;k<N;k++){const i=b.I[k],on=selPts.has(i),wt=swp&&!on?swp.get(i):0;if(N>HUGE_DOTS&&!on&&!wt)continue;if(++c>HUGE_DOTS*2)break;const x=b.X[k],y=b.Y[k];g.beginPath();g.arc(x,y,on?5:wt?3.6:2.6,0,TAU);g.fillStyle=on?acc:wt?softHeat(wt):'#fff';g.fill();g.strokeStyle=on?'#fff':'#1b2026';g.lineWidth=1;g.stroke()}}
 /* edges of a big model are looked up only where asked (under the cursor, or inside a selection box): the visible ones whose line touches the rectangle */
@@ -5683,7 +5812,7 @@ function sculptDab(x,y){const so=objs[sel];let en=editNode(so);if(!so||!en||!en.
 function sculptStart(e){drag.sc=true;const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;sPos={x,y};
  const so=objs[sel],en=editNode(so);if(!so||!en||!en.out||!en.rep)return;
  sMode=e.shiftKey&&sBrush!=='grab'?'smooth':sBrush;sNow=sSub!==(e.ctrlKey||e.metaKey);
- if(sRes>0&&(sMode==='clay'||sMode==='inflate')&&!(draw.hed&&en.out.f.length>=HEAVY_DRAW))refineToRes(x,y);
+ if(sRes>0&&(sMode==='clay'||sMode==='inflate'))refineToRes(x,y);/* v245: asked on big models again, as before v244 (it only ever adds detail up to 20,000 face corners, and says so) */
  if(!editNode(objs[sel])||!editNode(objs[sel]).rep)return;
  sVF=draw.hed&&en.out.f.length>=HEAVY_DRAW?bigVF(en):{vf:buildVF(en),nb:edgeGraph(en).vN};
  if(sMode==='grab'){const hit=sculptHit(x,y);sGrab=null;if(!hit)return;
@@ -5696,7 +5825,7 @@ function refineToRes(x,y){const so=objs[sel];for(let it=0;it<3;it++){const en=ed
   const ks=((so.sc||[1,1,1]).reduce((s,v)=>s+v,0)/3)||1,R=sSize*((ortho?dist:hit.z+dist)/draw.F)/ks,list=sculptSel(en,so,hit.P,R,true);if(!list.length)return;
   const V=en.out.v,G=edgeGraph(en).vN;let sum=0,n=0;list.forEach(({i})=>{(G.get(i)||[]).forEach(j=>{sum+=Math.hypot(V[i][0]-V[j][0],V[i][1]-V[j][1],V[i][2]-V[j][2]);n++})});
   if(!n)return;if(2*R/(sum/n)>=sRes)return;
-  if(en.out.f.reduce((a,f)=>a+f.length,0)>20000){toast('Resolution limit reached for this mesh');return}
+  if(en.out.f.reduce((a,f)=>a+f.length,0)>20000){toast('Resolution limit reached for this mesh: detail under the brush is added by splitting every face of the model in four, which is only done up to about 5,000 faces (this one has '+en.out.f.length.toLocaleString()+'). The brush still moves the points the model has. Set the sculpt resolution to 0 to stop this message.',9000);return}
   addDetail(true);ensureEdit(so);evaluate(so)}}
 /* dabs are placed along the path every fifth of the brush size, so a slow or fast stroke gives the same result */
 function sculptMove(e){const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
@@ -5709,9 +5838,9 @@ function sculptMove(e){const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e
 function sculptEnd(){sGrab=null;sLast=null;sVF=null;sMode=null}
 /* on a big model the brush ring is a small page element, so moving the mouse does not redraw the whole model */
 var ringEl=null;
-function brushRing(){const on=sculptOn&&sPos&&draw.hed;if(!on){if(ringEl)ringEl.style.display='none';return}
+function brushRing(){const on=(sculptOn||wpOn)&&sPos&&draw.hed,bsz=wpOn?wpSize:sSize;/* v245: also the weight brush */if(!on){if(ringEl)ringEl.style.display='none';return}
  if(!ringEl){ringEl=document.createElement('div');ringEl.style.cssText='position:absolute;pointer-events:none;border-radius:50%;box-sizing:border-box;border:1.5px solid var(--acc);z-index:3';const i=document.createElement('div');i.style.cssText='position:absolute;left:25%;top:25%;width:50%;height:50%;border-radius:50%;box-sizing:border-box;border:1.5px solid var(--acc);opacity:.5';ringEl.appendChild(i)}
- const host=cv.parentNode;if(ringEl.parentNode!==host)host.appendChild(ringEl);const st=ringEl.style;st.display='block';st.left=(cv.offsetLeft+sPos.x-sSize)+'px';st.top=(cv.offsetTop+sPos.y-sSize)+'px';st.width=st.height=(2*sSize)+'px'}
+ const host=cv.parentNode;if(ringEl.parentNode!==host)host.appendChild(ringEl);const st=ringEl.style;st.display='block';st.left=(cv.offsetLeft+sPos.x-bsz)+'px';st.top=(cv.offsetTop+sPos.y-bsz)+'px';st.width=st.height=(2*bsz)+'px'}
 cv.addEventListener('pointermove',e=>{if(!sculptOn&&!wpOn)return;const r=cv.getBoundingClientRect();sPos={x:e.clientX-r.left,y:e.clientY-r.top};if(!drag){if(draw.hed)brushRing();else draw()}});
 cv.addEventListener('pointerleave',()=>{if((sculptOn||wpOn)&&!drag){sPos=null;if(draw.hed)brushRing();else draw()}});
 /* Add detail bakes the sculpt so far, then splits every face into four so you can keep building finer shapes */
@@ -5832,7 +5961,8 @@ cv.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag.x,
   (sub==='face'?facePts(en):selPts).forEach(i=>{const q=en.off[i]||(en.off[i]=[0,0,0]);q[0]+=w[0];q[1]+=w[1];q[2]+=w[2]});
   symApply(SP);drag.x=e.clientX;drag.y=e.clientY;dirtyFrom(so,so.nodes.indexOf(en));draw();return}
  panX+=dx;panY+=dy;drag.x=e.clientX;drag.y=e.clientY;drawCam()});
-cv.addEventListener('pointerup',e=>{if(drag&&drag.sbx){const b=box;box=null;drag=null;if(b)sepCut(b);else draw();return}if(drag&&drag.hl){const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,mv=drag.moved>=5,b=box;drag=null;
+cv.addEventListener('pointerup',e=>{if(drag&&(drag.sc||drag.wp||drag.pn)&&soloV===1){hidLate=true;setTimeout(hidFlush,0)}/* v245: the hidden window was left alone during the stroke */
+ if(drag&&drag.sbx){const b=box;box=null;drag=null;if(b)sepCut(b);else draw();return}if(drag&&drag.hl){const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,mv=drag.moved>=5,b=box;drag=null;
   if(mv){finishHighlight({x0:Math.min(b.x0,b.x1),y0:Math.min(b.y0,b.y1),x1:Math.max(b.x0,b.x1),y1:Math.max(b.y0,b.y1)});return}
   let oi=-1;const P=draw.polys||[];for(let k=P.length-1;k>=0;k--)if(inPoly(x,y,P[k].pts)){oi=P[k].oi;break}
   if(oi<0){box=null;draw();toast('Click an object, or drag a box around the part you want');return}
@@ -5858,7 +5988,7 @@ cv.addEventListener('pointerup',e=>{if(drag&&drag.sbx){const b=box;box=null;drag
  if(drag&&drag.tw){drag=null;draw();return}
  if(drag&&drag.box&&box&&box.obj){const b=box;box=null;if(drag.moved<5){drag.box=false;draw()}else{objBoxSelect(b);drag=null;all();return}}
  else if(drag&&drag.box){boxSelect();box=null;drag=null;all();return}
- if(drag&&drag.stale){drag.stale=false;drag.fresh=true;draw()}/* v244: big model, end of a point drag: one redraw with a fresh hidden-surface buffer */
+ if(drag&&drag.stale){drag.stale=false;drag.fresh=true;if(soloV===1&&!recOn){drawOne=1;draw();hidLate=true;setTimeout(hidFlush,0)}else draw()}/* v244: big model, end of a point drag: one redraw with a fresh hidden-surface buffer. v245: in single-window layout the hidden window's share of that redraw is put off (hidFlush) */
  if(drag&&(drag.pt||drag.ot||drag.gz))panels();
  if(drag&&drag.mpDrop&&(drag.moved||0)<5){drag.mpDrop();all()}
   if(drag&&drag.clr){if(drag.moved<5&&!add(e)){selPts.clear();selEdges.clear();all()}}else if(drag&&!editMode&&drag.moved<5&&draw.centers){const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;

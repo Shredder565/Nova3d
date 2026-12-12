@@ -4,6 +4,25 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v245
+- **Tools that big models refused in v244 work again**, and fast (59k model, old slow path → now):
+  - **Add loop edge**: hover 0.40 s → 0.011 s, adding the edge 0.9 s → 0.12 s. It now also works on the 179k model (about 0.35 s per edge), where it used to be refused.
+  - **Weight painting**: 0.42 s → 0.07 s per brush move; works at 179k (0.22 s per move).
+  - **Coloured Loops display**: redraw 0.54 s → 0.026 s; works at 179k (0.07 s), where it used to fail.
+  - **Point dots**: every visible point is drawn again (by the graphics card), also on 60,000+ models.
+  - **Box-selecting objects** and **hidden-line filtering of selected edges** behave as on small models.
+  - Sculpt adding detail under the brush was never available above about 5,000 faces in any version; the message now says so.
+- **Less waiting on the 179k model**:
+  - **Auto save** no longer freezes the app: longest pause about 0.03 s (was 0.65 to 0.8 s). The work is done in small slices and unchanged objects are not rebuilt.
+  - **Save**: 0.44 s → 0.31 s the first time, 0.03 to 0.18 s after that.
+  - **Extrude**: about 0.8 s → about 0.45 s.
+  - **Releasing a dragged point**: 0.19 s → 0.06 s.
+  - **Undo of a move** 0.16 s → 0.09 s, **undo of an extrude** 0.18 s → 0.09 s, **loading a project** 0.86 s → 0.63 s.
+  - The fast redraw between clicks now also works when small objects sit beside a big one.
+  - **Without a graphics card**: dragging a point on the 59k model 0.6 s → 0.08 s per move.
+- Still slow: extrude on 179k faces is not instant (a new face selection needs one pass over the whole mesh); without a graphics card a single change that is not a drag or a camera move is still a full redraw (0.7 s at 59k, 2 s at 179k).
+- In single-window layout the hidden window is redrawn a moment later instead of at once. File formats are unchanged and saved text is byte-identical.
+
 ## v244
 - **Bigger models without the slowdown.** Measured on all-quad turtles of 58,879 and 179,064 faces (times are per step, in a test browser without a real graphics card, so a real card will be faster still):
   - **59k model**: turning the view went from about 0.23 s per frame to 0.002 s; clicking or dragging a point from about 0.7 s to 0.02 s; clicking an edge or face, selecting an edge loop and painting faces from 0.4-0.9 s to about 0.02 s; memory peak from 848 MB to 333 MB. The cause was that the fast "big model" drawing only started at 60,000 faces and this model has 58,879. It now starts at 30,000.
