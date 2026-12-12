@@ -4,6 +4,16 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v243
+- **Rebuild as mid poly** (Rotoscope tab): turns a detailed model into one clean mid-poly quad model. The detailed model supplies the shape; the loop-following mesher from Build from pictures supplies the lines. This is the accurate route when you have a high-poly model of the character (a sculpt, or the output of a picture-to-3D service) that is too heavy to use.
+  - **Source**: an OBJ file you pick (read in pieces straight into memory, so a 145 MB / 1.4 million triangle file works without becoming a scene object), or the selected objects.
+  - **Result**: one closed all-quad object in the same place, size and orientation as the source, one undo step. Rebuilding again replaces the previous untouched result.
+  - **Options**: Faces (default 9,000), Detail kept, Smoothing, Symmetric (averaged with one-sided parts kept, plain average, or one half mirrored), Follow gaps and folds, Finer thin parts, Crisp creases, Picture skin, Hide the detailed objects.
+  - **Accuracy on the 1.4 million triangle turtle at 8,976 quads**: average distance to the detailed surface 0.14% of the model's height one way and 0.19% the other (95% of the surface within 0.9%). Measured the same way, Build from pictures was about 1.5% away from that model. Time 6 to 7.5 seconds; memory peak about 390 MB.
+  - **What survives at 9,000 faces**: muscles, belt as a raised band with its buckle disc, arm, wrist and knee bands, the shell rim overhang, the plastron edge and segments, the mouth line, fingers and toes as separate shapes. The buckle letter, eyes, headband relief and shell plate grooves need about 15,000 to 20,000 faces.
+  - Known limits: thin sheets (bandana tails) come out ragged, and with Symmetric on they appear on both sides; gaps narrower than about half a cage box are bridged; a source with holes is refused; the page is unresponsive for 3 to 5 seconds while meshing. Follow gaps and folds trades some line regularity for accuracy (85% of points have four edges, 92% with it off). The Windows app's file path for very large OBJ files is untested.
+- Build from pictures is unchanged (same points and faces on the test sheet).
+
 ## v242
 - **Build from pictures: clean lines, symmetry and layered parts.** Same command, new result. On the turtle test sheet: 8,984 quads, closed, about 4.5 seconds, outline match 95.2% front and 94.9% side (was 94.8% / 94.4%).
   - **Lines that follow the body**: the model is now made from a coarse cage of boxes that is split twice and laid onto the volume, instead of a staircase grid. Points with exactly four edges went from 59% to 96%, there are closed edge loops around the arms, legs, torso, neck and head, and the odd points sit mostly at junctions (shoulders, crotch) and where face sizes change. No edges with more than two faces, no folded faces.

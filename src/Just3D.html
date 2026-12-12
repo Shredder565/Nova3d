@@ -2050,8 +2050,8 @@ function buildQFine(M,mark,dry){const V=M.v,Q=M.f,own=M.own,nv=V.length,nf=Q.len
  return{v:P,f:F2,mir,side:sd,own:Uint8Array.from(own2),nv,tk}}
 /* the mesher: field(x,y,z) < 0 inside, B = [x0,x1,y0,y1,z0,z1], softAll(h) prepares the maps for face size h. Returns {v,f,info} */
 function buildQMesh(field,B,softAll,opt,F){const T0=performance.now(),x0=B[0],x1=B[1],y0=B[2],y1=B[3],z0=B[4],z1=B[5],sym=opt.sym>0,faces=Math.max(200,opt.faces),HT=y1-y0,tm={};
- let xc=(x0+x1)/2;if(sym){const c=buildQPlane(F);if(c!==null&&isFinite(c))xc=c;xc=Math.round(xc*1e5)/1e5}
- const cl=opt.qclamp||.35,fs=!sym?field:opt.qsym===2?(x,y,z)=>Math.min(field(x,y,z),field(2*xc-x,y,z)):opt.qsym===3?(x,y,z)=>.5*(Math.min(cl,field(x,y,z))+Math.min(cl,field(2*xc-x,y,z))):(x,y,z)=>.5*(field(x,y,z)+field(2*xc-x,y,z));
+ let xc=(x0+x1)/2;if(sym){const c=opt.qxc!==undefined?opt.qxc:buildQPlane(F);if(c!==null&&isFinite(c))xc=c;xc=Math.round(xc*1e5)/1e5}
+ const cl=opt.qclamp||.35,fs=!sym||opt.qsym===1?field:opt.qsym===2?(x,y,z)=>Math.min(field(x,y,z),field(2*xc-x,y,z)):opt.qsym===3?(x,y,z)=>.5*(Math.min(cl,field(x,y,z))+Math.min(cl,field(2*xc-x,y,z))):(x,y,z)=>.5*(field(x,y,z)+field(2*xc-x,y,z));
  /* the pictures' maps are smoothed for the size of the smallest faces (half as big for each step of Detail) */
  const dt0=opt.detail>0?1:0,s0=HT/80*Math.sqrt(9000/faces)*(opt.qsoft||Math.pow(.5,opt.qsd===undefined?dt0:opt.qsd));softAll(s0);
  /* 1. the volume sampled on a fine grid (mirrored when symmetric) */
@@ -2066,7 +2066,7 @@ function buildQMesh(field,B,softAll,opt,F){const T0=performance.now(),x0=B[0],x1
   for(let p=0;p<NF;p++)Rd[p]=iid[p]>=0?big:A[p]?.5:0;for(let q=0;q<nIn;q++){const p=ins[q];let m=Rd[p];for(const[e,w]of o)if(e<0){const v=Rd[p+e]+w;if(v<m)m=v}Rd[p]=m}for(let q=nIn-1;q>=0;q--){const p=ins[q];let m=Rd[p];for(const[e,w]of o)if(e>0){const v=Rd[p+e]+w;if(v<m)m=v}Rd[p]=m}
   const od=Array.from(ins).sort((a,b)=>Rd[b]-Rd[a]);for(const p of od){let bs=.5,bn=-1;for(const[e,w]of o){if(iid[p+e]<0)continue;const sl=(Rd[p+e]-Rd[p])/w;if(sl>bs){bs=sl;bn=p+e}}Rp[p]=bn<0?Rd[p]:Math.max(Rd[p],Rp[bn])}}
  /* how often the cage is split: the cage itself keeps a few hundred faces */
- const share=opt.detail>0?(opt.qshare||.78):1,L=Math.max(0,Math.floor(Math.log(share*faces/250)/Math.log(4))),N0=share*faces/Math.pow(4,L),Hest=d*Math.sqrt(stair/N0);
+ const share=opt.detail>0?(opt.qshare||.78):1,L=opt.qlev!==undefined?opt.qlev:Math.max(0,Math.floor(Math.log(share*faces/250)/Math.log(4))),N0=share*faces/Math.pow(4,L),Hest=d*Math.sqrt(stair/N0);
  /* 2. a cage of boxes of size H. A box is taken when the volume fills half of it, or when the volume sticks out of the boxes taken so far by more than about half a box
     (thin parts); a box that holds two separate pieces of the volume (the gap between the legs) stays empty; boxes whose pieces do not touch get a wall between them */
  const cage=(H,mx,oy,oz,tidy)=>{const cxO=new Int32Array(nfx),cyO=new Int32Array(nfy),czO=new Int32Array(nfz);let a0=1e9,a1=-1e9,b0=1e9,b1=-1e9,c0=1e9,c1=-1e9;
@@ -2125,7 +2125,11 @@ function buildQMesh(field,B,softAll,opt,F){const T0=performance.now(),x0=B[0],x1
   {const out=new Uint8Array(NC),q=[0];out[0]=1;while(q.length){const c=q.pop(),i=c%nx,j=((c/nx)|0)%ny,k=(c/st[2])|0;for(const[di,dj,dk]of[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]){const I=i+di,J=j+dj,K=k+dk;if(I<0||J<0||K<0||I>=nx||J>=ny||K>=nz)continue;const n=I+nx*(J+ny*K);if(!out[n]&&!S[n]){out[n]=1;q.push(n)}}}for(let c=0;c<NC;c++)if(!out[c]&&!S[c]){S[c]=1;if(m1[c]<0)m1[c]=-2}}
   const W=[new Uint8Array(NC),new Uint8Array(NC),new Uint8Array(NC)];let nw=0;for(let c=0;c<NC;c++)if(S[c])for(let a=0;a<3;a++){const n=c+st[a];if(S[n]&&m1[c]>=0&&m1[n]>=0&&!touch(m1[c],m1[n])){W[a][c]=1;nw++}}
   if(sym)for(let c=0;c<NC;c++){const i=c%nx,m=c-i+nx-1-i;for(let a=1;a<3;a++)if(W[a][c]!==W[a][m])W[a][c]=W[a][m]=1;if(i<nx-1){const m2=m-1;if(W[0][c]!==W[0][m2])W[0][c]=W[0][m2]=1}}
-  const sk=buildQSkin(S,W,[nx,ny,nz]),nv=sk.vl.length;
+  let sk=buildQSkin(S,W,[nx,ny,nz]);
+  /* (opt.qslit) a wall only one box wide would give two edges between the same two points: such walls are taken away */
+  if(opt.qslit)for(let it=0;it<8;it++){const em=new Map();let ch=0;sk.f.forEach((q,f)=>{for(let k=0;k<4;k++){const a=q[k],b=q[(k+1)&3],key=a<b?a*4194304+b:b*4194304+a,g=em.get(key);if(g)g.push(f);else em.set(key,[f])}});
+   em.forEach(fs=>{if(fs.length>2)fs.forEach(f=>{const c=sk.FC[f],d=sk.FD[f],a=d>>1,n=c+(d&1?st[a]:-st[a]);if(S[n]){const w=d&1?c:n;if(W[a][w]){W[a][w]=0;ch++;if(sym){const i=w%nx,m=w-i+nx-1-i;if(a)W[a][m]=0;else W[0][m-1]=0}}}})});if(!ch)break;sk=buildQSkin(S,W,[nx,ny,nz])}
+  const nv=sk.vl.length;
   /* keep the biggest piece */
   const par=new Int32Array(nv);for(let i=0;i<nv;i++)par[i]=i;const find=i=>{while(par[i]!==i){par[i]=par[par[i]];i=par[i]}return i};sk.f.forEach(q=>{const r=find(q[0]);for(let k=1;k<4;k++){const r2=find(q[k]);if(r2!==r)par[r2]=r}});
   const cnt=new Map();sk.f.forEach(q=>{const r=find(q[0]);cnt.set(r,(cnt.get(r)||0)+1)});let root=-1,bn=0;cnt.forEach((n,r)=>{if(n>bn){bn=n;root=r}});
@@ -2198,7 +2202,7 @@ function buildQMesh(field,B,softAll,opt,F){const T0=performance.now(),x0=B[0],x1
  const refine=(M,target)=>{const nv=M.v.length,tk=M.tk,ok=new Uint8Array(nv).fill(1);buildQFine(M,ok,true);const GO=M._grp.L.map(o=>[M.f[o[0]][0],M.f[o[1]][0],M.f[o[2]][0],M.f[o[3]][0]]);
   /* thinnest first */
   const key=new Float32Array(nv),cap=(opt.qthin||1e6)*H,cand=[],ym=(y0+y1)/2,zm=(z0+z1)/2;/* equally thin: the furthest from the middle of the figure first, so a part is made finer from its tip inwards */
-  for(let i=0;i<nv;i++){const p=M.v[i];key[i]=tk[i]-.02*H*Math.hypot(p[0]-xc,p[1]-ym,p[2]-zm)/HT}if(M.mir)for(let i=0;i<nv;i++){const j=M.mir[i];if(j<i)key[i]=key[j]}for(let i=0;i<nv;i++)if(ok[i]&&tk[i]<cap)cand.push(i);cand.sort((a,b)=>key[a]-key[b]||a-b);
+  for(let i=0;i<nv;i++){const p=M.v[i];key[i]=(opt.qkey?opt.qkey(p,tk[i]):tk[i])-.02*H*Math.hypot(p[0]-xc,p[1]-ym,p[2]-zm)/HT}if(M.mir)for(let i=0;i<nv;i++){const j=M.mir[i];if(j<i)key[i]=key[j]}for(let i=0;i<nv;i++)if(ok[i]&&tk[i]<cap)cand.push(i);cand.sort((a,b)=>key[a]-key[b]||a-b);
   const marks=k=>{const m=new Uint8Array(nv);if(k>0){const t=key[cand[k-1]]+1e-9;for(const i of cand){if(key[i]>t)break;m[i]=1}}
    /* no small coarse islands inside a fine part */for(let it=0;it<2;it++){const cn=new Uint8Array(nv),tn=new Uint8Array(nv);for(const g of GO)for(let a=0;a<4;a++){const p=g[a],q=g[(a+1)&3];tn[p]++;tn[q]++;if(m[q])cn[p]++;if(m[p])cn[q]++}for(let i=0;i<nv;i++)if(!m[i]&&ok[i]&&tn[i]&&cn[i]*4>=tn[i]*3)m[i]=1}return m};
   let lo=0,hi=cand.length;while(lo<hi){const k=(lo+hi+1)>>1;if(buildQFine(M,marks(k),true)<=target)lo=k;else hi=k-1}if(!lo)return null;return buildQFine(M,marks(lo))};
@@ -2214,7 +2218,7 @@ function buildQMesh(field,B,softAll,opt,F){const T0=performance.now(),x0=B[0],x1
    for(let p=0;p<P.length;p+=4){const q=V[P[p]];q[0]=P[p+1];q[1]=P[p+2];q[2]=P[p+3]}mirrorAll(M)}info.eased=fixed}
  tm.all=performance.now()-T0;info.lost=lostN;
  
- return{v:M.v,f:M.f,info}}
+ return{v:M.v,f:M.f,info,mir:M.mir}}
 function buildMesh(F,S,opt){opt=Object.assign({},BUILD,opt||{});const p=Math.max(1.5,Math.min(6,opt.round));
  /* rows of the two pictures are matched top to top and bottom to bottom when they nearly agree already */
  const fh=F.vMax-F.vMin,sh=S.vMax-S.vMin,remap=Math.abs(F.vMax-S.vMax)<.06*fh&&Math.abs(F.vMin-S.vMin)<.06*fh,sy=y=>remap?S.vMin+(y-F.vMin)/fh*sh:y;
@@ -2307,6 +2311,216 @@ function buildPop(){let f=document.getElementById('buildPop');if(!f){f=document.
   f.querySelector('.fh').addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;const r=f.getBoundingClientRect(),pr=f.offsetParent.getBoundingClientRect(),ox=e.clientX-r.left,oy=e.clientY-r.top;
    const mv=ev=>{f.style.left=Math.max(0,ev.clientX-pr.left-ox)+'px';f.style.top=Math.max(0,ev.clientY-pr.top-oy)+'px'},up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up)};addEventListener('pointermove',mv);addEventListener('pointerup',up)});sync()}
  f.hidden=false}
+/* ---------- Rebuild as mid poly ----------
+   Makes one clean mid-poly quad model from a detailed one (an OBJ file of any size, or the selected objects): (1) the detailed model's triangles are read
+   straight into number arrays (never into a scene object), (2) they are turned into a volume: a 3D grid that holds, at every grid point, how far it is from
+   the detailed surface (exact near the surface) and whether it is inside (what can not be reached from outside without crossing a triangle is inside, so
+   inner shells and overlapping parts do no harm), (3) the mesher of Build from pictures lays its grid of quads on that volume, with finer faces where the
+   volume is thin or detailed, (4) the points are moved onto the creases of the detailed surface. The result stands exactly where the detailed model stands. */
+const BUILDR={faces:9000,smooth:1,sym:1,symk:0,detail:1,deep:1,res:288,crisp:1,skin:1,hide:1,src:'file'};
+const buildRWait=()=>new Promise(r=>setTimeout(r,25));
+/* an OBJ file (a File or Blob, read in pieces; or its text or bytes) as points V (x,y,z) and triangles T (3 point numbers each). Faces with more corners are cut into fans */
+async function buildRParse(src,prog){let V=new Float32Array(3<<16),T=new Uint32Array(3<<16),nv=0,nt=0;const P10=new Float64Array(40),ix=[];for(let i=0;i<40;i++)P10[i]=Math.pow(10,-i);
+ const feed=(u,n)=>{let i=0;while(i<n){const c=u[i],c1=u[i+1];
+   if(c===118&&(c1===32||c1===9)){i+=2;if(nv*3+3>V.length){const W=new Float32Array(V.length*2);W.set(V);V=W}
+    for(let k=0;k<3;k++){while(u[i]===32||u[i]===9)i++;let neg=false,m=0,fd=0,ch=u[i];if(ch===45){neg=true;ch=u[++i]}else if(ch===43)ch=u[++i];
+     while(ch>=48&&ch<=57){m=m*10+ch-48;ch=u[++i]}if(ch===46){ch=u[++i];while(ch>=48&&ch<=57){m=m*10+ch-48;fd++;ch=u[++i]}}
+     if(ch===101||ch===69){let es=1,e=0;ch=u[++i];if(ch===45){es=-1;ch=u[++i]}else if(ch===43)ch=u[++i];while(ch>=48&&ch<=57){e=e*10+ch-48;ch=u[++i]}m*=Math.pow(10,es*e)}
+     V[nv*3+k]=(neg?-m:m)*(fd<40?P10[fd]:Math.pow(10,-fd))}nv++}
+   else if(c===102&&(c1===32||c1===9)){i+=2;ix.length=0;for(;;){while(u[i]===32||u[i]===9)i++;let ch=u[i],neg=false,m=0,any=false;if(ch===45){neg=true;ch=u[++i]}while(ch>=48&&ch<=57){m=m*10+ch-48;ch=u[++i];any=true}
+      if(!any)break;ix.push(neg?nv-m:m-1);while(i<n&&ch!==32&&ch!==9&&ch!==10&&ch!==13)ch=u[++i]}
+    for(let k=1;k+1<ix.length;k++){if(nt*3+3>T.length){const W=new Uint32Array(T.length*2);W.set(T);T=W}T[nt*3]=ix[0];T[nt*3+1]=ix[k];T[nt*3+2]=ix[k+1];nt++}}
+   while(i<n&&u[i]!==10)i++;i++}};
+ /* whole lines of each piece are read; the cut-off last line waits for the next piece */
+ const CH=1<<23;let rest=null;const push=u=>{let b=u;if(rest&&rest.length){b=new Uint8Array(rest.length+u.length);b.set(rest);b.set(u,rest.length)}let e=b.length;while(e>0&&b[e-1]!==10)e--;feed(b,e);rest=e<b.length?b.slice(e):null};
+ if(typeof src==='string'){const te=new TextEncoder();for(let a=0;a<src.length;a+=CH){push(te.encode(src.slice(a,a+CH)));if(prog)await prog(a/src.length)}}
+ else if(src instanceof Uint8Array)push(src);
+ else for(let a=0;a<src.size;a+=CH){push(new Uint8Array(await src.slice(a,a+CH).arrayBuffer()));if(prog)await prog(a/src.size)}
+ if(rest&&rest.length)feed(rest,rest.length);
+ /* faces that name points the file does not have are left out */
+ let k=0;for(let t=0;t<nt;t++){const a=T[t*3],b=T[t*3+1],c=T[t*3+2];if(a<nv&&b<nv&&c<nv&&a!==b&&b!==c&&a!==c){T[k*3]=a;T[k*3+1]=b;T[k*3+2]=c;k++}}
+ return{V,T,nv,nt:k}}
+/* the selected objects as they stand in the scene, as points and triangles */
+function buildRSel(L){let nv=0,nt=0;const ms=L.map(o=>{const m=evaluate(o);nv+=m.v.length;m.f.forEach(f=>{nt+=Math.max(0,f.length-2)});return m}),V=new Float32Array(nv*3),T=new Uint32Array(nt*3);let b=0,t=0;
+ L.forEach((o,q)=>{const m=ms[q],Mo=mulM(rotMat(o.rot),diag(o.sc||[1,1,1]));m.v.forEach((v,i)=>{const w=mulv(Mo,v);V[(b+i)*3]=w[0]+o.pos[0];V[(b+i)*3+1]=w[1]+o.pos[1];V[(b+i)*3+2]=w[2]+o.pos[2]});
+  m.f.forEach(f=>{for(let k=1;k+1<f.length;k++){T[t*3]=b+f[0];T[t*3+1]=b+f[k];T[t*3+2]=b+f[k+1];t++}});b+=m.v.length});
+ return{V,T,nv,nt}}
+/* the volume of a triangle model: a grid of `res` cells along the model's longest side. D = distance to the surface at every grid point (world units, negative
+   inside), exact within one cell of the surface. Inside is what can not be reached from outside along the grid without crossing a triangle. */
+async function buildRVolume(S,res,prog){const V=S.V,T=S.T,nt=S.nt,mn=[1e30,1e30,1e30],mx=[-1e30,-1e30,-1e30];
+ for(let i=0;i<nt*3;i++){const p=T[i]*3;for(let a=0;a<3;a++){const c=V[p+a];if(c<mn[a])mn[a]=c;if(c>mx[a])mx[a]=c}}
+ const h=Math.max(mx[0]-mn[0],mx[1]-mn[1],mx[2]-mn[2],1e-9)/res,ih=1/h,pad=3.37,o=mn.map(c=>c-pad*h),dim=mn.map((c,a)=>Math.ceil((mx[a]-c)/h+2*pad)+1),nx=dim[0],ny=dim[1],nz=dim[2],sxy=nx*ny,N=sxy*nz;
+ const U=new Float32Array(N).fill(1e9),BL=new Uint8Array(N),o0=o[0],o1=o[1],o2=o[2],eps=1e-7;let tick=0;
+ for(let t=0;t<nt;t++){if(prog&&++tick>=200000){tick=0;await prog(t/nt)}
+  const ia=T[t*3]*3,ib=T[t*3+1]*3,ic=T[t*3+2]*3,ax=(V[ia]-o0)*ih,ay=(V[ia+1]-o1)*ih,az=(V[ia+2]-o2)*ih,bx=(V[ib]-o0)*ih,by=(V[ib+1]-o1)*ih,bz=(V[ib+2]-o2)*ih,cx=(V[ic]-o0)*ih,cy=(V[ic+1]-o1)*ih,cz=(V[ic+2]-o2)*ih;
+  const e0x=bx-ax,e0y=by-ay,e0z=bz-az,e1x=cx-ax,e1y=cy-ay,e1z=cz-az,nX=e0y*e1z-e0z*e1y,nY=e0z*e1x-e0x*e1z,nZ=e0x*e1y-e0y*e1x,nl=Math.sqrt(nX*nX+nY*nY+nZ*nZ);if(!(nl>1e-20))continue;
+  const x0=Math.min(ax,bx,cx),x1=Math.max(ax,bx,cx),y0=Math.min(ay,by,cy),y1=Math.max(ay,by,cy),z0=Math.min(az,bz,cz),z1=Math.max(az,bz,cz);
+  /* the grid lines the triangle cuts: the grid edge that holds the cut is closed (bit 1, 2, 4 = the edge to the next point along x, y, z) */
+  const i0=Math.ceil(x0),i1=Math.floor(x1),j0=Math.ceil(y0),j1=Math.floor(y1),k0=Math.ceil(z0),k1=Math.floor(z1);
+  if(j0<=j1&&k0<=k1&&Math.abs(nX)>1e-14)for(let k=k0;k<=k1;k++)for(let j=j0;j<=j1;j++){const py=j-ay,pz=k-az,s=(py*e1z-pz*e1y)/nX,r=(e0y*pz-e0z*py)/nX;if(s>=-eps&&r>=-eps&&s+r<=1+eps)BL[Math.floor(ax+s*e0x+r*e1x)+nx*j+sxy*k]|=1}
+  if(i0<=i1&&k0<=k1&&Math.abs(nY)>1e-14)for(let k=k0;k<=k1;k++)for(let i=i0;i<=i1;i++){const pz=k-az,px=i-ax,s=(pz*e1x-px*e1z)/nY,r=(e0z*px-e0x*pz)/nY;if(s>=-eps&&r>=-eps&&s+r<=1+eps)BL[i+nx*Math.floor(ay+s*e0y+r*e1y)+sxy*k]|=2}
+  if(i0<=i1&&j0<=j1&&Math.abs(nZ)>1e-14)for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){const px=i-ax,py=j-ay,s=(px*e1y-py*e1x)/nZ,r=(e0x*py-e0y*px)/nZ;if(s>=-eps&&r>=-eps&&s+r<=1+eps)BL[i+nx*j+sxy*Math.floor(az+s*e0z+r*e1z)]|=4}
+  /* exact distance to the triangle for the grid points within one cell of it */
+  const ux=nX/nl,uy=nY/nl,uz=nZ/nl,a00=e0x*e0x+e0y*e0y+e0z*e0z,a01=e0x*e1x+e0y*e1y+e0z*e1z,a11=e1x*e1x+e1y*e1y+e1z*e1z,I0=Math.ceil(x0-1),I1=Math.floor(x1+1),J0=Math.ceil(y0-1),J1=Math.floor(y1+1),K0=Math.ceil(z0-1),K1=Math.floor(z1+1);
+  for(let k=K0;k<=K1;k++)for(let j=J0;j<=J1;j++){const qy=j-ay,qz=k-az,row=nx*j+sxy*k;for(let i=I0;i<=I1;i++){const qx=i-ax,pd=qx*ux+qy*uy+qz*uz;if(pd>1||pd<-1)continue;
+    /* closest point of the triangle to q (q is measured from corner a) */
+    const d1=e0x*qx+e0y*qy+e0z*qz,d2=e1x*qx+e1y*qy+e1z*qz;let dd;
+    if(d1<=0&&d2<=0)dd=qx*qx+qy*qy+qz*qz;else{const d3=d1-a00,d4=d2-a01;
+     if(d3>=0&&d4<=d3){const X=qx-e0x,Y=qy-e0y,Z=qz-e0z;dd=X*X+Y*Y+Z*Z}else{const vc=d1*d4-d3*d2;
+      if(vc<=0&&d1>=0&&d3<=0){const v=d1/(d1-d3),X=qx-v*e0x,Y=qy-v*e0y,Z=qz-v*e0z;dd=X*X+Y*Y+Z*Z}else{const d5=d1-a01,d6=d2-a11;
+       if(d6>=0&&d5<=d6){const X=qx-e1x,Y=qy-e1y,Z=qz-e1z;dd=X*X+Y*Y+Z*Z}else{const vb=d5*d2-d1*d6;
+        if(vb<=0&&d2>=0&&d6<=0){const w=d2/(d2-d6),X=qx-w*e1x,Y=qy-w*e1y,Z=qz-w*e1z;dd=X*X+Y*Y+Z*Z}else{const va=d3*d6-d5*d4;
+         if(va<=0&&d4-d3>=0&&d5-d6>=0){const w=(d4-d3)/((d4-d3)+(d5-d6)),X=qx-e0x-w*(e1x-e0x),Y=qy-e0y-w*(e1y-e0y),Z=qz-e0z-w*(e1z-e0z);dd=X*X+Y*Y+Z*Z}else dd=pd*pd}}}}}
+    const p=i+row;if(dd<U[p])U[p]=dd}}}
+ if(prog)await prog(1);
+ /* outside: everything reached from a corner of the grid without crossing a closed edge (bit 8) */
+ {const st=new Int32Array(N);let n=0;st[n++]=0;BL[0]|=8;const lx=nx-1,ly=ny-1,lz=nz-1;
+  while(n){const p=st[--n],i=p%nx,j=((p/nx)|0)%ny,k=(p/sxy)|0,b=BL[p];let q;
+   if(i<lx&&!(b&1)&&!(BL[q=p+1]&8)){BL[q]|=8;st[n++]=q}if(i>0&&!(BL[q=p-1]&9)){BL[q]|=8;st[n++]=q}
+   if(j<ly&&!(b&2)&&!(BL[q=p+nx]&8)){BL[q]|=8;st[n++]=q}if(j>0&&!(BL[q=p-nx]&10)){BL[q]|=8;st[n++]=q}
+   if(k<lz&&!(b&4)&&!(BL[q=p+sxy]&8)){BL[q]|=8;st[n++]=q}if(k>0&&!(BL[q=p-sxy]&12)){BL[q]|=8;st[n++]=q}}}
+ /* further from the surface the distance is carried on from the exact band (two sweeps over the 26 neighbours) */
+ const D=U;let nin=0,nband=0;for(let p=0;p<N;p++){if(D[p]<=1){D[p]=Math.sqrt(D[p]);nband++}else D[p]=1e9;if(!(BL[p]&8))nin++}
+ if(prog)await prog(1);
+ {const r2=Math.SQRT2,r3=Math.sqrt(3),a=1+nx,b=nx-1,c=sxy+1,d2=sxy-1,e=sxy+nx,f=sxy-nx,g=sxy+nx+1,g2=sxy+nx-1,g3=sxy-nx+1,g4=sxy-nx-1;
+  for(let k=1;k<nz-1;k++)for(let j=1;j<ny-1;j++){let p=1+nx*j+sxy*k;for(let i=1;i<nx-1;i++,p++){let m=D[p];if(m<=1)continue;let v;
+    if((v=D[p-1]+1)<m)m=v;if((v=D[p-nx]+1)<m)m=v;if((v=D[p-sxy]+1)<m)m=v;if((v=D[p-a]+r2)<m)m=v;if((v=D[p-b]+r2)<m)m=v;if((v=D[p-c]+r2)<m)m=v;if((v=D[p-d2]+r2)<m)m=v;if((v=D[p-e]+r2)<m)m=v;if((v=D[p-f]+r2)<m)m=v;
+    if((v=D[p-g]+r3)<m)m=v;if((v=D[p-g2]+r3)<m)m=v;if((v=D[p-g3]+r3)<m)m=v;if((v=D[p-g4]+r3)<m)m=v;D[p]=m}}
+  if(prog)await prog(1);
+  for(let k=nz-2;k>0;k--)for(let j=ny-2;j>0;j--){let p=nx-2+nx*j+sxy*k;for(let i=nx-2;i>0;i--,p--){let m=D[p];if(m<=1)continue;let v;
+    if((v=D[p+1]+1)<m)m=v;if((v=D[p+nx]+1)<m)m=v;if((v=D[p+sxy]+1)<m)m=v;if((v=D[p+a]+r2)<m)m=v;if((v=D[p+b]+r2)<m)m=v;if((v=D[p+c]+r2)<m)m=v;if((v=D[p+d2]+r2)<m)m=v;if((v=D[p+e]+r2)<m)m=v;if((v=D[p+f]+r2)<m)m=v;
+    if((v=D[p+g]+r3)<m)m=v;if((v=D[p+g2]+r3)<m)m=v;if((v=D[p+g3]+r3)<m)m=v;if((v=D[p+g4]+r3)<m)m=v;D[p]=m}}}
+ const far=nx+ny+nz;for(let p=0;p<N;p++){const v=D[p]>far?far:D[p];D[p]=(BL[p]&8?v:-v)*h}
+ return{D,IN:BL,nx,ny,nz,h,o,mn,mx,nin,nband,tris:nt}}
+/* reads of the volume between its grid points */
+function buildRField(vol){const D=vol.D,nx=vol.nx,sxy=nx*vol.ny,ih=1/vol.h,ox=vol.o[0],oy=vol.o[1],oz=vol.o[2],mx=nx-1.001,my=vol.ny-1.001,mz=vol.nz-1.001;
+ return(x,y,z)=>{let u=(x-ox)*ih,v=(y-oy)*ih,w=(z-oz)*ih;if(!(u>0))u=0;else if(u>mx)u=mx;if(!(v>0))v=0;else if(v>my)v=my;if(!(w>0))w=0;else if(w>mz)w=mz;const i=u|0,j=v|0,k=w|0,p=i+nx*j+sxy*k,q=p+nx,r=p+sxy,s=r+nx;u-=i;v-=j;w-=k;
+  const a=D[p]+(D[p+1]-D[p])*u,b=D[q]+(D[q+1]-D[q])*u,c=D[r]+(D[r+1]-D[r])*u,d=D[s]+(D[s+1]-D[s])*u,e=a+(b-a)*v,f=c+(d-c)*v;return e+(f-e)*w}}
+/* the plane x = c that mirrors the solid onto itself best, looked for near the middle of the solid (like buildQPlane, in 3D). fit = the part of the solid that lies on its mirror image */
+function buildRPlane(vol){const A=vol.IN,nx=vol.nx,ny=vol.ny,nz=vol.nz,sxy=nx*ny;let sx=0,n=0;for(let k=0;k<nz;k+=2)for(let j=0;j<ny;j+=2){const o=nx*j+sxy*k;for(let i=0;i<nx;i++)if(!(A[o+i]&8)){sx+=i;n++}}if(!n)return null;
+ const c0=Math.round(2*sx/n),R=Math.max(4,Math.round(nx*.06)),sc=new Map(),ov=c2=>{let s=0;const a=Math.max(0,c2-nx+1),b=Math.min(nx-1,c2);for(let k=0;k<nz;k+=2)for(let j=0;j<ny;j+=2){const o=nx*j+sxy*k;for(let i=a;i<=b;i++)if(!(A[o+i]&8)&&!(A[o+c2-i]&8))s++}return s};
+ let best=-1,bc=c0;for(let c2=c0-R;c2<=c0+R;c2++){const s=ov(c2);sc.set(c2,s);if(s>best){best=s;bc=c2}}
+ let off=0;const a=sc.get(bc-1),b=sc.get(bc+1);if(a!==undefined&&b!==undefined){const den=a-2*best+b;if(den<0)off=.5*(a-b)/den}
+ return{xc:Math.round((vol.o[0]+(bc+off)/2*vol.h)*1e5)/1e5,fit:best/n}}
+/* box blur of a grid along its three axes, in place (half-width r cells) */
+function buildRBlur(A,nx,ny,nz,r){const sxy=nx*ny,n=Math.max(nx,ny,nz),L=new Float32Array(n),one=(o,st,len)=>{let s=0;for(let i=0;i<len;i++)L[i]=A[o+i*st];for(let i=0;i<=r&&i<len;i++)s+=L[i];for(let i=0;i<len;i++){const a=Math.max(0,i-r),b=Math.min(len-1,i+r);A[o+i*st]=s/(b-a+1);if(i+r+1<len)s+=L[i+r+1];if(i-r>=0)s-=L[i-r]}};
+ for(let k=0;k<nz;k++)for(let j=0;j<ny;j++)one(nx*j+sxy*k,1,nx);for(let k=0;k<nz;k++)for(let i=0;i<nx;i++)one(i+sxy*k,nx,ny);for(let j=0;j<ny;j++)for(let i=0;i<nx;i++)one(i+nx*j,sxy,nz);return A}
+/* how much of the shape a face of size s would miss, at every grid point near the surface (world units): the difference between the volume and the volume
+   blurred over the size of a face, averaged over the surface nearby. High on steps, creases, small bumps and thin parts; near zero on big smooth areas */
+function buildRDetail(vol,s){const D=vol.D,nx=vol.nx,ny=vol.ny,nz=vol.nz,N=D.length,h=vol.h,r=Math.max(1,Math.round(.5*s/h)),E=buildRBlur(Float32Array.from(D),nx,ny,nz,r),W=new Float32Array(N),lim=1.5*h;
+ for(let p=0;p<N;p++){const d=D[p];if(d<lim&&d>-lim){W[p]=1;E[p]=Math.abs(E[p]-d)}else E[p]=0}const R=Math.max(2,Math.round(s/h));buildRBlur(E,nx,ny,nz,R);buildRBlur(W,nx,ny,nz,R);for(let p=0;p<N;p++)E[p]=W[p]>1e-4?E[p]/W[p]:0;return E}
+/* the quad model of a volume. opt: faces, smooth, sym, symk, detail, crisp */
+function buildRMesh(vol,opt){opt=Object.assign({},BUILDR,opt||{});const f0=buildRField(vol),h=vol.h,B=[vol.mn[0]-h,vol.mx[0]+h,vol.mn[1]-h,vol.mx[1]+h,vol.mn[2]-h,vol.mx[2]+h],Lg=Math.max(vol.mx[0]-vol.mn[0],vol.mx[1]-vol.mn[1],vol.mx[2]-vol.mn[2]);let field=f0,xc=(B[0]+B[1])/2,fit=1;const sym=opt.sym>0,tm={},T0=performance.now();
+ if(sym){const P=buildRPlane(vol);if(P){xc=P.xc;fit=P.fit}const k=opt.symk|0,t0=(opt.symt||.004)*Lg,t1=3*t0;
+  /* the two halves made one: 0 = averaged, but a part that only one side has (the other side is clearly outside there) is kept whole on both sides; 1 = plainly averaged; 2, 3 = the half on the +x, -x side mirrored */
+  field=k===2?(x,y,z)=>f0(x<xc?2*xc-x:x,y,z):k===3?(x,y,z)=>f0(x>xc?2*xc-x:x,y,z):k===1?(x,y,z)=>.5*(f0(x,y,z)+f0(2*xc-x,y,z)):(x,y,z)=>{const a=f0(x,y,z),b=f0(2*xc-x,y,z),u=a>b?a:b,av=.5*(a+b);if(u<=t0)return av;const mn=a<b?a:b;return u>=t1?mn:av+(mn-av)*(u-t0)/(t1-t0)}}
+ /* the mesher samples the shape finely enough for about 200,000 samples inside it */
+ const mo=Object.assign({qsamp:Math.min(6e6,Math.max(8e5,(opt.rsamp||2e5)*(B[1]-B[0])*(B[3]-B[2])*(B[5]-B[4])/(vol.nin*h*h*h)))},opt,{qxc:xc,qsym:1,qslit:1});
+ /* (deep) the mesher's first cage of boxes is made finer (over 1,000 faces, split once or twice less), so that it reaches into gaps and folds a coarse cage would bridge: between shell and body, under the chin, behind a bandana tail. The price is more points where 3 or 5 lines meet */
+ if(opt.deep>0&&mo.qlev===undefined)mo.qlev=Math.max(1,Math.floor(Math.log((opt.detail>0?(mo.qshare||.78):1)*Math.max(200,opt.faces)/1250)/Math.log(4)));
+ /* finer faces go where they are needed most: a point wants faces of about 0.4 of the thickness of its part, or small enough to miss no more than a set height of the shape's detail */
+ const s0=Math.sqrt(.5*vol.nband*h*h/Math.max(200,opt.faces));let G=null;
+ if(opt.detail>0&&(opt.feat===undefined||opt.feat>0)){const g0=buildRField({D:buildRDetail(vol,s0),nx:vol.nx,ny:vol.ny,nz:vol.nz,h,o:vol.o}),e0=(opt.feat||.0006)*Lg;G=sym?(x,y,z)=>.5*(g0(x,y,z)+g0(2*xc-x,y,z)):g0;
+  mo.qkey=(p,tk)=>{const e=G(p[0],p[1],p[2]),w=s0*Math.sqrt(e0/(e>1e-9?e:1e-9)),t=.4*tk;return t<w?t:w}}
+ tm.detail=performance.now()-T0;let m=null,chk=null;
+ /* the mesher's result is checked: every edge must have exactly 2 faces. If not, the shape is sampled a little differently and meshed again */
+ for(let tr=0;tr<3;tr++){m=buildQMesh(field,B,()=>{},mo,null);if(!m.f.length)return{v:[],f:[],info:{}};chk=buildRCheck(m);if(!chk.open&&!chk.many)break;mo.qsamp*=.8}chk.doublets=buildRDoublets(m);tm.quads=performance.now()-T0;
+ let crisp=null;if(opt.crisp>0)crisp=buildRCrisp(m,field,xc,sym,h,opt);const v2=m.v.map(q=>q.map(c=>+c.toFixed(5)));m.v=v2;const eased=buildREase(m,xc,sym);tm.crisp=performance.now()-T0;
+ let vol6=0;m.f.forEach(f=>{const a=v2[f[0]];for(let q=1;q<3;q++){const b=v2[f[q]],c=v2[f[q+1]];vol6+=a[0]*(b[1]*c[2]-b[2]*c[1])-a[1]*(b[0]*c[2]-b[2]*c[0])+a[2]*(b[0]*c[1]-b[1]*c[0])}});if(vol6<0)m.f.forEach(f=>f.reverse());
+ return{v:v2,f:m.f,info:Object.assign({symFit:fit,vol:vol6/6,crisp,dartsEased:eased,check:chk,tmR:tm},m.info)}}
+/* a point with only 2 faces (the mesher leaves one at each free corner of a wall between two parts that lie against each other): its two faces are made one, and the point goes. m = {v,f,mir} */
+function buildRDoublets(m){let n=0;for(let it=0;it<4;it++){const nv=m.v.length,st=buildQStar(nv,m.f),dead=new Uint8Array(m.f.length),used=new Uint8Array(m.f.length),gone=new Uint8Array(nv);let ch=0;
+  for(let v=0;v<nv;v++){if(st.s[v+1]-st.s[v]!==2)continue;const f=st.l[st.s[v]],g=st.l[st.s[v]+1];if(used[f]||used[g])continue;const qf=m.f[f],qg=m.f[g],kf=qf.indexOf(v),kg=qg.indexOf(v),a=qf[(kf+1)&3],c=qf[(kf+2)&3],b=qf[(kf+3)&3],d=qg[(kg+2)&3];
+   if(qg[(kg+1)&3]!==b||qg[(kg+3)&3]!==a||c===d)continue;m.f[f]=[a,c,b,d];dead[g]=1;used[f]=used[g]=1;gone[v]=1;ch++}
+  if(!ch)break;n+=ch;const map=new Int32Array(nv);let k=0;for(let i=0;i<nv;i++)map[i]=gone[i]?-1:k++;m.v=m.v.filter((p,i)=>!gone[i]);m.f=m.f.filter((q,f)=>!dead[f]).map(q=>q.map(i=>map[i]));
+  if(m.mir){const mr=new Int32Array(k);for(let i=0;i<nv;i++)if(!gone[i]){const j=map[m.mir[i]];mr[map[i]]=j<0?map[i]:j}m.mir=mr}}
+ return n}
+/* edges of a quad mesh that do not have exactly 2 faces: open = 1 face, many = more than 2 */
+function buildRCheck(m){const nv=m.v.length,em=new Map();let open=0,many=0;m.f.forEach(q=>{for(let k=0;k<4;k++){const a=q[k],b=q[(k+1)&3],key=a<b?a*nv+b:b*nv+a;em.set(key,(em.get(key)||0)+1)}});em.forEach(n=>{if(n<2)open++;else if(n>2)many++});return{open,many}}
+/* quads with a corner pointing inwards are eased flat: their points move half way to the middle of their neighbours, a few times. Returns how many were left */
+function buildREase(m,xc,sym){const V=m.v,Q=m.f,nv=V.length,mir=sym?m.mir:null,R=buildQRing(nv,Q);let left=0;
+ const bad=q=>{const A=V[q[0]],B=V[q[1]],C=V[q[2]],D=V[q[3]],ux=C[0]-A[0],uy=C[1]-A[1],uz=C[2]-A[2],vx=D[0]-B[0],vy=D[1]-B[1],vz=D[2]-B[2],nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;if(nx*nx+ny*ny+nz*nz<1e-20)return true;
+  for(let k=0;k<4;k++){const a=V[q[(k+3)&3]],b=V[q[k]],c=V[q[(k+1)&3]],px=c[0]-b[0],py=c[1]-b[1],pz=c[2]-b[2],qx=a[0]-b[0],qy=a[1]-b[1],qz=a[2]-b[2];if((py*qz-pz*qy)*nx+(pz*qx-px*qz)*ny+(px*qy-py*qx)*nz<=0)return true}return false};
+ for(let it=0;it<=16;it++){const mk=new Uint8Array(nv),w=it<8?.5:1;left=0;Q.forEach(q=>{if(bad(q)){left++;q.forEach(i=>{mk[i]=1})}});if(!left||it===16)break;if(mir)for(let i=0;i<nv;i++)if(mk[i])mk[mir[i]]=1;const P=[];
+  for(let i=0;i<nv;i++){if(!mk[i]||(mir&&mir[i]<i))continue;let x=0,y=0,z=0;const a=R.s[i],b=R.s[i+1];for(let s=a;s<b;s++){const p=V[R.l[s]];x+=p[0];y+=p[1];z+=p[2]}P.push(i,V[i][0]+w*(x/(b-a)-V[i][0]),V[i][1]+w*(y/(b-a)-V[i][1]),V[i][2]+w*(z/(b-a)-V[i][2]))}
+  for(let p=0;p<P.length;p+=4){const q=V[P[p]],i=P[p];q[0]=mir&&mir[i]===i?xc:P[p+1];q[1]=P[p+2];q[2]=P[p+3]}if(mir)for(let i=0;i<nv;i++){const j=mir[i];if(j<i){V[i][0]=2*xc-V[j][0];V[i][1]=V[j][1];V[i][2]=V[j][2]}}}
+ return left}
+/* crisp creases: every point is moved to where the detailed surface round it, taken as flat pieces, meets (the corner of a step, the line of a crease), instead of
+   lying somewhere on the rounded-over shape. On smooth areas the pieces all agree and the point stays. A point never moves further than a part of its edges, and a
+   move that would fold a face is taken back. m = {v,f,mir} */
+function buildRCrisp(m,field,xc,sym,h,opt){const V=m.v,Q=m.f,nv=V.length,mir=sym?m.mir:null,e=.75*h,rounds=opt.crispn||2,lim=opt.crispl||.35,lam=opt.crispr||.08;
+ const st=buildQStar(nv,Q),fnorm=(q,P)=>{const a=P[q[0]],b=P[q[1]],c=P[q[2]],d=P[q[3]],ux=c[0]-a[0],uy=c[1]-a[1],uz=c[2]-a[2],vx=d[0]-b[0],vy=d[1]-b[1],vz=d[2]-b[2];return[uy*vz-uz*vy,uz*vx-ux*vz,ux*vy-uy*vx]};
+ /* a quad with a corner that points inwards (the corner's own normal is against the face's) */
+ const dart=(q,P,n)=>{for(let k=0;k<4;k++){const a=P[q[(k+3)&3]],b=P[q[k]],c=P[q[(k+1)&3]],ux=c[0]-b[0],uy=c[1]-b[1],uz=c[2]-b[2],vx=a[0]-b[0],vy=a[1]-b[1],vz=a[2]-b[2];if((uy*vz-uz*vy)*n[0]+(uz*vx-ux*vz)*n[1]+(ux*vy-uy*vx)*n[2]<=0)return true}return false};
+ const N0=Q.map(q=>fnorm(q,V)),D0=Q.map((q,f)=>dart(q,V,N0[f])?1:0);let moved=0,back=0;
+ for(let it=0;it<rounds;it++){const P=V.map(p=>p.slice());
+  for(let i=0;i<nv;i++){if(mir&&mir[i]<i)continue;const p=V[i],on=mir&&mir[i]===i;let a00=0,a01=0,a02=0,a11=0,a12=0,a22=0,b0=0,b1=0,b2=0,n=0,el=1e9;
+   const add=(mx,my,mz)=>{const d=field(mx,my,mz);let gx=field(mx+e,my,mz)-field(mx-e,my,mz),gy=field(mx,my+e,mz)-field(mx,my-e,mz),gz=field(mx,my,mz+e)-field(mx,my,mz-e);const gl=Math.hypot(gx,gy,gz);if(gl<1e-9)return;gx/=gl;gy/=gl;gz/=gl;
+    /* the flat piece through the surface point under the sample; r = how far the point is from it */const r=gx*(mx-p[0])+gy*(my-p[1])+gz*(mz-p[2])-d;a00+=gx*gx;a01+=gx*gy;a02+=gx*gz;a11+=gy*gy;a12+=gy*gz;a22+=gz*gz;b0+=gx*r;b1+=gy*r;b2+=gz*r;n++};
+   add(p[0],p[1],p[2]);for(let s=st.s[i];s<st.s[i+1];s++){const q=Q[st.l[s]],k=q.indexOf(i);for(let j=1;j<4;j++){const o=V[q[(k+j)&3]],dx=o[0]-p[0],dy=o[1]-p[1],dz=o[2]-p[2];if(j!==2){const l=Math.hypot(dx,dy,dz);if(l<el)el=l}add(p[0]+.5*dx,p[1]+.5*dy,p[2]+.5*dz)}}
+   if(n<4)continue;const w=lam*n;a00+=w;a11+=w;a22+=w;
+   /* solve the 3 by 3 system */const c00=a11*a22-a12*a12,c01=a02*a12-a01*a22,c02=a01*a12-a02*a11,det=a00*c00+a01*c01+a02*c02;if(!(Math.abs(det)>1e-12))continue;
+   let dx=(c00*b0+c01*b1+c02*b2)/det,dy=(c01*b0+(a00*a22-a02*a02)*b1+(a01*a02-a00*a12)*b2)/det,dz=(c02*b0+(a01*a02-a00*a12)*b1+(a00*a11-a01*a01)*b2)/det;if(on)dx=0;
+   const l=Math.hypot(dx,dy,dz),mxl=lim*el;if(l>mxl){dx*=mxl/l;dy*=mxl/l;dz*=mxl/l}if(l>1e-7){P[i]=[p[0]+dx,p[1]+dy,p[2]+dz];moved++}}
+  if(mir)for(let i=0;i<nv;i++){const j=mir[i];if(j<i)P[i]=[2*xc-P[j][0],P[j][1],P[j][2]]}
+  /* a face turned too far from where it was: its points go back */
+  for(let pass=0;pass<4;pass++){let bad=0;const R=new Uint8Array(nv);Q.forEach((q,f)=>{const a=fnorm(q,P),b=N0[f],d=a[0]*b[0]+a[1]*b[1]+a[2]*b[2],la=Math.hypot(a[0],a[1],a[2]),lb=Math.hypot(b[0],b[1],b[2]);if(!(d>.6*la*lb)||la<.4*lb||dart(q,P,a)&&!D0[f]){bad++;q.forEach(i=>{R[i]=1})}});if(!bad)break;
+   for(let i=0;i<nv;i++)if(R[i]||(mir&&R[mir[i]])){if(P[i]!==V[i]){P[i]=V[i];back++}}}
+  for(let i=0;i<nv;i++)V[i]=P[i]}
+ return{moved,back}}
+/* the command. opt.file = an OBJ file (File, Blob or text) to rebuild; without it the selected objects are rebuilt. One new object, one undo step */
+async function buildRebuild(opt){opt=Object.assign({},BUILDR,opt||{});if(BUILDR._busy){toast('Rebuild as mid poly is still working…');return null}BUILDR._busy=1;
+ try{const t0=performance.now(),tm={},say=async m=>{toast(m,60000);await buildRWait()};let S=null,key='',srcObjs=[],name='';
+  if(opt.file){const f=opt.file;name=typeof f==='string'?(opt.name||'OBJ'):(f.name||'OBJ');key='f|'+name+'|'+(typeof f==='string'?f.length:f.size+'|'+(f.lastModified||0))+'|'+opt.res}
+  else{const Tn=new Set(osel);if(objs[sel])Tn.add(objs[sel]);srcObjs=[...Tn].filter(o=>o&&objs.indexOf(o)>=0);
+   /* pressed again on the result of the last run: its source objects are rebuilt again */
+   if(srcObjs.length===1&&srcObjs[0]===BUILDR._last&&BUILDR._src&&BUILDR._src.length&&BUILDR._src.every(o=>objs.indexOf(o)>=0))srcObjs=BUILDR._src;
+   if(!srcObjs.length){toast('Rebuild as mid poly: select the detailed object first, or pick an OBJ file',7000);return null}name=srcObjs.length>1?srcObjs.length+' objects':srcObjs[0].name}
+  let vol=opt.file&&BUILDR._vol&&BUILDR._vol.key===key?BUILDR._vol:null;
+  if(!vol){if(opt.file){await say('Rebuild as mid poly: reading '+name+'…');S=await buildRParse(opt.file,async p=>{toast('Rebuild as mid poly: reading '+name+' '+Math.round(p*100)+'%',60000);await buildRWait()})}else S=buildRSel(srcObjs);
+   tm.read=performance.now()-t0;if(S.nt<4){toast('Rebuild as mid poly found no faces in '+name);return null}
+   await say('Rebuild as mid poly: measuring '+S.nt.toLocaleString()+' triangles…');vol=await buildRVolume(S,opt.res,async p=>{toast('Rebuild as mid poly: measuring '+S.nt.toLocaleString()+' triangles '+Math.round(p*100)+'%',60000);await buildRWait()});S=null;
+   vol.key=key;tm.volume=performance.now()-t0-tm.read;BUILDR._vol=opt.file?vol:null}
+  if(vol.nin<8){toast('Rebuild as mid poly: '+name+' is not a closed shape (it has no inside), so it can not be rebuilt',9000);return null}
+  await say('Rebuild as mid poly: laying about '+opt.faces+' quads on the shape…');const t1=performance.now(),m=buildRMesh(vol,opt);tm.mesh=performance.now()-t1;
+  if(m.f.length<8){toast('Rebuild as mid poly could not make a shape from '+name);return null}
+  const old=BUILDR._last,oi=objs.indexOf(old);if(oi>=0&&old.nodes.length===1&&old.nodes[0].type==='Mesh')objs.splice(oi,1);
+  let hid=0;if(opt.hide&&!opt.file)srcObjs.forEach(o=>{if(!o.hid){o.hid=true;hid++}});
+  const o=addObj('Mesh',0);o.nodes[0].mesh={v:m.v,f:m.f};o.nodes[0].dirty=true;o.name='Rebuilt'+uid;o.color='#8f9a94';if(opt.skin&&(skinPic('front')||skinPic('side')))fitSkin([o],true);BUILDR._last=o;BUILDR._src=opt.file?null:srcObjs;
+  tm.all=performance.now()-t0;const r={faces:m.f.length,points:m.v.length,tris:vol.tris,hid,grid:[vol.nx,vol.ny,vol.nz],cell:vol.h,symFit:m.info.symFit,ms:Math.round(tm.all),tm,info:m.info};all();commit();
+  toast('Rebuilt '+name+' ('+vol.tris.toLocaleString()+' triangles) as one model of '+r.faces+' quads'+(opt.sym>0&&r.symFit<.9?'. Its two halves differ a good deal ('+Math.round(r.symFit*100)+'% alike): switch Symmetric off to keep each side as it is':'')+(hid?' ('+hid+' source object'+(hid>1?'s were':' was')+' hidden)':'')+'. Ctrl+Z undoes it.',9000);return r}
+ catch(e){console.error(e);toast('Rebuild as mid poly failed: '+(e&&e.message||e),9000);return null}finally{BUILDR._busy=0}}
+/* picking the OBJ file: the Windows app's own Open dialog, or the browser's file chooser */
+async function buildRPick(){if(NATIVE()&&typeof window.j3dOpenDlg==='function'&&typeof window.j3dRead==='function'){const cur=curFile.handle&&curFile.handle.path||'',path=await natDlg('open',natDir(cur));if(!path)return null;toast('Reading '+path+'…',60000);await buildRWait();
+   const r=await window.j3dRead(path);if(!r||r.err){toast('Could not open '+path+(r&&r.err?': '+r.err:''));return null}const nm=path.split(/[\\/]/).pop();let f;
+   if(typeof r.b64==='string'){const bin=atob(r.b64),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);f=new File([u],nm)}else f=new File([r.text],nm);return f}
+ return new Promise(res=>{let i=document.getElementById('buildRIn');if(!i){i=document.createElement('input');i.type='file';i.id='buildRIn';i.accept='.obj';i.hidden=true;document.body.appendChild(i)}
+  i.onchange=()=>{const f=i.files[0];i.value='';res(f||null)};i.oncancel=()=>res(null);i.click()})}
+async function buildRRun(){if(BUILDR.src==='file'){if(!BUILDR._file){BUILDR._file=await buildRPick();buildRPop()}if(!BUILDR._file)return null;return buildRebuild({file:BUILDR._file})}return buildRebuild({})}
+function buildRPop(){let f=document.getElementById('buildRPop');if(!f){f=document.createElement('div');f.id='buildRPop';f.className='fpal';f.style.cssText='left:14px;top:44px;width:290px';
+  const row=(k,l,mn,mx,st,tip)=>'<div title="'+tip+'" style="display:flex;align-items:center;gap:6px;font-size:12px;margin-bottom:7px"><span style="width:76px">'+l+'</span><input type="range" data-k="'+k+'" min="'+mn+'" max="'+mx+'" step="'+st+'" style="flex:1;min-width:0"><b data-v="'+k+'" style="width:40px;text-align:right;font-weight:500"></b></div>';
+  const chk=(k,l,tip)=>'<label title="'+tip+'" style="display:flex;align-items:center;gap:6px;font-size:12px;margin-bottom:6px"><input type="checkbox" data-c="'+k+'">'+l+'</label>';
+  f.innerHTML='<div class="fh"><b>Rebuild as mid poly</b><span class="sp"></span><button data-x="close">✕</button></div><div class="fb" style="display:block;padding:8px 10px;max-width:none">'+
+   '<div style="font-size:12px;margin-bottom:4px">Detailed model</div><label title="Rebuild a detailed OBJ file straight from disk. It is not added to the scene, so even a file of millions of faces is fine" style="display:flex;align-items:center;gap:6px;font-size:12px;margin-bottom:5px"><input type="radio" name="buildRSrc" data-s="file">OBJ file<button data-x="pick" style="padding:1px 8px;margin-left:4px">Pick…</button><span data-fn style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.8"></span></label>'+
+   '<label title="Rebuild the selected object or objects of the scene as one model" style="display:flex;align-items:center;gap:6px;font-size:12px;margin-bottom:9px"><input type="radio" name="buildRSrc" data-s="sel">The selected objects</label>'+
+   row('faces','Faces',2000,30000,500,'About how many faces the new model gets. Around 9,000 is mid poly; more faces keep more of the detail')+
+   row('res','Detail kept',160,400,16,'How finely the detailed model is measured: the number of steps along its longest side. Parts thinner than about two steps are lost, and gaps narrower than that close up. Higher is slower and needs more memory')+
+   row('smooth','Smoothing',0,4,1,'How much the grid of faces is relaxed. 0 keeps the lines closest to where the mesher first put them')+
+   chk('sym','Symmetric','Makes the left and right halves exact mirror images: the mirror plane is found from the model itself, and the two halves are averaged. Switch off to keep things that are on one side only')+
+   '<div title="How the two halves are made one when Symmetric is on. Averaged: small differences between the sides are evened out, and a part only one side has (a bandana tail) is kept and appears on both sides. Averaged only: a part only one side has fades away. One half mirrored: that half is copied exactly, nothing is blurred, the other half is not used" style="display:flex;align-items:center;gap:6px;font-size:12px;margin:-2px 0 7px 20px"><span>Halves</span><select data-q="symk" style="flex:1;min-width:0"><option value="0">Averaged, one-sided parts kept</option><option value="1">Averaged only</option><option value="2">Right half of the front view, mirrored</option><option value="3">Left half of the front view, mirrored</option></select></div>'+
+   chk('deep','Follow gaps and folds','Starts from a finer cage, so the faces reach into the gaps and folds of the detailed model (between a shell and the body, under a chin) instead of bridging them. Much closer to the shape; the price is more points where 3 or 5 lines meet instead of 4. Switch off for the most regular lines')+
+   chk('detail','Finer thin parts','Gives hands, toes and other thin or detailed parts faces half the size, and the big smooth areas slightly bigger ones, inside the same face count')+
+   chk('crisp','Crisp creases','After the faces are laid on the shape, their points are moved onto the nearby steps and creases of the detailed model, so a belt or a rim keeps its edge instead of being rounded over')+
+   chk('skin','Picture skin','Shows the rotoscope pictures on the new model (only when pictures are loaded)')+chk('hide','Hide the detailed objects','When the selected objects are rebuilt: hides them, so the new model is not drawn through them (Ctrl+Z brings them back)')+
+   '<div style="font-size:11px;opacity:.75;line-height:1.35;margin:4px 0 8px">Makes one new mid-poly model of clean quads from a detailed one. The new model stands exactly where the detailed one stands, so it stays lined up with your pictures.</div>'+
+   '<div style="display:flex;gap:6px;justify-content:flex-end"><button data-x="close" style="padding:3px 12px">Close</button><button data-x="go" style="padding:3px 12px">Rebuild</button></div></div>';
+  $('#vps').appendChild(f);const sync=()=>{f.querySelectorAll('[data-k]').forEach(i=>{i.value=BUILDR[i.dataset.k];f.querySelector('[data-v="'+i.dataset.k+'"]').textContent=BUILDR[i.dataset.k]});f.querySelectorAll('[data-c]').forEach(i=>{i.checked=BUILDR[i.dataset.c]>0});
+   f.querySelectorAll('[data-s]').forEach(i=>{i.checked=BUILDR.src===i.dataset.s});f.querySelector('[data-q]').value=BUILDR.symk;f.querySelector('[data-fn]').textContent=BUILDR._file?BUILDR._file.name:''};f._sync=sync;
+  f.addEventListener('change',e=>{const c=e.target.dataset.c,s=e.target.dataset.s,q=e.target.dataset.q;if(c)BUILDR[c]=e.target.checked?1:0;if(s)BUILDR.src=s;if(q)BUILDR[q]=+e.target.value});f.addEventListener('input',e=>{const k=e.target.dataset.k;if(k){BUILDR[k]=+e.target.value;sync()}});
+  f.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.x==='close')f.hidden=true;else if(b.dataset.x==='go')buildRRun();else if(b.dataset.x==='pick'){e.preventDefault();buildRPick().then(fl=>{if(fl){BUILDR._file=fl;BUILDR.src='file';sync()}})}});
+  f.querySelector('.fh').addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;const r=f.getBoundingClientRect(),pr=f.offsetParent.getBoundingClientRect(),ox=e.clientX-r.left,oy=e.clientY-r.top;
+   const mv=ev=>{f.style.left=Math.max(0,ev.clientX-pr.left-ox)+'px';f.style.top=Math.max(0,ev.clientY-pr.top-oy)+'px'},up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up)};addEventListener('pointermove',mv);addEventListener('pointerup',up)})}
+  f._sync();f.hidden=false}
 function rotoToggleEdit(){const s=ROTO[rotoPlane()];if(!s){toast('Load a rotoscope image first.');return}if(!rotoEdit&&!s.vis)s.vis=true;rotoEdit=!rotoEdit;rotoSync();draw();if(rotoEdit)toast('Drag the image to move it, drag a yellow corner to scale it. Zooming and rotating the scene never move it.')}
 function rotoVis(){const s=ROTO[rotoPlane()];if(!s)return;s.vis=!s.vis;if(!s.vis)rotoEdit=false;rotoSync();draw()}
 /* Scale rotoscope: makes every rotoscope image the same size as the one in the window you are working in, so the front and side views line up for modeling.
@@ -3693,7 +3907,7 @@ const CMDS=[
  {g:'View',l:'Keyboard shortcuts',k:'Shift+?',f:()=>showTip()},
  {g:'Rotoscope',l:'Rotoscope: load image',f:()=>rotoOpen()},
  {g:'Rotoscope',l:'Fit to rotoscope',f:()=>fitPop(),en:()=>!!objs[sel]},
- {g:'Rotoscope',l:'Build from pictures',f:()=>buildPop()},
+ {g:'Rotoscope',l:'Build from pictures',f:()=>buildPop()},{g:'Rotoscope',l:'Rebuild as mid poly',f:()=>buildRPop()},
  {g:'Rotoscope',l:'Picture skin',f:()=>skinToggle(),on:()=>{const T=new Set(osel);if(objs[sel])T.add(objs[sel]);return T.size>0&&[...T].every(o=>o&&o.skin)},en:()=>!!objs[sel]},
  {g:'Rotoscope',l:'Rotoscope: move and scale',f:()=>rotoInWin(()=>rotoToggleEdit()),on:()=>rotoEdit,en:()=>!!rotoTgt().s},
  {g:'Rotoscope',l:'Rotoscope: show or hide',f:()=>rotoInWin(()=>rotoVis()),on:()=>{const s=rotoTgt().s;return !!(s&&s.vis)},en:()=>!!rotoTgt().s},
