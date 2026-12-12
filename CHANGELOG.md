@@ -4,6 +4,23 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v244
+- **Bigger models without the slowdown.** Measured on all-quad turtles of 58,879 and 179,064 faces (times are per step, in a test browser without a real graphics card, so a real card will be faster still):
+  - **59k model**: turning the view went from about 0.23 s per frame to 0.002 s; clicking or dragging a point from about 0.7 s to 0.02 s; clicking an edge or face, selecting an edge loop and painting faces from 0.4-0.9 s to about 0.02 s; memory peak from 848 MB to 333 MB. The cause was that the fast "big model" drawing only started at 60,000 faces and this model has 58,879. It now starts at 30,000.
+  - **179k model**: clicking and dragging points, edges and faces is 3 to 6 times faster (for example dragging a point 0.16 s to 0.035 s per mouse move).
+  - Turning, panning and zooming redraw only the window you are in, and reuse the hidden-surface work between clicks when only big models are on screen.
+  - Loading a saved project with a big model is up to 3 times faster.
+  - **Without a graphics card**, big models are drawn as a sample of faces while the view turns (about 0.09 s per frame instead of 0.7 to 2 s) and in full when you stop.
+- **Guard rails instead of freezes**:
+  - An OBJ of more than 1,000,000 faces is not added straight away: Rebuild as mid poly opens with the file already chosen. Opening the same file again within 3 minutes loads it as it is.
+  - An OBJ of 300,000 faces or more opens with a note that Rebuild as mid poly can make a lighter model.
+  - Smooth preview on a model too detailed for it now says so instead of claiming it was applied.
+  - When old undo steps are dropped to save memory on a very large scene, a message says so once.
+- **Rebuild as mid poly**: Faces now goes up to 250,000 and Detail kept up to 640. With Faces 240,000, Detail kept 640, Symmetric off and Finer thin parts off, the 1.4 million triangle turtle gives 179,064 quads in about 15 seconds.
+- **Changed for models of 30,000 to 60,000 faces** (they now behave like 60,000+ models): Add loop edge and weight painting are refused with a message, Sculpt no longer adds detail under the brush, the coloured Loops display is off, above 25,000 visible points the dots are drawn as a sampled set, and box-selecting an object needs its centre inside the box. Loop cut, loop and ring selection, extrude, paint and undo give the same results as before.
+- Still slow: extrude on 179k faces takes about 0.8 s; saving a 179k project takes about 0.4 s and auto save about 0.7 s (19 MB file); without a graphics card any change other than moving the camera is a full redraw (0.7 s at 59k, 2 s at 179k); above about 700,000 faces extrude, save and load take seconds.
+- File formats are unchanged: projects open both ways between v243 and v244.
+
 ## v243
 - **Rebuild as mid poly** (Rotoscope tab): turns a detailed model into one clean mid-poly quad model. The detailed model supplies the shape; the loop-following mesher from Build from pictures supplies the lines. This is the accurate route when you have a high-poly model of the character (a sculpt, or the output of a picture-to-3D service) that is too heavy to use.
   - **Source**: an OBJ file you pick (read in pieces straight into memory, so a 145 MB / 1.4 million triangle file works without becoming a scene object), or the selected objects.

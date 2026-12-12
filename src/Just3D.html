@@ -777,7 +777,7 @@ function addObj(type,x,ops=[]){const o={name:type+(++uid),pos:[x,0,0],rot:[0,0,0
 function dirtyFrom(o,i){for(let j=i;j<o.nodes.length;j++)o.nodes[j].dirty=true}
 const editNode=o=>{const n=o&&o.nodes[o.nodes.length-1];return n&&n.type==='Edit'?n:undefined};
 function ensureEdit(o){let n=editNode(o);if(!n){n=mk('Edit');o.nodes.push(n)}return n}
-function setTool(t){if(typeof fselOn!=='undefined'&&t!=='face')fselOn=false;if(typeof loopOn!=='undefined'&&t!=='edge'){loopOn=false;slideOn=false;loopHov=null}if(typeof fhOn!=='undefined'&&fhOn&&t!==null)fhEnd();/* picking any tool ends the Cluster picker and lets go of a selected rotoscope, so they never catch clicks meant for the tool */if(typeof cpOn!=='undefined'&&cpOn&&!setTool.keepCp)cpOn=false;if(rotoEdit&&t!==null){rotoEdit=false}if(t==='ce'&&objs[sel]){const m=evaluate(objs[sel]);if(m&&m.f&&m.f.length>=HEAVY_MIN&&gpuOn&&GL&&!GL.lost){toast('This model has '+m.f.length.toLocaleString()+' polygons, which is too many for '+'Add loop edge'+' to stay responsive. Use Loop cut (Component mode) to add loops on a model this size.');return}}
+function setTool(t){if(typeof fselOn!=='undefined'&&t!=='face')fselOn=false;if(typeof loopOn!=='undefined'&&t!=='edge'){loopOn=false;slideOn=false;loopHov=null}if(typeof fhOn!=='undefined'&&fhOn&&t!==null)fhEnd();/* picking any tool ends the Cluster picker and lets go of a selected rotoscope, so they never catch clicks meant for the tool */if(typeof cpOn!=='undefined'&&cpOn&&!setTool.keepCp)cpOn=false;if(rotoEdit&&t!==null){rotoEdit=false}if(t==='ce'&&objs[sel]){const m=evaluate(objs[sel]);if(m&&m.f&&heavyFast(objs[sel],m)&&gpuOn&&GL&&!GL.lost){toast('This model has '+m.f.length.toLocaleString()+' polygons, which is too many for '+'Add loop edge'+' to stay responsive. Use Loop cut (Component mode) to add loops on a model this size.');return}}
  const same=t==='sepcut'?scOn:t==='ce'?ceOn:t==='karea'?knife&&kaOn:t==='odraw'?odOn&&!odFree:t==='fdraw'?odOn&&odFree:t==='draw'?drawOn:t==='knife'?knife&&!kaOn&&!scOn:t==='paint'?paintOn&&!wpOn:t==='wpaint'?wpOn:t==='joint'?jointOn:t==='sculpt'?sculptOn:(editMode&&sub===t);editMode=false;knife=false;kaOn=false;scOn=false;paintOn=false;wpOn=false;jointOn=false;sculptOn=false;kn=null;drawOn=false;dw=null;odOn=false;odFree=false;od=null;odCand=null;ceOn=false;ce=null;ceCand=null;selPts.clear();
  if(!same&&t){if(t==='ce')ceOn=true;else if(t==='odraw')odOn=true;else if(t==='fdraw'){odOn=true;odFree=true}else if(t==='draw')drawOn=true;else if(t==='knife')knife=true;else if(t==='karea'){knife=true;kaOn=true}else if(t==='sepcut'){knife=true;scOn=true}else if(t==='sculpt')sculptOn=true;else if(t==='joint')jointOn=true;else if(t==='paint')paintOn=true;else if(t==='wpaint'){paintOn=true;wpOn=true}else{editMode=true;sub=t;if(xf==='select')setXf('move')}}
  $('#tpt').classList.toggle('on',editMode&&sub==='pt');$('#tfc').classList.toggle('on',editMode&&sub==='face');$('#tkn').classList.toggle('on',knife);$('#tdg').classList.toggle('on',editMode&&sub==='edge');$('#tlp').classList.toggle('on',editMode&&sub==='loop');$('#tpn').classList.toggle('on',paintOn&&!wpOn);ringPrev=null;hoverK=null;if(typeof syncSelPanel==='function')syncSelPanel()}
@@ -873,6 +873,8 @@ function triPoly(P){const n=P.length;if(n<3)return[];if(n===3)return[[0,1,2]];
   if(!cut){for(let k=1;k<idx.length-1;k++)T.push([idx[0],idx[k],idx[k+1]]);return T}}
  T.push([idx[0],idx[1],idx[2]]);return T}
 const TRIC=new WeakMap(),FANS=[];
+/* a number per finished mesh object (v244 frame cache key) */
+const _muid=new WeakMap();let _mseq=0;const meshUid=m=>{let i=_muid.get(m);if(!i){i=++_mseq;_muid.set(m,i)}return i};
 const fanOf=n=>FANS[n]||(FANS[n]=Array.from({length:Math.max(0,n-2)},(_,k)=>[0,k+1,k+2]));
 /* triangles of face f of a mesh whose points are V (cached while the face and its points stay the same) */
 function triFace(f,V){const n=f.length;if(n<5)return fanOf(n);
@@ -894,15 +896,27 @@ function gpuPolys(polys,acc){const A=hexRgb(acc).map(v=>v/255);
   if(wire){const c=isel?[A[0],A[1],A[2],al]:[.63,.67,.72,.55*al],n=p.pts.length;for(let i=0;i<n;i++){const j=(i+1)%n;GP.line(p.pts[i],p.zs[i],p.pts[j],p.zs[j],c)}}}}
 /* ---- big models: a mesh with many faces is kept on the graphics card as ready-made triangles and moved/projected by the card itself, so turning the view stays fast. Used for plain viewing and moving (Object mode, shaded); editing, drawing and cutting tools on it fall back to the normal path. ---- */
 const HEAVY_MIN=60000;
+/* v244: the same fast path now starts at HEAVY_DRAW faces, so models of 30,000-60,000 faces turn and edit as quickly as the bigger ones. HEAVY_MIN itself is unchanged: it still decides which way history steps are computed (so saved files give the same shapes) and how far Smooth preview subdivides.
+   In the new range an object only takes the fast path when the fast path can show it the same way: no picture skin, no hidden faces, full opacity, not in Wireframe mode; anything else is drawn the old way. Its edges are drawn by the card too (heavyWire), as the old way did. */
+const HEAVY_DRAW=30000;
+const hasKeys=x=>{if(x)for(const k in x)return true;return false};
+const heavyFast=(o,m)=>!!m&&!!m.f&&(m.f.length>=HEAVY_MIN||(m.f.length>=HEAVY_DRAW&&!!o&&!o.skin&&!hasKeys(o.hf)&&oa(o)===1&&om(o)!==2));
 function heavyProg(gl){if(GL.hprog)return GL.hprog;
  const sh=(t,src)=>{const o=gl.createShader(t);gl.shaderSource(o,src);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(o));return o},pr=gl.createProgram();
- gl.attachShader(pr,sh(gl.VERTEX_SHADER,'attribute vec3 p;attribute vec3 n;attribute vec4 c;uniform vec2 res;uniform mat3 A;uniform vec3 t;uniform mat3 NM;uniform vec4 cam;uniform float ort;uniform float sel;uniform float cul;varying vec4 vc;'+
+ gl.attachShader(pr,sh(gl.VERTEX_SHADER,'attribute vec3 p;attribute vec3 n;attribute vec4 c;uniform vec2 res;uniform mat3 A;uniform vec3 t;uniform mat3 NM;uniform vec4 cam;uniform float ort;uniform float sel;uniform float cul;uniform float wir;varying vec4 vc;'+
   'void main(){vec3 v=A*p+t;float d,z;if(ort>0.5){d=cam.x;z=clamp(v.z/100.0,-0.99,0.99);}else{d=max(0.05,v.z+cam.x);z=max(-0.99,1.0-0.045/d);}'+
   'float sx=res.x*0.5+cam.z+cam.y*v.x/d;float sy=res.y*0.5+cam.w-cam.y*v.y/d;gl_Position=vec4(sx/res.x*2.0-1.0,1.0-sy/res.y*2.0,z,1.0);'+
-  'vec3 nv=normalize(NM*n);if(cul>0.5){float fc=ort>0.5?nv.z:dot(nv,vec3(v.xy,v.z+cam.x))/max(0.05,length(vec3(v.xy,v.z+cam.x)));if(fc>-0.001)gl_Position=vec4(3.0,3.0,3.0,1.0);}float sh=abs(-0.4*nv.x+0.6*nv.y-0.7*nv.z);vc=vec4(min(vec3(1.0),c.rgb*(0.3+0.7*sh)*sel),1.0);}'));
+  'vec3 nv=normalize(NM*n);if(cul>0.5){float fc=ort>0.5?nv.z:dot(nv,vec3(v.xy,v.z+cam.x))/max(0.05,length(vec3(v.xy,v.z+cam.x)));if(fc>-0.001)gl_Position=vec4(3.0,3.0,3.0,1.0);}float sh=abs(-0.4*nv.x+0.6*nv.y-0.7*nv.z);vc=vec4(min(vec3(1.0),c.rgb*(0.3+0.7*sh)*sel),1.0);if(wir>0.5)vc=c;}'));
  gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,'precision mediump float;varying vec4 vc;void main(){gl_FragColor=vc;}'));
  gl.bindAttribLocation(pr,0,'p');gl.bindAttribLocation(pr,1,'n');gl.bindAttribLocation(pr,2,'c');gl.linkProgram(pr);if(!gl.getProgramParameter(pr,gl.LINK_STATUS))throw new Error('link');
- GL.hprog=pr;GL.hu={};['res','A','t','NM','cam','ort','sel','cul'].forEach(k=>GL.hu[k]=gl.getUniformLocation(pr,k));GL.heavy=new WeakMap();GL.hsel=new WeakMap();return pr}
+ GL.hprog=pr;GL.hu={};['res','A','t','NM','cam','ort','sel','cul','wir'].forEach(k=>GL.hu[k]=gl.getUniformLocation(pr,k));GL.heavy=new WeakMap();GL.hsel=new WeakMap();
+ GL.u32=(typeof WebGL2RenderingContext!=='undefined'&&gl instanceof WebGL2RenderingContext)||!!gl.getExtension('OES_element_index_uint');return pr}
+/* v244: the edges of a fast-path model, drawn as lines by the card: the points once (rebuilt when the point list m.v is a new one, which every edit makes) and two point numbers per face side (rebuilt when the face list m.f is a new one). Kept with the viewport's triangle entry e and dropped with it. */
+function heavyWire(gl,e,m){if(!GL.u32)return null;let w=e.wire;if(!w)w=e.wire={vbo:gl.createBuffer(),ibo:gl.createBuffer(),v:null,f:null,n:0};
+ if(w.v!==m.v){const V=m.v,nv=V.length,a=new Float32Array(nv*3);for(let i=0;i<nv;i++){const p=V[i];a[i*3]=p[0];a[i*3+1]=p[1];a[i*3+2]=p[2]}gl.bindBuffer(gl.ARRAY_BUFFER,w.vbo);gl.bufferData(gl.ARRAY_BUFFER,a,gl.DYNAMIC_DRAW);gl.bindBuffer(gl.ARRAY_BUFFER,null);w.v=m.v}
+ if(w.f!==m.f){const F=m.f;let n=0;for(let i=0;i<F.length;i++)if(F[i].length>=3)n+=F[i].length;const a=new Uint32Array(n*2);let q=0;for(let i=0;i<F.length;i++){const f=F[i],L=f.length;if(L<3)continue;for(let k=0;k<L;k++){a[q++]=f[k];a[q++]=f[k+1===L?0:k+1]}}
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,w.ibo);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,a,gl.STATIC_DRAW);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,null);w.f=m.f;w.n=q}
+ return w}
 /* the triangles of mesh m (object space, flat shaded: per-vertex face normal and face colour); 24 bytes per vertex. list = only these faces; tint = blend this colour in (selected faces) */
 function heavyWriter(buf,o,m,tint){const V=m.v,F=m.f,fl=new Float32Array(buf),i16=new Int16Array(buf),u8=new Uint8Array(buf),col=new Map(),rgb=h=>{let c=col.get(h);if(!c){c=hexRgb(h);col.set(h,c)}return c};
  return(fi,w)=>{const f=F[fi];if(!f)return w;const n=f.length;if(n<3)return w;
@@ -963,20 +977,27 @@ function heavySync(gl,e,c){if(e.c===c&&e.ver===c.ver)return;
  e.c=c;e.ver=c.ver;e.count=c.w}
 function heavyEntry(o,m,oi,cy,sy,cp,sp,selList){let gl;try{gl=GL.gl;heavyProg(gl)}catch(_){return null}
  const sig=o.color;let e=hGet(GL.heavy,o,sig);
- {try{const c=heavyCPU(o,m,sig);if(!e){e={vbo:gl.createBuffer(),c:null,ver:-1};e.drop=()=>gl.deleteBuffer(e.vbo);hPut(GL.heavy,o,sig,e)}e.m=m;heavySync(gl,e,c)}catch(_){console.warn('big model draw failed',_&&_.stack||_);if(e)hDel(GL.heavy,o,e);return null}}
+ {try{const c=heavyCPU(o,m,sig);if(!e){e={vbo:gl.createBuffer(),c:null,ver:-1};e.drop=()=>{gl.deleteBuffer(e.vbo);if(e.wire){gl.deleteBuffer(e.wire.vbo);gl.deleteBuffer(e.wire.ibo);e.wire=null}};hPut(GL.heavy,o,sig,e)}e.m=m;heavySync(gl,e,c)}catch(_){console.warn('big model draw failed',_&&_.stack||_);if(e)hDel(GL.heavy,o,e);return null}}
  const sc=o.sc||[1,1,1],R=rotMat(o.rot),Rv=[[cy,0,sy],[sy*sp,cp,-cy*sp],[-sy*cp,sp,cy*cp]],A=mulM(Rv,mulM(R,diag(sc))),NM=mulM(Rv,mulM(R,diag(sc.map(v=>Math.abs(v)<1e-9?1:1/v)))),
   t=mulv(Rv,[o.pos[0]-tgt[0],o.pos[1]-tgt[1],o.pos[2]-tgt[2]]),col=M=>new Float32Array([M[0][0],M[1][0],M[2][0],M[0][1],M[1][1],M[2][1],M[0][2],M[1][2],M[2][2]]);
  const he={vbo:e.vbo,count:e.count,A:col(A),NM:col(NM),t:new Float32Array(t),sel:(oi===sel||osel.has(o))?1:.88,ort:ortho?1:0,cul:(frontOnly&&editMode&&oi===sel)?1:0,cam:new Float32Array([dist,draw.F,panX,panY])};
+ /* edges, exactly when the old path drew them: Shaded+wire, any object while editing or cutting with the knife (not the selected one while its loops are shown). Only for models under HEAVY_MIN, so the bigger ones look as they always did. */
+ if(m.f.length<HEAVY_MIN&&(om(o)>0||editMode||knife)&&!(loopOn&&oi===sel)){try{const w=heavyWire(gl,e,m);if(w&&w.n){const isel=oi===sel||osel.has(o),A=isel?hexRgb(getComputedStyle(document.documentElement).getPropertyValue('--acc').trim()||'#4c8dff'):null;he.wire=w;he.wc=isel?[A[0]/255,A[1]/255,A[2]/255,1]:[.63,.67,.72,.55]}}catch(_){console.warn('big model edges failed',_)}}
  if(!selList||!selList.length)return he;
  /* selected faces of a big model: a small second buffer drawn over the first in the accent colour */
  let h=selList.length;for(const i of selList)h=(h*31+i)|0;const key=h+'|'+sig;let se=GL.hsel.get(hKey(o));
  if(!se||se.m!==m||se.key!==key){if(se)gl.deleteBuffer(se.vbo);const c=heavyFill(o,m,selList,hexRgb(getComputedStyle(document.documentElement).getPropertyValue('--acc').trim()||'#4c8dff'));se={m,key,vbo:heavyUp(gl,c),count:c.w};GL.hsel.set(hKey(o),se)}
- return[he,{...he,vbo:se.vbo,count:se.count,sel:1}]}
+ return[he,{...he,vbo:se.vbo,count:se.count,sel:1,wire:null}]}
 function gpuHeavy(gl,W,H){gl.useProgram(GL.hprog);const u=GL.hu;gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.disable(gl.BLEND);gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1,1);
  gl.uniform2f(u.res,W,H);gl.enableVertexAttribArray(0);gl.enableVertexAttribArray(1);gl.enableVertexAttribArray(2);
  for(const e of GP.H){gl.bindBuffer(gl.ARRAY_BUFFER,e.vbo);gl.vertexAttribPointer(0,3,gl.FLOAT,false,24,0);gl.vertexAttribPointer(1,3,gl.SHORT,true,24,12);gl.vertexAttribPointer(2,4,gl.UNSIGNED_BYTE,true,24,20);
   gl.uniformMatrix3fv(u.A,false,e.A);gl.uniformMatrix3fv(u.NM,false,e.NM);gl.uniform3fv(u.t,e.t);gl.uniform4fv(u.cam,e.cam);gl.uniform1f(u.ort,e.ort);gl.uniform1f(u.sel,e.sel);gl.uniform1f(u.cul,e.cul||0);gl.drawArrays(gl.TRIANGLES,0,e.count)}
- gl.disableVertexAttribArray(2);gl.disable(gl.POLYGON_OFFSET_FILL);gl.bindBuffer(gl.ARRAY_BUFFER,null)}
+ gl.disableVertexAttribArray(2);gl.disable(gl.POLYGON_OFFSET_FILL);
+ if(GP.H.some(e=>e.wire)){gl.disableVertexAttribArray(1);gl.vertexAttrib3f(1,0,0,1);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);gl.uniform1f(u.wir,1);gl.uniform1f(u.cul,0);
+  for(const e of GP.H){const w=e.wire;if(!w)continue;gl.bindBuffer(gl.ARRAY_BUFFER,w.vbo);gl.vertexAttribPointer(0,3,gl.FLOAT,false,12,0);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,w.ibo);gl.vertexAttrib4f(2,e.wc[0],e.wc[1],e.wc[2],e.wc[3]);
+   gl.uniformMatrix3fv(u.A,false,e.A);gl.uniformMatrix3fv(u.NM,false,e.NM);gl.uniform3fv(u.t,e.t);gl.uniform4fv(u.cam,e.cam);gl.uniform1f(u.ort,e.ort);gl.drawElements(gl.LINES,w.n,gl.UNSIGNED_INT,0)}
+  gl.uniform1f(u.wir,0);gl.depthMask(true);gl.disable(gl.BLEND);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,null)}
+ gl.bindBuffer(gl.ARRAY_BUFFER,null)}
 /* the nearest big-model surface under a pixel (a ray against the triangles, once per click): {oi, z} or null */
 function heavyHit(x,y,only){const hv=draw.heavy||[];if(!hv.length)return null;const r=pixRay(x,y),fw=unview(0,0,1);let best=null;
  for(const oi of hv){if(only!==undefined&&oi!==only)continue;const o=objs[oi];if(!o)continue;const m=evaluate(o),V=m.v,ro=odPt(o,r.o),rd=odDir(o,r.d);let bt=Infinity,bf=-1;
@@ -2503,8 +2524,8 @@ function buildRPop(){let f=document.getElementById('buildRPop');if(!f){f=documen
   f.innerHTML='<div class="fh"><b>Rebuild as mid poly</b><span class="sp"></span><button data-x="close">✕</button></div><div class="fb" style="display:block;padding:8px 10px;max-width:none">'+
    '<div style="font-size:12px;margin-bottom:4px">Detailed model</div><label title="Rebuild a detailed OBJ file straight from disk. It is not added to the scene, so even a file of millions of faces is fine" style="display:flex;align-items:center;gap:6px;font-size:12px;margin-bottom:5px"><input type="radio" name="buildRSrc" data-s="file">OBJ file<button data-x="pick" style="padding:1px 8px;margin-left:4px">Pick…</button><span data-fn style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.8"></span></label>'+
    '<label title="Rebuild the selected object or objects of the scene as one model" style="display:flex;align-items:center;gap:6px;font-size:12px;margin-bottom:9px"><input type="radio" name="buildRSrc" data-s="sel">The selected objects</label>'+
-   row('faces','Faces',2000,30000,500,'About how many faces the new model gets. Around 9,000 is mid poly; more faces keep more of the detail')+
-   row('res','Detail kept',160,400,16,'How finely the detailed model is measured: the number of steps along its longest side. Parts thinner than about two steps are lost, and gaps narrower than that close up. Higher is slower and needs more memory')+
+   row('faces','Faces',2000,250000,1000,'About how many faces the new model gets. Around 9,000 is mid poly; more faces keep more of the detail. For 60,000 faces and more, raise Detail kept as well (640 for 180,000 and up), and expect the rebuild to take longer (about a quarter of a minute for 240,000)')+
+   row('res','Detail kept',160,640,16,'How finely the detailed model is measured: the number of steps along its longest side. Parts thinner than about two steps are lost, and gaps narrower than that close up. Higher is slower and needs more memory')+
    row('smooth','Smoothing',0,4,1,'How much the grid of faces is relaxed. 0 keeps the lines closest to where the mesher first put them')+
    chk('sym','Symmetric','Makes the left and right halves exact mirror images: the mirror plane is found from the model itself, and the two halves are averaged. Switch off to keep things that are on one side only')+
    '<div title="How the two halves are made one when Symmetric is on. Averaged: small differences between the sides are evened out, and a part only one side has (a bandana tail) is kept and appears on both sides. Averaged only: a part only one side has fades away. One half mirrored: that half is copied exactly, nothing is blurred, the other half is not used" style="display:flex;align-items:center;gap:6px;font-size:12px;margin:-2px 0 7px 20px"><span>Halves</span><select data-q="symk" style="flex:1;min-width:0"><option value="0">Averaged, one-sided parts kept</option><option value="1">Averaged only</option><option value="2">Right half of the front view, mirrored</option><option value="3">Left half of the front view, mirrored</option></select></div>'+
@@ -2586,9 +2607,17 @@ function heavyHitMany(pts,only){const hv=draw.heavy||[],out=pts.map(()=>null);if
    if(!out[s]||tw<out[s].t)out[s]={oi,t:tw,fi:bf[s],tObj:bt[s],P:po,z:(Pw[0]-tgt[0])*fw[0]+(Pw[1]-tgt[1])*fw[1]+(Pw[2]-tgt[2])*fw[2]}}}
  return out}
 let drawHold=false;
+/* v244: when only the camera of one window moved (orbit, pan, zoom, wheel), only that window is redrawn: nothing the other window shows depends on it, so it keeps exactly what it had (this also saves drawing the hidden window in single-window layout).
+   Falls back to the full redraw while a scene camera exists (its icon in the other window follows the view) and while recording. Every other change still goes through draw() and redraws both. */
+let drawOne=-1;
+/* v244 guard rail for computers without graphics card rendering: camMove is true only inside a camera-only redraw. An object of LITE_MIN faces or more is then drawn with one face in every few (about LITE_KEEP faces), the status line says so, and liteRest() draws everything again once no such frame came for a moment. Never used with the graphics card on. */
+let camMove=false,liteT=0;const LITE_MIN=30000,LITE_KEEP=12000;
+function liteRest(){clearTimeout(liteT);liteT=setTimeout(()=>{liteT=0;if(drag&&(drag.rc||drag.orb||drag.pan||drag.zm)){liteRest();return}/* still holding the mouse: wait for the release */draw()},220)}
+function drawCam(){camMove=true;try{if(draw.inner||drawHold||recOn||cams.length||camAct>=0||(soloV>=0&&soloV!==curV)){draw();return}drawOne=curV;try{draw()}finally{drawOne=-1}}finally{camMove=false}}
 function draw(){
  if(drawHold)return;
- if(!draw.inner){draw.inner=true;const k0=curV;try{activate(0);draw();if(soloV!==0){activate(1);draw()}}finally{activate(k0);draw.inner=false}if(recOn)recFrame();return}
+ /* v244: while points of a big model are dragged in the single-window layout (drag.stale, set below), the hidden first window is left as it was: the mouse release redraws both windows before anything can read its data. */
+ if(!draw.inner){draw.inner=true;const k0=curV,one=drawOne,hid0=soloV===1&&!recOn&&!!drag&&drag.stale===true;drawOne=-1;try{if(one!==1&&!hid0){activate(0);draw()}if(soloV!==0&&one!==0){activate(1);draw()}}finally{activate(k0);draw.inner=false}if(recOn)recFrame();return}
 
  /* the orthographic view is always flat: it can only sit on one of the six straight-on views (Front, Back, Right, Left, Top, Bottom) */
  if(ortho){const q=Math.PI/2;if(Math.abs(pitch)>Math.PI/4){pitch=pitch>0?q:-q;yaw=0}else{pitch=0;yaw=Math.round(yaw/q)*q}}
@@ -2622,15 +2651,17 @@ function draw(){
  if(gridOn)for(let i=-6;i<=6;i++)for(const [a,b,c,d] of [[i,-6,i,6],[-6,i,6,i]]){
   const pv=view(a,-1.3,b),qv=view(c,-1.3,d),p=scr(pv),q=scr(qv);if(useGPU){const gr=hexRgb(gridc);GP.line(p,pv[2],q,qv[2],[gr[0]/255,gr[1]/255,gr[2]/255,1])}else{g.moveTo(p[0],p[1]);g.lineTo(q[0],q[1])}}
  g.stroke();
- const polys=[],centers=[];
+ const polys=[],centers=[];let liteN=1;
  objs.forEach((o,oi)=>{
   if(o.hid){centers.push([-1e9,-1e9]);return}
   const m0=evaluate(o),pvm=prevMesh(o,m0),m=pvm||m0,FS=pvm?pvm.src:null;
-  if((heavyOn||hedOK)&&m.f.length>=HEAVY_MIN){const fs=hedOK&&editMode&&oi===sel&&sub==='face'?[...selPts].filter(i=>i<m.f.length):null,he=heavyEntry(o,m,oi,cy,sy,cp,sp,fs);if(he){if(Array.isArray(he))GP.H.push(...he);else GP.H.push(he);draw.heavy.push(oi);heavyN+=m.f.length;if(hedOK){const rec={o,m,oi};hvAll.push(rec);if(oi===sel)hedO=rec}centers.push(scr(view(...o.pos)));return}}
+  if((heavyOn||hedOK)&&heavyFast(o,m)){const fs=hedOK&&editMode&&oi===sel&&sub==='face'?[...selPts].filter(i=>i<m.f.length):null,he=heavyEntry(o,m,oi,cy,sy,cp,sp,fs);if(he){if(Array.isArray(he))GP.H.push(...he);else GP.H.push(he);draw.heavy.push(oi);heavyN+=m.f.length;if(hedOK){const rec={o,m,oi};hvAll.push(rec);if(oi===sel)hedO=rec}centers.push(scr(view(...o.pos)));return}}
   const M=mulM(rotMat(o.rot),diag(o.sc||[1,1,1])),V=m.v.map(v=>{const q=mulv(M,v);return view(q[0]+o.pos[0],q[1]+o.pos[1],q[2]+o.pos[2])}),S=V.map(scr);let frontFlips=null;
+  const lite=!useGPU&&camMove&&m.f.length>=LITE_MIN?Math.ceil(m.f.length/LITE_KEEP):1;if(lite>1)liteN=Math.max(liteN,lite);
+  if(!useGPU&&m.f.length>=LITE_MIN&&!draw.slowTold){draw.slowTold=true;setTimeout(()=>toast('This computer is drawing without graphics card rendering, so a model of '+m.f.length.toLocaleString()+' faces redraws slowly. While you turn the view only part of its faces is drawn; the whole model comes back when you stop. If your computer has a graphics card, switch it on with View > Toggle GPU rendering. Rebuild as mid poly makes a lighter model.',14000),1200)}
   centers.push(scr(view(...o.pos)));
   const HF=o.hf&&Object.keys(o.hf).length?o.hf:null;
-  m.f.forEach((f,fi_)=>{const fi=FS?FS[fi_]:fi_;if(HF&&HF[fi])return;if(!ortho&&f.some(i=>V[i][2]+dist<.05))return;const a=V[f[0]],b=V[f[1]],c=V[f[2]];
+  m.f.forEach((f,fi_)=>{if(lite>1&&fi_%lite)return;const fi=FS?FS[fi_]:fi_;if(HF&&HF[fi])return;if(!ortho&&f.some(i=>V[i][2]+dist<.05))return;const a=V[f[0]],b=V[f[1]],c=V[f[2]];
    let nx=(b[1]-a[1])*(c[2]-a[2])-(b[2]-a[2])*(c[1]-a[1]),ny=(b[2]-a[2])*(c[0]-a[0])-(b[0]-a[0])*(c[2]-a[2]),nz=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
    nx=ny=nz=0;for(let k=0;k<f.length;k++){const u=V[f[k]],w=V[f[(k+1)%f.length]];nx+=(u[1]-w[1])*(u[2]+w[2]);ny+=(u[2]-w[2])*(u[0]+w[0]);nz+=(u[0]-w[0])*(u[1]+w[1])}
    if(frontOnly&&editMode&&oi===sel){/* Affect Front Vertices: hide the polygons that face away from the camera (the viewer looks along +z in this space; in perspective the camera sits at z = -dist) */
@@ -2638,8 +2669,19 @@ function draw(){
     const fl=((frontFlips||(frontFlips=faceFlips(m)))[fi]?-1:1)*((o.sc||[1,1,1]).filter(q=>q<0).length%2?-1:1);if((ortho?nz:nx*cx+ny*cy+nz*(cz+dist))*BACKSIGN*fl/((Math.hypot(nx,ny,nz)||1)*(ortho?1:Math.hypot(cx,cy,cz+dist)||1))>-.001)return} /* a polygon seen exactly edge-on counts as facing away */
    const nl=Math.hypot(nx,ny,nz)||1,sh=Math.abs((-.4*nx+.6*ny-.7*nz)/nl);
    polys.push({z:f.reduce((s,i)=>s+V[i][2],0)/f.length,pts:f.map(i=>S[i]),zs:f.map(i=>V[i][2]),sh,oi,fi,pv:FS?1:0,tri:f.length>4?triFace(f,m.v):null})})});
+ if(liteN>1)liteRest();
  skinPolys(polys);
- polys.sort((p,q)=>q.z-p.z);const bigD=hvAll.map(r=>{r.P=projAll(r.o,r.m);return{PX:r.P.PX,PY:r.P.PY,PZ:r.P.PZ,f:r.m.f}});if((editMode||sculptOn||paintOn)&&!((sculptOn||paintOn)&&drag&&(drag.sc||drag.pn)&&draw.zb&&bigD.length&&draw.zb.big))buildDepth(polys,W,H,bigD);else if(!(editMode||sculptOn||paintOn))draw.zb=null;
+ polys.sort((p,q)=>q.z-p.z);
+ /* v244: per window, the screen positions of a big model's points, the hidden-surface buffer and the list of visible points are kept from the last frame and reused while NOTHING they depend on changed: the camera (angle, distance, pan, target, lens, window size), every big model's finished mesh (a new object after any edit) and its position / rotation / scale. Only used when every face on screen belongs to big models (no small objects mixed in). A click, a selection change or a panel refresh then costs no pass over the mesh. */
+ const VF=VW[curV];let fkey=null;if(hvAll.length&&!polys.length&&(editMode||sculptOn||paintOn)){fkey=[W,H,F,yaw,pitch,dist,panX,panY,tgt[0],tgt[1],tgt[2],ortho?1:0].join(',');for(const r of hvAll){const o=r.o,sc=o.sc||[1,1,1];fkey+='|'+meshUid(r.m)+','+o.pos[0]+','+o.pos[1]+','+o.pos[2]+','+o.rot[0]+','+o.rot[1]+','+o.rot[2]+','+sc[0]+','+sc[1]+','+sc[2]}}
+ const fhit=fkey!==null&&VF.hfc&&VF.hfc.key===fkey&&VF.hfc.P.length===hvAll.length?VF.hfc:null;
+ const bigD=hvAll.map((r,i)=>{r.P=fhit?fhit.P[i]:projAll(r.o,r.m);return{PX:r.P.PX,PY:r.P.PY,PZ:r.P.PZ,f:r.m.f}});
+ /* while points of a big model are being dragged (drag.pt, or the gizmo drag.gz) the buffer from before the drag is kept, as sculpting and painting already did: only the dragged points move, and nothing is picked during a drag. drag.stale makes the mouse release redraw once with a fresh buffer. */
+ const dstale=editMode&&!!drag&&!!(drag.pt||drag.gz)&&drag.moved>0&&!drag.fresh&&!!draw.zb&&draw.zb.big&&!!hedO&&hedO.oi===sel;/* only when the object being edited is itself a big model; small objects beside it do not move during the drag */
+ if(fhit&&fhit.zb)draw.zb=fhit.zb;
+ else if(dstale){drag.stale=true;VF.hfc=null}
+ else if((editMode||sculptOn||paintOn)&&!((sculptOn||paintOn)&&drag&&(drag.sc||drag.pn)&&draw.zb&&bigD.length&&draw.zb.big)){buildDepth(polys,W,H,bigD);VF.hfc=fkey!==null?{key:fkey,P:hvAll.map(r=>r.P),zb:draw.zb,rp:null,pn:0}:null}
+ else{if(!(editMode||sculptOn||paintOn))draw.zb=null;VF.hfc=null}
  g.lineJoin='round';
  if(useGPU)gpuPolys(polys,acc);else for(const p of polys){const o=objs[p.oi],m=om(o),al=oa(o);g.globalAlpha=al;g.beginPath();p.pts.forEach((s,i)=>i?g.lineTo(s[0],s[1]):g.moveTo(s[0],s[1]));g.closePath();
   if(m<2||sculptOn||(editMode&&m!==2)){const C=hexRgb(fcol(o,p.fi)),f=(.3+.7*p.sh)*(p.oi===sel||osel.has(o)?1:.88);g.fillStyle=m===2?'#060606':`rgb(${C[0]*f|0},${C[1]*f|0},${C[2]*f|0})`;g.fill()}
@@ -2659,7 +2701,8 @@ function draw(){
    g.fillStyle='#ffe066';g.fillRect(ps[0]-6,ps[1]-6,12,12);g.strokeStyle=lk==='free'?'#fff':'#5a4a00';g.lineWidth=1;g.strokeRect(ps[0]-6,ps[1]-6,12,12);g.restore()}}
  draw.polys=polys;draw.pts=[];draw.allPts=[];draw.hed=null;const so=objs[sel],en=editMode&&sub==='pt'&&editNode(so),Ms=so&&mulM(rotMat(so.rot),diag(so.sc||[1,1,1])),hedE=hedO&&hedO.oi===sel?hedO:null;if(hedE)draw.hed={P:hedE.P,m:hedE.m,o:so};
  if(en&&en.out&&en.rep){const big=hedE&&hedE.m===en.out;
-  if(big)hugePts(hedE.P,en.rep,W,H);
+  if(big&&dstale&&VF.hp&&VF.hp.rp===en.rep&&VF.hp.b===_pp[curV]&&VF.hp.nv===hedE.P.PZ.length){/* mid-drag: the same visible points as when the drag began, at their new places on screen */const b=VF.hp.b,n=VF.hp.pn,PX=hedE.P.PX,PY=hedE.P.PY,PZ=hedE.P.PZ;for(let k=0;k<n;k++){const i=b.I[k];b.X[k]=PX[i];b.Y[k]=PY[i];b.Z[k]=PZ[i]}const h=draw.hed;h.rp=en.rep;h.W=W;h.H=H;h.pb=b;h.pn=n}
+  else if(big){const fc=VF.hfc;/* the visible points: same frame as above and the same welded-point table */if(fc&&fc.zb===draw.zb&&fc.rp===en.rep&&_pp[curV]&&fc.P.includes(hedE.P)){const h=draw.hed;h.rp=en.rep;h.W=W;h.H=H;h.pb=_pp[curV];h.pn=fc.pn}else{hugePts(hedE.P,en.rep,W,H);if(fc&&fc.zb===draw.zb){fc.rp=en.rep;fc.pn=draw.hed.pn}}VF.hp={rp:en.rep,b:_pp[curV],pn:draw.hed.pn,nv:hedE.P.PZ.length}}
   else{const usedV=new Set(visF(so,en.out).flat().map(i=>en.rep[i]));en.out.v.forEach((v,i)=>{if(en.rep[i]!==i||!usedV.has(i))return;const q=mulv(Ms,v),w=view(q[0]+so.pos[0],q[1]+so.pos[1],q[2]+so.pos[2]),s=scr(w);draw.allPts.push({i,x:s[0],y:s[1],z:w[2]});if(vis(s[0],s[1],w[2]))draw.pts.push({i,x:s[0],y:s[1],z:w[2]})})}
   const swp=softWeights(so,en);
   if(big)hugeDots(g,acc,swp);
@@ -2668,7 +2711,7 @@ function draw(){
   if(sw3&&en3.out){g.save();for(const p of polys){if(p.oi!==sel)continue;const f=en3.out.f[p.fi];if(!f)continue;let t=0;f.forEach(i=>{t+=sw3.get(en3.rep[i])||0});t/=f.length;if(t<.02)continue;
    const cx=p.pts.reduce((a,q)=>a+q[0],0)/p.pts.length,cy=p.pts.reduce((a,q)=>a+q[1],0)/p.pts.length;if(!vis(cx,cy,p.z))continue;
    g.globalAlpha=.55;g.fillStyle=softHeat(t);g.beginPath();p.pts.forEach((q,i)=>i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]));g.closePath();g.fill()}g.restore()}}
- $('#stat').textContent=`${polys.length+heavyN} polys · ${useGPU?'GPU':'CPU'} render · graph: ${stats.ran} node(s) evaluated, ${stats.hit} cached`+(draw.hed?' · Big model: '+'the shaded body is drawn by the graphics card; points, edges and faces are picked from what is on screen':'')+' · '+XF[xf]+(ortho?' · Orthographic':'')+(drag&&drag.zm?' · Zooming (middle mouse)':'')+(axisK===null?'':' on '+'XYZ'[axisK])+(sculptOn?' · Sculpt ('+sBrush+(sSub?', subtract':'')+(sSym?', X symmetry':'')+'): drag on the surface (Shift smooths, Ctrl reverses, [ ] change the radius, Alt+drag orbits)':jointOn?' · Joint tool: click empty space to add a joint under the selected one, click a joint to select it':paintOn?' · Paint: click or drag over faces (Shift erases, Ctrl+click picks the color)':kaOn&&knife?' · Knife Area: drag a straight line from edge to edge across the surface. Only the faces the line crosses are cut (nothing behind them), starting and stopping where the line does. Shift snaps the angle.':ceOn?' · Add loop edge: click a point, then another point on the same face to cut the face with a new edge between them. Edges keep chaining from the last point you clicked; right-click leaves the tool, Esc cancels the current start point.':odOn?' · '+(odFree?'Free Draw: drag on the object to draw a curve that follows its surface, with points placed exactly where you draw (no snapping)':'Object Draw: drag on the object to draw a curve that follows its surface (it snaps to points and edges)')+', click to add a corner, then right-click (or Enter) to cut it into the mesh. Backspace undoes the last stroke, Esc cancels, Alt+drag orbits':drawOn?' · World Draw on the '+(['YZ','XZ','XY'][dw?dw.k:dwPlane().k])+' plane: drag to draw a curve, click to add a corner, then right-click (or Enter) to close the shape. Backspace undoes the last stroke, Esc cancels, Alt+drag orbits':knife?' · Knife: drag a line across the object (Shift snaps the angle, Alt+drag orbits)':editMode?(sub==='loop'?' · Loop cut: hover an edge to preview the ring, click to insert it (tune cuts and position in the stack)':' · click or box-select '+(sub==='face'?'faces':sub==='edge'?'edges':'points')+' (Shift or Multi adds, Ctrl+A all, Esc clears, X/Y/Z lock an axis)'):'');stats={ran:0,hit:0};
+ $('#stat').textContent=`${polys.length+heavyN} polys · ${useGPU?'GPU':'CPU'} render · graph: ${stats.ran} node(s) evaluated, ${stats.hit} cached`+(draw.hed?' · Big model: '+'the shaded body is drawn by the graphics card; points, edges and faces are picked from what is on screen':'')+(liteN>1?' · Turning the view: 1 face in '+liteN+' is drawn until you stop (no graphics card rendering)':'')+' · '+XF[xf]+(ortho?' · Orthographic':'')+(drag&&drag.zm?' · Zooming (middle mouse)':'')+(axisK===null?'':' on '+'XYZ'[axisK])+(sculptOn?' · Sculpt ('+sBrush+(sSub?', subtract':'')+(sSym?', X symmetry':'')+'): drag on the surface (Shift smooths, Ctrl reverses, [ ] change the radius, Alt+drag orbits)':jointOn?' · Joint tool: click empty space to add a joint under the selected one, click a joint to select it':paintOn?' · Paint: click or drag over faces (Shift erases, Ctrl+click picks the color)':kaOn&&knife?' · Knife Area: drag a straight line from edge to edge across the surface. Only the faces the line crosses are cut (nothing behind them), starting and stopping where the line does. Shift snaps the angle.':ceOn?' · Add loop edge: click a point, then another point on the same face to cut the face with a new edge between them. Edges keep chaining from the last point you clicked; right-click leaves the tool, Esc cancels the current start point.':odOn?' · '+(odFree?'Free Draw: drag on the object to draw a curve that follows its surface, with points placed exactly where you draw (no snapping)':'Object Draw: drag on the object to draw a curve that follows its surface (it snaps to points and edges)')+', click to add a corner, then right-click (or Enter) to cut it into the mesh. Backspace undoes the last stroke, Esc cancels, Alt+drag orbits':drawOn?' · World Draw on the '+(['YZ','XZ','XY'][dw?dw.k:dwPlane().k])+' plane: drag to draw a curve, click to add a corner, then right-click (or Enter) to close the shape. Backspace undoes the last stroke, Esc cancels, Alt+drag orbits':knife?' · Knife: drag a line across the object (Shift snaps the angle, Alt+drag orbits)':editMode?(sub==='loop'?' · Loop cut: hover an edge to preview the ring, click to insert it (tune cuts and position in the stack)':' · click or box-select '+(sub==='face'?'faces':sub==='edge'?'edges':'points')+' (Shift or Multi adds, Ctrl+A all, Esc clears, X/Y/Z lock an axis)'):'');stats={ran:0,hit:0};
  if(fhOn&&objs[sel]){const o=objs[sel];let L=[];try{L=holeLoops(evaluate(o))}catch(_){}const m=evaluate(o);
   draw.fh=L.map(loop=>({loop,pts:loop.map(i=>{const w=odW(o,m.v[i]),v=view(w[0],w[1],w[2]);return(!ortho&&v[2]+dist<.05)?null:scr(v)})}));
   g.save();draw.fh.forEach((h,i)=>{const P=h.pts;if(P.some(q=>!q))return;g.beginPath();P.forEach((q,k)=>k?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]));g.closePath();
@@ -3550,7 +3593,9 @@ function prevMesh(o,m){if(!o.preview||!m||!m.f.length)return null;const lv=m.f.l
 /* the points of the smooth preview that follow one edge of the cage (a,b), from a to b: the edge drawn as a curve lying on the smooth surface */
 function prevChain(c,a,b){let ch=[a,b];for(const l of c.L){const n=[];for(let k=0;k<ch.length-1;k++){const x=ch[k],y=ch[k+1],vx=l.vm(x),ex=l.em(x,y);if(vx<0||ex<0)return null;n.push(vx,ex)}const vl=l.vm(ch[ch.length-1]);if(vl<0)return null;n.push(vl);ch=n}return ch}
 function previewToggle(){const L=osel.size?[...osel].map(i=>objs[i]).filter(Boolean):(objs[sel]?[objs[sel]]:[]);if(!L.length){toast('Select an object first');return}const on=!L[0].preview;L.forEach(o=>{o.preview=on;o._pvOff=!on});all();syncShelf();
- toast(on?'Smooth preview on: shown smooth while you edit the cage. Press Smooth preview again for the plain view.':'Smooth preview off')}
+ /* v244: a model of 15,000 faces or more was never subdivided for the preview (it would freeze the window); the message now says so instead of claiming it is shown smooth */
+ const big=on?L.filter(o=>{try{const m=evaluate(o);return m&&m.f.length&&!prevMesh(o,m)}catch(_){return false}}):[];
+ toast(on?(big.length?'Smooth preview is switched on, but '+(big.length===L.length?(L.length>1?'these models are':big[0].name+' is'):big.length+' of these models are')+' too detailed for it ('+evaluate(big[0]).f.length.toLocaleString()+' faces; the limit is 15,000), so '+(big.length>1?'they are':'it is')+' shown as '+(big.length>1?'they are':'it is')+', without extra smoothing. Press Smooth preview again to switch it off.':'Smooth preview on: shown smooth while you edit the cage. Press Smooth preview again for the plain view.'):'Smooth preview off')}
 /* Mirror Polygons for tools that change the shape: finds the point on the other side of the plane (same place mirrored, measured on the shape before manual point edits) */
 function baseMesh(o){const en=editNode(o),i=en?o.nodes.indexOf(en):-1;return i>0?o.nodes[i-1].out:null}
 function symMirrorIdx(m,ax){const key=v=>v.map(t=>Math.round(t*1e4)).join(','),c=canonOf(m),K=new Map();m.v.forEach((v,i)=>{if(c[i]===i)K.set(key(v),i)});
@@ -3703,7 +3748,7 @@ function paintSelNow(){const o=objs[sel];if(!o||!editMode||sub!=='face'||!selPts
 let fselOn=false,fsDrag=null;
 function selectFacesMode(){const o=objs[sel];if(!o){toast('Select an object first');return}if(fselOn&&editMode&&sub==='face'){fselOn=false;syncShelf();toast('Select faces off');return}if(!(editMode&&sub==='face'))setTool('face');fselOn=true;all();syncShelf();
  toast('Select faces: click or drag across faces to add them (Ctrl+drag removes). Drag on empty space for a box. Then press Paint selected to colour them all. Esc clears the selection.',8000)}
-function fsFacesAt(x,y){if(draw.hed){const w=hugeFacesInRect(x-6,y-6,x+6,y+6,true);if(w&&w.length)return w;const q=hugeFaceAt(x,y);return q?[q.fi]:[]}
+function fsFacesAt(x,y){if(draw.hed){const w=draw.hed.m.f.length>=HEAVY_MIN?hugeFacesInRect(x-6,y-6,x+6,y+6,true):null;if(w&&w.length)return w;const q=hugeFaceAt(x,y);return q?[q.fi]:[]}
  for(let k=draw.polys.length-1;k>=0;k--){const p=draw.polys[k];if(p.oi===sel&&inPoly(x,y,p.pts))return[p.fi]}return[]}
 function fsApply(x,y){const L=fsFacesAt(x,y);L.forEach(i=>{if(fsDrag.rm)selPts.delete(i);else selPts.add(i)});return L.length}
 addEventListener('pointerdown',e=>{if(!fselOn||!editMode||sub!=='face'||e.button!==0||e.altKey||e.target!==cv||eyeOn)return;const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
@@ -3971,7 +4016,7 @@ const CMDS=[
 /* ---- painting individual faces ---- */
 function paintAt(e){const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;let h=null;
  let wide=null; /* on a big model one polygon is a speck, so the brush covers a small disc of them */
- if(draw.hed){const q=hugeFaceAt(x,y);if(q){h={oi:sel,fi:q.fi};wide=hugeFacesInRect(x-10,y-10,x+10,y+10,true)}}
+ if(draw.hed){const q=hugeFaceAt(x,y);if(q){h={oi:sel,fi:q.fi};if(draw.hed.m.f.length>=HEAVY_MIN)/* v244: models under HEAVY_MIN on the fast path keep the one-face brush they always had */wide=hugeFacesInRect(x-10,y-10,x+10,y+10,true)}}
  else for(let k=draw.polys.length-1;k>=0&&!h;k--){const p=draw.polys[k];if(inPoly(x,y,p.pts))h=p}
  if(!h)return;const o=objs[h.oi];
  if(e.ctrlKey||e.metaKey){const c=((o.fc&&o.fc[h.fi])||o.color||'').toLowerCase();setPaintColor(c);syncShelf();toast('Brush colour: '+c);return}
@@ -3982,7 +4027,7 @@ function bigGraph(m,rp){const T=canonCSR(m),F=m.f,nbc=new Map(),efc=new Map();
  return{eF:{get:k=>{let s=efc.get(k);if(!s){const[x,y]=k.split('_').map(Number);s=new Set();for(let q=T.start[x];q<T.start[x+1];q++){const fi=T.list[q],f=F[fi],L=f.length;for(let j=0;j<L;j++){const a=rp[f[j]],b=rp[f[(j+1)%L]];if((a===x&&b===y)||(a===y&&b===x)){s.add(fi);break}}}efc.set(k,s)}return s}},
   vN:{get:i=>{let s=nbc.get(i);if(!s){s=new Set();for(let q=T.start[i];q<T.start[i+1];q++){const f=F[T.list[q]],L=f.length;for(let k=0;k<L;k++)if(rp[f[k]]===i){s.add(rp[f[(k+1)%L]]);s.add(rp[f[(k+L-1)%L]])}}s.delete(i);nbc.set(i,s)}return s}}}}
 const _eg=new WeakMap();
-function edgeGraph(en){const rp=en.rep;if(en.out.f.length>=HEAVY_MIN)return bigGraph(en.out,rp);{const c=_eg.get(en.out);if(c&&c.rp===rp)return c.g}const eF=new Map(),vN=new Map();
+function edgeGraph(en){const rp=en.rep;if(en.out.f.length>=HEAVY_DRAW)return bigGraph(en.out,rp);{const c=_eg.get(en.out);if(c&&c.rp===rp)return c.g}const eF=new Map(),vN=new Map();
  en.out.f.forEach((f,fi)=>f.forEach((a,k)=>{const ra=rp[a],rb=rp[f[(k+1)%f.length]];if(ra===rb||ra<0||rb<0)return;
   const e=ek(ra,rb);(eF.get(e)||eF.set(e,new Set()).get(e)).add(fi);(vN.get(ra)||vN.set(ra,new Set()).get(ra)).add(rb);(vN.get(rb)||vN.set(rb,new Set()).get(rb)).add(ra)}));
  {const g={eF,vN};_eg.set(en.out,{rp,g});return g}}
@@ -4042,7 +4087,7 @@ function restore(s){const sc=JSON.parse(s);if(!sc||!Array.isArray(sc.objs))throw
    const k=mk(n.type);Object.assign(k.p,n.p||{});k.on=n.on!==false;if(n.off)k.off=n.off;k.fl=n.fl||null;if(n.edge)k.edge=n.edge;if(n.mesh){if(n.mesh.$M){k.mesh=MREG.get(n.mesh.$M);if(!k.mesh)throw new Error('bad scene')}else k.mesh=n.mesh}if(n.path)k.path=n.path;if(n.pairs)k.pairs=n.pairs;if(Array.isArray(n.fg))k.fg=n.fg;if(typeof n.t==='number')k.t=n.t;else if(n.type==='AddVertex'){k.t=.5;k.tMiss=true}if(n.sw){k.sw=n.sw.$W?WREG.get(n.sw.$W):swUnpack(n.sw);if(!k.sw)throw new Error('bad scene')}return k})})()}));
  if(!next.every(o=>o.nodes.length&&GEN[o.nodes[0].type]))throw new Error('bad scene');
  objs.length=0;next.forEach(o=>objs.push(o));rig.joints=(sc.rig||[]).map(j=>({...j,rot:j.rot||[0,0,0]}));rig.meta=sc.rigm||null;anim=sc.anim?{fps:24,len:48,frame:0,keys:{},loop:true,ease:'smooth',...sc.anim}:{fps:24,len:48,frame:0,keys:{},loop:true,ease:'smooth'};animRev++;tlStop();groups=(sc.groups||[]).map(g=>({id:g.id,name:g.name,open:g.open!==false}));gid2=groups.reduce((m,g)=>Math.max(m,g.id),0);cams=(sc.cams||[]).map(c=>({name:c.name||'camera',tgt:c.tgt||[0,0,0],yaw:c.yaw||0,pitch:c.pitch||0,dist:c.dist||9,pan:c.pan||[0,0],f:c.f||35}));if(camSel>=cams.length)camSel=-1;if(camAct>=cams.length){camAct=-1;tgt=[0,0,0]}osel.clear();rigSel=-1;sel=Math.min(sel,Math.max(0,objs.length-1));selPts.clear();selEdges.clear();ringPrev=null;all()}
-function commit(){softCache=null;const s=snap();if(s!==lastSnap){undoSt.push(lastSnap);undoSel.push(preSel||selState());if(undoSt.length>100){undoSt.shift();undoSel.shift()}redoSt.length=0;redoSel.length=0;lastSnap=s;while(undoSt.length>1&&undoSt.reduce((a,x)=>a+x.length,0)+lastSnap.length+meshMem()>6e8){undoSt.shift();undoSel.shift();pruneMeshes()}pruneMeshes();if(mrec)mrecTick()}updateFname()}
+function commit(){softCache=null;const s=snap();if(s!==lastSnap){undoSt.push(lastSnap);undoSel.push(preSel||selState());if(undoSt.length>100){undoSt.shift();undoSel.shift()}redoSt.length=0;redoSel.length=0;lastSnap=s;while(undoSt.length>1&&undoSt.reduce((a,x)=>a+x.length,0)+lastSnap.length+meshMem()>6e8){undoSt.shift();undoSel.shift();pruneMeshes();if(!commit.told){commit.told=true;setTimeout(()=>toast('This scene is very large, so the oldest undo steps are being dropped to keep memory free. The most recent steps can still be undone.',9000),50)}}pruneMeshes();if(mrec)mrecTick()}updateFname()}
 function updateFname(){const e=document.getElementById('fname'),n=curFile.name||'Untitled',dirty=!!curFile.name&&lastSnap!==curFile.saved;
  if(e){e.textContent=n;e.classList.toggle('dirty',dirty);e.title=(curFile.name?'This project is saved as '+curFile.name:'Not saved yet. Use Save As to name the file.')+(dirty?' (changes since the last save)':'')}
  document.title=n+(dirty?' *':'')+' - NOVA 3D'}
@@ -4133,7 +4178,7 @@ async function openDropped(f,hp){if(!f)return false;if(!OPEN_EXT.test(f.name||''
  window.addEventListener('dragleave',e=>{if(!hasFiles(e))return;depth=Math.max(0,depth-1);if(!depth)hint().style.display='none'});
  window.addEventListener('drop',e=>{if(!hasFiles(e))return;e.preventDefault();depth=0;hint().style.display='none';const f=e.dataTransfer.files[0];if(isImg(f)){dropRoto(f,e);return}const it=e.dataTransfer.items&&e.dataTransfer.items[0];let hp=null;try{hp=it&&it.getAsFileSystemHandle?it.getAsFileSystemHandle():null}catch(_){}openDropped(f,hp)})})();
 async function natOpenPath(path){const r=await window.j3dRead(path);if(!r||r.err){toast('Could not open '+path+(r&&r.err?': '+r.err:''));return false}const h=natHandle(r.path||path);let f;
- if(typeof r.b64==='string'){const bin=atob(r.b64),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);f=new File([u],h.name);return openFileObj(f,null)/* a Maya file is never overwritten: Save asks where to put the .obj */}f=new File([r.text],h.name);return openFileObj(f,h)}
+ if(typeof r.b64==='string'){const bin=atob(r.b64),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);f=new File([u],h.name);return openFileObj(f,null)/* a Maya file is never overwritten: Save asks where to put the .obj */}f=new File([r.text],h.name);r.text=null;/* v244: the string is not needed any more */return openFileObj(f,h)}
 async function openFile(){if(NATIVE()&&typeof window.j3dOpenDlg==='function'&&typeof window.j3dRead==='function'){const cur=curFile.handle&&curFile.handle.path||'';const path=await natDlg('open',natDir(cur));if(path)await natOpenPath(path);return}
 if(window.showOpenFilePicker){try{const[h]=await showOpenFilePicker({types:[{description:'NOVA 3D project, OBJ or Maya binary (.mb)',accept:{'text/plain':['.obj','.json'],'application/octet-stream':['.mb']}}]});await openFileObj(await h.getFile(),h);return}catch(e){if(e&&e.name==='AbortError')return}}
  let i=document.getElementById('openIn');if(!i){i=document.createElement('input');i.type='file';i.id='openIn';i.accept='.obj,.json,.mb';i.hidden=true;document.body.appendChild(i);i.onchange=async()=>{const f=i.files[0];i.value='';if(!f)return;try{await openFileObj(f,null)}catch(_){toast('Could not read that file')}}}i.click()}
@@ -4255,20 +4300,30 @@ async function importMayaFile(name,buf,handle){const tick=()=>new Promise(r=>set
   if(firstCam>=0)camSel=firstCam;commit();$('#dlg').hidden=true;all();panels();
   toast('Opened '+name+': '+(nm?nm+' mesh'+(nm>1?'es':'')+' ('+faces.toLocaleString()+' faces)':'no meshes')+', '+nc+' camera'+(nc===1?'':'s')+(ortho_?' ('+ortho_+' orthographic camera'+(ortho_>1?'s':'')+' skipped)':'')+(bad?', '+bad+' mesh'+(bad>1?'es':'')+' could not be read':'')+(nc?'. Select a camera in the Explorer, then Look through.':''));return true}
  catch(err){toast('Could not read that Maya file');return false}}
-async function importObjFile(name,u8,handle){const P=ObjParser(u8);let last=0;
+/* v244: the number of face lines of an OBJ file, from its bytes (a line that starts with 'f' and a blank) */
+function objFaceCount(u8){let n=0,ls=true;for(let i=0,L=u8.length-1;i<L;i++){const c=u8[i];if(ls&&c===102){const d=u8[i+1];if(d===32||d===9)n++}ls=c===10}return n}
+/* v244 guard rail: an OBJ with more than IMPORT_ASK faces is not turned into a scene object straight away (it opens, but every edit takes seconds, the project file passes 100 MB and loading that project back needs about 2 GB of memory). The Rebuild as mid poly popup opens with the file already chosen instead; opening the same file a second time within three minutes loads it as it is. From IMPORT_WARN faces the file is opened as before and the message adds what to expect. */
+let IMPORT_ASK=1000000,IMPORT_WARN=300000;
+async function importObjFile(name,u8,handle,file){
+ if(u8.length>12e6){let nf=0;try{nf=objFaceCount(u8)}catch(_){}const ag=importObjFile.again;
+  if(nf>IMPORT_ASK&&!(ag&&ag.name===name&&ag.size===u8.length&&Date.now()-ag.t<180000)){importObjFile.again={name,size:u8.length,t:Date.now()};
+   try{BUILDR._file=file||new File([u8],name);BUILDR.src='file';buildRPop()}catch(_){}
+   toast(name+' has '+nf.toLocaleString()+' faces. That is too many to edit smoothly, so it was not added to the scene yet. The Rebuild as mid poly window is now open with this file already chosen: set Faces (up to 250,000) and press Rebuild to get a lighter model of clean quads. To open the file as it is anyway, open it once more.',25000);return false}
+  importObjFile.again=null}
+ const P=ObjParser(u8);let last=0;
  try{toast('Reading '+name+' ...');while(!P.step(3e6)){const t=performance.now();if(t-last>200){last=t;toast('Reading '+name+' ... '+Math.round(P.at()/P.total*100)+'%')}await new Promise(r=>setTimeout(r))}
   toast('Building the model ...');await new Promise(r=>setTimeout(r));const k=P.finish();commit();$('#dlg').hidden=true;setFile(name,handle||null);all();
-  const fc=objs.slice(-k).reduce((a,o)=>a+evaluate(o).f.length,0);toast('Opened '+name+' ('+fc.toLocaleString()+' faces'+(k>1?', '+k+' objects':'')+')');return true}
+  const fc=objs.slice(-k).reduce((a,o)=>a+evaluate(o).f.length,0);toast('Opened '+name+' ('+fc.toLocaleString()+' faces'+(k>1?', '+k+' objects':'')+')'+(fc>=IMPORT_WARN?'. A model this detailed is slower to edit and to save. Rotoscope > Rebuild as mid poly can make a lighter model of clean quads from the same file.':''),fc>=IMPORT_WARN?12000:undefined);return true}
  catch(err){toast(err&&err.message==='no faces'?'That OBJ file has no faces':'Could not read that file');return false}}
 async function openFileObj(f,handle){if(!f)return false;
  try{if(/\.mb$/i.test(f.name||''))return await importMayaFile(f.name,await f.arrayBuffer(),handle);
   if(/\.obj$/i.test(f.name||'')){const u8=new Uint8Array(await f.arrayBuffer());let head='';const hl=Math.min(u8.length,4096);for(let i=0;i<hl;i++)head+=String.fromCharCode(u8[i]);
-   if(head.indexOf('#PROTOXSI ')<0)return await importObjFile(f.name,u8,handle);
+   if(head.indexOf('#PROTOXSI ')<0)return await importObjFile(f.name,u8,handle,f);
    const t=new TextDecoder().decode(u8);if(loadScene(t)){setFile(f.name,handle||null);return true}return false}
   const t=await f.text();if(loadScene(t)){setFile(f.name,handle||null);return true}return false}
  catch(_){toast('Could not read that file (it may be too large for this browser)');return false}}
 /* Files saved before v200 did not keep where an Add Vertex point sat along its edge. The file also holds the finished shape (its v lines), so each such point is put back where it lies on that shape: the point's final place moves along a straight line as its edge position goes from 0 to 1, and the saved point nearest that line gives the position. */
-function recoverAddT(text){let n=0;const W=[];for(const l of text.split('\n')){if(l.charCodeAt(0)===118&&l[1]===' '){const q=l.split(/\s+/);W.push([+q[1],+q[2],+q[3]])}}
+function recoverAddT(text){let n=0;const W=[];/* v244: only a file from before v200 has such steps (tMiss); every other file skips the pass over all its lines, which took a large share of the time and memory of opening a big project */if(!objs.some(o=>o.nodes.some(nd=>nd.tMiss)))return 0;for(const l of text.split('\n')){if(l.charCodeAt(0)===118&&l[1]===' '){const q=l.split(/\s+/);W.push([+q[1],+q[2],+q[3]])}}
  objs.forEach(o=>{o.nodes.forEach((nd,i)=>{if(!nd.tMiss)return;delete nd.tMiss;if(!W.length)return;const prev=i>0?o.nodes[i-1]:null;
   try{const before=i>0?evaluate({nodes:o.nodes.slice(0,i)}):null;const id=before?before.v.length:-1;const at=t=>{nd.t=t;o.nodes.forEach((x,j)=>{if(j>=i)x.dirty=true});const m=evaluate(o);return m.v[id]?odW(o,m.v[id]):null};
    const P0=at(.001),P1=at(.999);if(!P0||!P1){nd.t=.5;return}const D=[P1[0]-P0[0],P1[1]-P0[1],P1[2]-P0[2]],L2=D[0]*D[0]+D[1]*D[1]+D[2]*D[2];if(!L2){nd.t=.5;return}
@@ -4464,7 +4519,7 @@ const skinTargets=()=>{const o=objs[sel];if(!o)return[];return[o,...osel,...(o.g
 function wpTool(){if(wpOn){setTool(null);panels();draw();return}
  const o=objs[sel];if(!o){toast('Select the model first');return}
  if(!rig.joints.length){toast('There is no skeleton yet. Use Auto-rig biped (or the Joint tool), then bind and paint.');return}
- const m0=evaluate(o);if(m0.f.length>=HEAVY_MIN&&gpuOn&&GL&&!GL.lost){toast('This model has '+m0.f.length.toLocaleString()+' polygons, too many to paint weights on smoothly. Binding still works with automatic weights. For painting, use a lighter version of the model.');return}
+ const m0=evaluate(o);if(heavyFast(o,m0)&&gpuOn&&GL&&!GL.lost){toast('This model has '+m0.f.length.toLocaleString()+' polygons, too many to paint weights on smoothly. Binding still works with automatic weights. For painting, use a lighter version of the model.');return}
  if(!skinTargets().some(wpNode))bindSkin(true);evaluate(o);
  if(rigSel<0||!rig.joints[rigSel])rigSel=Math.max(0,rig.joints.findIndex(j=>j.parent<0));
  setTool('wpaint');wpRev++;panels();draw();toast('Paint weights: the colours show how much the chosen bone moves each part (blue none, red all). Pick the bone in the list on the right, then drag on the model. Shift+drag smooths; Ctrl+click on the model picks the bone that owns that spot.')}
@@ -5628,9 +5683,9 @@ function sculptDab(x,y){const so=objs[sel];let en=editNode(so);if(!so||!en||!en.
 function sculptStart(e){drag.sc=true;const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;sPos={x,y};
  const so=objs[sel],en=editNode(so);if(!so||!en||!en.out||!en.rep)return;
  sMode=e.shiftKey&&sBrush!=='grab'?'smooth':sBrush;sNow=sSub!==(e.ctrlKey||e.metaKey);
- if(sRes>0&&(sMode==='clay'||sMode==='inflate')&&!(draw.hed&&en.out.f.length>=HEAVY_MIN))refineToRes(x,y);
+ if(sRes>0&&(sMode==='clay'||sMode==='inflate')&&!(draw.hed&&en.out.f.length>=HEAVY_DRAW))refineToRes(x,y);
  if(!editNode(objs[sel])||!editNode(objs[sel]).rep)return;
- sVF=draw.hed&&en.out.f.length>=HEAVY_MIN?bigVF(en):{vf:buildVF(en),nb:edgeGraph(en).vN};
+ sVF=draw.hed&&en.out.f.length>=HEAVY_DRAW?bigVF(en):{vf:buildVF(en),nb:edgeGraph(en).vN};
  if(sMode==='grab'){const hit=sculptHit(x,y);sGrab=null;if(!hit)return;
   const ks=((so.sc||[1,1,1]).reduce((s,v)=>s+v,0)/3)||1,R=sSize*((ortho?dist:hit.z+dist)/draw.F)/ks,sets=[{mir:false,list:sculptSel(en,so,hit.P,R,true).map(o=>({i:o.i,w:fall(o.d)}))}];
   if(sSym||symEdit)symSubsets().forEach(ss=>{const H=hit.P.slice();ss.forEach(a=>{H[a]=-H[a]});sets.push({mir:true,fl:ss,list:sculptSel(en,so,H,R,false).map(o=>({i:o.i,w:fall(o.d)}))})});
@@ -5756,9 +5811,9 @@ cv.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag.x,
  if(drag.lsl){slideMove(e);return}
  if(drag.lcs){const r=cv.getBoundingClientRect(),L=drag.lcs,t=loopT(L,e.clientX-r.left,e.clientY-r.top),o=objs[sel];if(o&&L.nodes.length&&L.nodes[0].p.pos!==t){L.nodes.forEach(n=>{n.p.pos=t;const i=o.nodes.indexOf(n);if(i>=0)dirtyFrom(o,i)});evaluate(o);draw()}$('#stat').textContent='Loop cut at '+Math.round(t*100)+'% · release to keep it';return}
  if(drag.smp){sampleAt(e);return}
- if(drag.rc||drag.orb){if(ortho){panX+=dx;panY+=dy;drag.x=e.clientX;drag.y=e.clientY;draw();return}orbitBy(dx,dy,.008,drag.rc);drag.x=e.clientX;drag.y=e.clientY;draw();return}
- if(drag.pan){panX+=dx;panY+=dy;drag.x=e.clientX;drag.y=e.clientY;draw();return}
- if(drag.zm){dist=Math.max(.3,Math.min(80,dist*Math.exp((dy-dx)*.008)));drag.x=e.clientX;drag.y=e.clientY;draw();return}
+ if(drag.rc||drag.orb){if(ortho){panX+=dx;panY+=dy;drag.x=e.clientX;drag.y=e.clientY;drawCam();return}orbitBy(dx,dy,.008,drag.rc);drag.x=e.clientX;drag.y=e.clientY;drawCam();return}
+ if(drag.pan){panX+=dx;panY+=dy;drag.x=e.clientX;drag.y=e.clientY;drawCam();return}
+ if(drag.zm){dist=Math.max(.3,Math.min(80,dist*Math.exp((dy-dx)*.008)));drag.x=e.clientX;drag.y=e.clientY;drawCam();return}
  if(drag.exm&&exNode&&draw.exm){const m=draw.exm,s2=((e.clientX-drag.x)*m.ux+(e.clientY-drag.y)*m.uy)/m.pxu/drag.exm.ks;exNode.p.dist=Math.max(-5,Math.min(5,+(drag.exm.d0+s2).toFixed(3)));const so=objs[sel],i=so.nodes.indexOf(exNode);dirtyFrom(so,i);evaluate(so);draw();return}
  if(drag.ik){ikDrag(e);return}
  if(drag.jm){jointDrag(e);return}
@@ -5776,7 +5831,7 @@ cv.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag.x,
  if(drag.pt){const so=objs[sel],en=editNode(so),k=(ortho?dist:drag.pt.z+dist)/draw.F,w=wl(so,axisC(unview(dx*k,-dy*k,0))),SP=symPrep();
   (sub==='face'?facePts(en):selPts).forEach(i=>{const q=en.off[i]||(en.off[i]=[0,0,0]);q[0]+=w[0];q[1]+=w[1];q[2]+=w[2]});
   symApply(SP);drag.x=e.clientX;drag.y=e.clientY;dirtyFrom(so,so.nodes.indexOf(en));draw();return}
- panX+=dx;panY+=dy;drag.x=e.clientX;drag.y=e.clientY;draw()});
+ panX+=dx;panY+=dy;drag.x=e.clientX;drag.y=e.clientY;drawCam()});
 cv.addEventListener('pointerup',e=>{if(drag&&drag.sbx){const b=box;box=null;drag=null;if(b)sepCut(b);else draw();return}if(drag&&drag.hl){const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,mv=drag.moved>=5,b=box;drag=null;
   if(mv){finishHighlight({x0:Math.min(b.x0,b.x1),y0:Math.min(b.y0,b.y1),x1:Math.max(b.x0,b.x1),y1:Math.max(b.y0,b.y1)});return}
   let oi=-1;const P=draw.polys||[];for(let k=P.length-1;k>=0;k--)if(inPoly(x,y,P[k].pts)){oi=P[k].oi;break}
@@ -5803,6 +5858,7 @@ cv.addEventListener('pointerup',e=>{if(drag&&drag.sbx){const b=box;box=null;drag
  if(drag&&drag.tw){drag=null;draw();return}
  if(drag&&drag.box&&box&&box.obj){const b=box;box=null;if(drag.moved<5){drag.box=false;draw()}else{objBoxSelect(b);drag=null;all();return}}
  else if(drag&&drag.box){boxSelect();box=null;drag=null;all();return}
+ if(drag&&drag.stale){drag.stale=false;drag.fresh=true;draw()}/* v244: big model, end of a point drag: one redraw with a fresh hidden-surface buffer */
  if(drag&&(drag.pt||drag.ot||drag.gz))panels();
  if(drag&&drag.mpDrop&&(drag.moved||0)<5){drag.mpDrop();all()}
   if(drag&&drag.clr){if(drag.moved<5&&!add(e)){selPts.clear();selEdges.clear();all()}}else if(drag&&!editMode&&drag.moved<5&&draw.centers){const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
@@ -5812,7 +5868,7 @@ cv.addEventListener('pointerup',e=>{if(drag&&drag.sbx){const b=box;box=null;drag
   if(best<0){bd=1e9;draw.centers.forEach((c,i)=>{const d=Math.hypot(c[0]-x,c[1]-y);if(d<bd){bd=d;best=i}});if(bd>=(selFilt==='center'?16:40))best=-1}
   if(best<0&&!add(e)&&!e.ctrlKey&&!e.metaKey&&(sel>=0||osel.size||camSel>=0)){sel=-1;camSel=-1;osel.clear();selPts.clear();all()}
   if(best>=0){camSel=-1;if(add(e)||e.ctrlKey||e.metaKey){const oo=objs[best];if(best===sel){if(osel.size){const nx=[...osel][0],ix=objs.indexOf(nx);osel.delete(nx);if(ix>=0)sel=ix}}else if(osel.has(oo))osel.delete(oo);else osel.add(oo)}else{sel=best;osel.clear();if(selFilt==='group'&&objs[best]&&objs[best].g)objs.forEach(q=>{if(q!==objs[best]&&q.g===objs[best].g)osel.add(q)})}selPts.clear();all()}}drag=null});
-cv.addEventListener('wheel',e=>{e.preventDefault();dist=Math.max(.3,Math.min(80,dist*(1+e.deltaY*.001)));draw()},{passive:false});
+cv.addEventListener('wheel',e=>{e.preventDefault();dist=Math.max(.3,Math.min(80,dist*(1+e.deltaY*.001)));drawCam()},{passive:false});
 addEventListener('resize',draw);
 /* ---- scene dialog, history hooks, edge-loop double-click ---- */
 $('#dcl').onclick=()=>{$('#dlg').hidden=true};
