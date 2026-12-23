@@ -856,6 +856,12 @@ glc.addEventListener('webglcontextrestored',()=>{initGL();VW[0].GL=GL;draw()});
 glcB.addEventListener('webglcontextlost',e=>{e.preventDefault();if(VW[1].GL)VW[1].GL.lost=true;draw()});
 glcB.addEventListener('webglcontextrestored',()=>{const k0=curV;activate(1);initGL();VW[1].GL=GL;activate(k0);draw()});
 initGL();
+/* v246: the near plane of the perspective window. Whatever lies nearer to the eye than NEARP (or behind it) is never drawn and never picked: a point there used to be divided by a negative depth, which drew it mirrored through the middle of the window ("reflections" of points outside the shot). Lines and faces that cross the plane are cut at it. */
+const NEARP=.05,nearOK=z=>ortho||z+dist>=NEARP;
+function nearSeg(a,b){if(ortho)return[a,b,0,1];const da=a[2]+dist,db=b[2]+dist;if(da>=NEARP){if(db>=NEARP)return[a,b,0,1]}else if(!(db>=NEARP))return null;
+ const t=(NEARP-da)/(db-da),c=[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,NEARP*1.000001-dist];return da<NEARP?[c,b,t,1]:[a,c,0,t]}
+/* a polygon in view space (a point may carry more numbers after x, y, z: they are carried along) cut at the near plane */
+function nearPoly(P){if(ortho)return P;const out=[],n=P.length;for(let i=0;i<n;i++){const a=P[i],b=P[(i+1)%n],da=a[2]+dist-NEARP,db=b[2]+dist-NEARP;if(da>=0)out.push(a);if((da>=0)!==(db>=0)){const t=da/(da-db),c=a.map((v,k)=>v+(b[k]-v)*t);c[2]=NEARP*1.000001-dist;out.push(c)}}return out}
 const gpuZ=zv=>{if(ortho)return Math.max(-.99,Math.min(.99,zv/100));const d=Math.max(.05,zv+dist);return Math.max(-.99,1-.045/d)};
 /* A polygon is cut into triangles by a fan when it is convex; a concave one (a drawn arch, for example) is ear-clipped so it fills correctly.
    P is a list of 2D points; the result is a list of index triples. */
@@ -898,18 +904,19 @@ function gpuPolys(polys,acc){const A=hexRgb(acc).map(v=>v/255);
 const HEAVY_MIN=60000;
 /* v244: the same fast path now starts at HEAVY_DRAW faces, so models of 30,000-60,000 faces turn and edit as quickly as the bigger ones. HEAVY_MIN itself is unchanged: it still decides which way history steps are computed (so saved files give the same shapes) and how far Smooth preview subdivides.
    In the new range an object only takes the fast path when the fast path can show it the same way: no picture skin, no hidden faces, full opacity, not in Wireframe mode; anything else is drawn the old way. Its edges are drawn by the card too (heavyWire), as the old way did. */
-const HEAVY_DRAW=30000;
+/* v246: lowered from 30,000 to 10,000 after the same clicks gave the same picks and geometry on a 12,768-face project drawn the old way (v245) and the fast way; below 10,000 faces an object is still drawn the old way (not yet compared there). */
+const HEAVY_DRAW=10000;
 const hasKeys=x=>{if(x)for(const k in x)return true;return false};
 const heavyFast=(o,m)=>!!m&&!!m.f&&(m.f.length>=HEAVY_MIN||(m.f.length>=HEAVY_DRAW&&!!o&&!o.skin&&!hasKeys(o.hf)&&oa(o)===1&&om(o)!==2));
 function heavyProg(gl){if(GL.hprog)return GL.hprog;
  const sh=(t,src)=>{const o=gl.createShader(t);gl.shaderSource(o,src);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(o));return o},pr=gl.createProgram();
- gl.attachShader(pr,sh(gl.VERTEX_SHADER,'attribute vec3 p;attribute vec3 n;attribute vec4 c;uniform vec2 res;uniform mat3 A;uniform vec3 t;uniform mat3 NM;uniform vec4 cam;uniform float ort;uniform float sel;uniform float cul;uniform float wir;varying vec4 vc;'+
-  'void main(){vec3 v=A*p+t;float d,z;if(ort>0.5){d=cam.x;z=clamp(v.z/100.0,-0.99,0.99);}else{d=max(0.05,v.z+cam.x);z=max(-0.99,1.0-0.045/d);}'+
-  'float sx=res.x*0.5+cam.z+cam.y*v.x/d;float sy=res.y*0.5+cam.w-cam.y*v.y/d;gl_Position=vec4(sx/res.x*2.0-1.0,1.0-sy/res.y*2.0,z,1.0);'+
+ gl.attachShader(pr,sh(gl.VERTEX_SHADER,'attribute vec3 p;attribute vec3 n;attribute vec4 c;uniform vec2 res;uniform mat3 A;uniform vec3 t;uniform mat3 NM;uniform vec4 cam;uniform float ort;uniform float sel;uniform float cul;uniform float wir;uniform float hom;varying vec4 vc;varying mediump float vd;'+
+  'void main(){vec3 v=A*p+t;float d,z;vd=1.0;if(ort>0.5){d=cam.x;z=clamp(v.z/100.0,-0.99,0.99);}else{d=max(0.05,v.z+cam.x);z=max(-0.99,1.0-0.045/d);}'+
+  'float sx=res.x*0.5+cam.z+cam.y*v.x/d;float sy=res.y*0.5+cam.w-cam.y*v.y/d;gl_Position=vec4(sx/res.x*2.0-1.0,1.0-sy/res.y*2.0,z,1.0);if(hom>0.5&&ort<0.5){float w=v.z+cam.x;vd=min(w,100.0);gl_Position=vec4((cam.z*w+cam.y*v.x)*2.0/res.x,-(cam.w*w-cam.y*v.y)*2.0/res.y,w-0.045,w);}'+
   'vec3 nv=normalize(NM*n);if(cul>0.5){float fc=ort>0.5?nv.z:dot(nv,vec3(v.xy,v.z+cam.x))/max(0.05,length(vec3(v.xy,v.z+cam.x)));if(fc>-0.001)gl_Position=vec4(3.0,3.0,3.0,1.0);}float sh=abs(-0.4*nv.x+0.6*nv.y-0.7*nv.z);vc=vec4(min(vec3(1.0),c.rgb*(0.3+0.7*sh)*sel),1.0);if(wir>0.5)vc=c;}'));
- gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,'precision mediump float;varying vec4 vc;void main(){gl_FragColor=vc;}'));
+ gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,'precision mediump float;varying vec4 vc;varying mediump float vd;void main(){if(vd<0.05)discard;gl_FragColor=vc;}'));
  gl.bindAttribLocation(pr,0,'p');gl.bindAttribLocation(pr,1,'n');gl.bindAttribLocation(pr,2,'c');gl.linkProgram(pr);if(!gl.getProgramParameter(pr,gl.LINK_STATUS))throw new Error('link');
- GL.hprog=pr;GL.hu={};['res','A','t','NM','cam','ort','sel','cul','wir'].forEach(k=>GL.hu[k]=gl.getUniformLocation(pr,k));GL.heavy=new WeakMap();GL.hsel=new WeakMap();
+ GL.hprog=pr;GL.hu={};['res','A','t','NM','cam','ort','sel','cul','wir','hom'].forEach(k=>GL.hu[k]=gl.getUniformLocation(pr,k));GL.heavy=new WeakMap();GL.hsel=new WeakMap();
  GL.u32=(typeof WebGL2RenderingContext!=='undefined'&&gl instanceof WebGL2RenderingContext)||!!gl.getExtension('OES_element_index_uint');return pr}
 /* v244: the edges of a fast-path model, drawn as lines by the card: the points once (rebuilt when the point list m.v is a new one, which every edit makes) and two point numbers per face side (rebuilt when the face list m.f is a new one). Kept with the viewport's triangle entry e and dropped with it. */
 function heavyWire(gl,e,m){if(!GL.u32)return null;let w=e.wire;if(!w)w=e.wire={vbo:gl.createBuffer(),ibo:gl.createBuffer(),v:null,f:null,n:0};
@@ -975,6 +982,10 @@ function heavySync(gl,e,c){if(e.c===c&&e.ver===c.ver)return;
   const flush=()=>{if(a>=0)gl.bufferSubData(gl.ARRAY_BUFFER,a*24,new Uint8Array(c.buf,a*24,(b-a)*24))};
   for(const r of seen){if(a>=0&&r[0]<=b)b=Math.max(b,r[1]);else{flush();a=r[0];b=r[1]}}flush();gl.bindBuffer(gl.ARRAY_BUFFER,null)}
  e.c=c;e.ver=c.ver;e.count=c.w}
+/* v246: centre and radius of a mesh (its own space), kept per finished mesh */
+const _mb=new WeakMap();
+function meshBound(m){let b=_mb.get(m);if(b)return b;const V=m.v,n=V.length;let x0=1e30,y0=1e30,z0=1e30,x1=-1e30,y1=-1e30,z1=-1e30;for(let i=0;i<n;i++){const v=V[i],x=v[0],y=v[1],z=v[2];if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;if(z<z0)z0=z;if(z>z1)z1=z}
+ if(!n){x0=y0=z0=x1=y1=z1=0}b={mn:[x0,y0,z0],mx:[x1,y1,z1],c:[(x0+x1)/2,(y0+y1)/2,(z0+z1)/2],r:Math.hypot(x1-x0,y1-y0,z1-z0)/2};_mb.set(m,b);return b}
 function heavyEntry(o,m,oi,cy,sy,cp,sp,selList){let gl;try{gl=GL.gl;heavyProg(gl)}catch(_){return null}
  const wp=wpOn&&!!wpNode(o),sig=wp?o.color+'|w'+wpRev+'|'+rigSel:o.color;/* v245: weight colours (fcol) change with every stroke and bone */
  if(wp)for(const W of [HCPU,GL.heavy]){const a=W.get(hKey(o));if(a)for(const x of a.slice())if(x.sig!==sig&&String(x.sig).indexOf('|w')>=0)hDel(W,o,x)}
@@ -982,7 +993,9 @@ function heavyEntry(o,m,oi,cy,sy,cp,sp,selList){let gl;try{gl=GL.gl;heavyProg(gl
  {try{const c=heavyCPU(o,m,sig);if(!e){e={vbo:gl.createBuffer(),c:null,ver:-1};e.drop=()=>{gl.deleteBuffer(e.vbo);if(e.wire){gl.deleteBuffer(e.wire.vbo);gl.deleteBuffer(e.wire.ibo);e.wire=null}};hPut(GL.heavy,o,sig,e)}e.m=m;heavySync(gl,e,c)}catch(_){console.warn('big model draw failed',_&&_.stack||_);if(e)hDel(GL.heavy,o,e);return null}}
  const sc=o.sc||[1,1,1],R=rotMat(o.rot),Rv=[[cy,0,sy],[sy*sp,cp,-cy*sp],[-sy*cp,sp,cy*cp]],A=mulM(Rv,mulM(R,diag(sc))),NM=mulM(Rv,mulM(R,diag(sc.map(v=>Math.abs(v)<1e-9?1:1/v)))),
   t=mulv(Rv,[o.pos[0]-tgt[0],o.pos[1]-tgt[1],o.pos[2]-tgt[2]]),col=M=>new Float32Array([M[0][0],M[1][0],M[2][0],M[0][1],M[1][1],M[2][1],M[0][2],M[1][2],M[2][2]]);
- const he={vbo:e.vbo,count:e.count,A:col(A),NM:col(NM),t:new Float32Array(t),sel:(oi===sel||osel.has(o))?1:.88,ort:ortho?1:0,cul:(frontOnly&&editMode&&oi===sel)?1:0,cam:new Float32Array([dist,draw.F,panX,panY])};
+ /* v246: when the model reaches the near plane of the perspective window (the eye is inside it or very close) the card cuts its triangles and edges at that plane; before, corners behind the eye were pushed onto the plane, which smeared those triangles across the picture. Anywhere else the arithmetic is exactly as before. */
+ let hom=0;if(!ortho){const bb=meshBound(m),c=bb.c,zc=A[2][0]*c[0]+A[2][1]*c[1]+A[2][2]*c[2]+t[2],sm=Math.max(Math.abs(sc[0]),Math.abs(sc[1]),Math.abs(sc[2]));if(zc-bb.r*sm+dist<NEARP*2)hom=1}
+ const he={hom,vbo:e.vbo,count:e.count,A:col(A),NM:col(NM),t:new Float32Array(t),sel:(oi===sel||osel.has(o))?1:.88,ort:ortho?1:0,cul:(frontOnly&&editMode&&oi===sel)?1:0,cam:new Float32Array([dist,draw.F,panX,panY])};
  /* edges, exactly when the old path drew them: Shaded+wire, any object while editing or cutting with the knife (not the selected one while its loops are shown). Only for models under HEAVY_MIN, so the bigger ones look as they always did. */
  if(((m.f.length<HEAVY_MIN&&(om(o)>0||editMode||knife))||ceOn)&&!(loopOn&&oi===sel)){try{const w=heavyWire(gl,e,m);if(w&&w.n){const isel=oi===sel||osel.has(o),A=isel?hexRgb(getComputedStyle(document.documentElement).getPropertyValue('--acc').trim()||'#4c8dff'):null;he.wire=w;he.wc=isel?[A[0]/255,A[1]/255,A[2]/255,1]:[.63,.67,.72,.55]}}catch(_){console.warn('big model edges failed',_)}}
  if(!selList||!selList.length)return he;
@@ -993,11 +1006,11 @@ function heavyEntry(o,m,oi,cy,sy,cp,sp,selList){let gl;try{gl=GL.gl;heavyProg(gl
 function gpuHeavy(gl,W,H){gl.useProgram(GL.hprog);const u=GL.hu;gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.disable(gl.BLEND);gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1,1);
  gl.uniform2f(u.res,W,H);gl.enableVertexAttribArray(0);gl.enableVertexAttribArray(1);gl.enableVertexAttribArray(2);
  for(const e of GP.H){gl.bindBuffer(gl.ARRAY_BUFFER,e.vbo);gl.vertexAttribPointer(0,3,gl.FLOAT,false,24,0);gl.vertexAttribPointer(1,3,gl.SHORT,true,24,12);gl.vertexAttribPointer(2,4,gl.UNSIGNED_BYTE,true,24,20);
-  gl.uniformMatrix3fv(u.A,false,e.A);gl.uniformMatrix3fv(u.NM,false,e.NM);gl.uniform3fv(u.t,e.t);gl.uniform4fv(u.cam,e.cam);gl.uniform1f(u.ort,e.ort);gl.uniform1f(u.sel,e.sel);gl.uniform1f(u.cul,e.cul||0);gl.drawArrays(gl.TRIANGLES,0,e.count)}
+  gl.uniformMatrix3fv(u.A,false,e.A);gl.uniformMatrix3fv(u.NM,false,e.NM);gl.uniform3fv(u.t,e.t);gl.uniform4fv(u.cam,e.cam);gl.uniform1f(u.ort,e.ort);gl.uniform1f(u.sel,e.sel);gl.uniform1f(u.cul,e.cul||0);gl.uniform1f(u.hom,e.hom||0);gl.drawArrays(gl.TRIANGLES,0,e.count)}
  gl.disableVertexAttribArray(2);gl.disable(gl.POLYGON_OFFSET_FILL);
  if(GP.H.some(e=>e.wire)){gl.disableVertexAttribArray(1);gl.vertexAttrib3f(1,0,0,1);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);gl.uniform1f(u.wir,1);gl.uniform1f(u.cul,0);
   for(const e of GP.H){const w=e.wire;if(!w)continue;gl.bindBuffer(gl.ARRAY_BUFFER,w.vbo);gl.vertexAttribPointer(0,3,gl.FLOAT,false,12,0);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,w.ibo);gl.vertexAttrib4f(2,e.wc[0],e.wc[1],e.wc[2],e.wc[3]);
-   gl.uniformMatrix3fv(u.A,false,e.A);gl.uniformMatrix3fv(u.NM,false,e.NM);gl.uniform3fv(u.t,e.t);gl.uniform4fv(u.cam,e.cam);gl.uniform1f(u.ort,e.ort);gl.drawElements(gl.LINES,w.n,gl.UNSIGNED_INT,0)}
+   gl.uniformMatrix3fv(u.A,false,e.A);gl.uniformMatrix3fv(u.NM,false,e.NM);gl.uniform3fv(u.t,e.t);gl.uniform4fv(u.cam,e.cam);gl.uniform1f(u.ort,e.ort);gl.uniform1f(u.hom,e.hom||0);gl.drawElements(gl.LINES,w.n,gl.UNSIGNED_INT,0)}
   gl.uniform1f(u.wir,0);gl.depthMask(true);gl.disable(gl.BLEND);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,null)}
  gl.bindBuffer(gl.ARRAY_BUFFER,null)}
 /* the nearest big-model surface under a pixel (a ray against the triangles, once per click): {oi, z} or null */
@@ -1670,7 +1683,7 @@ function skinFill(g,p,isel){const c=p.sk,t=c.T[p.fi],P=p.pts,n=P.length,fs=g.fil
    const A=P[i],x1=P[j][0]-A[0],y1=P[j][1]-A[1],x2=P[k][0]-A[0],y2=P[k][1]-A[1],a=(x1*v2-x2*v1)/det,e=(x2*u1-x1*u2)/det,b=(y1*v2-y2*v1)/det,d=(y2*u1-y1*u2)/det;return[a,b,e,d,A[0]-a*u0-e*v0,A[1]-b*u0-d*v0]};
   let m=n===4?M(0,1,2):null;if(m&&Math.hypot(m[0]*uv[6]+m[2]*uv[7]+m[4]-P[3][0],m[1]*uv[6]+m[3]*uv[7]+m[5]-P[3][1])>.6)m=null;g.fillStyle=pat;
   if(m){pat.setTransform(new DOMMatrix(m));path(all);g.fill()}else for(const tr of p.tri||fanOf(n)){const q=M(tr[0],tr[1],tr[2]);if(!q)continue;pat.setTransform(new DOMMatrix(q));path(tr);g.fill();g.lineWidth=.5;g.strokeStyle=pat;g.stroke()}};
- pic(p.pv?skinUV(p,t):c.UV[p.fi],c.img[t]);
+ pic(p.pv||p.cl?skinUV(p,t):c.UV[p.fi],c.img[t]);
  if(!p.pv&&c.T2[p.fi]){const bl=c.BL[p.fi];let w=0;for(let j=0;j<bl.length;j++)w+=bl[j]/bl.length;if(w>.06){const a=g.globalAlpha;g.globalAlpha=a*w;pic(c.UV2[p.fi],c.img[c.T2[p.fi]]);g.globalAlpha=a}}
  path(all);g.fillStyle='rgba(0,0,0,'+Math.max(0,1-sh).toFixed(3)+')';g.fill();g.fillStyle=fs}
 /* graphics card: textured triangles with depth, one batch per pair of pictures. Each corner: x, y, depth, w (for a picture that does not swim in perspective);
@@ -1681,10 +1694,10 @@ function skinProg(){if(GL.sk!==undefined)return GL.sk;GL.sk=null;try{const gl=GL
   gl.bindAttribLocation(pr,0,'p');gl.bindAttribLocation(pr,1,'t');gl.bindAttribLocation(pr,2,'s');gl.linkProgram(pr);if(!gl.getProgramParameter(pr,gl.LINK_STATUS))throw new Error('link');
   GL.sk={pr,uRes:gl.getUniformLocation(pr,'res'),uA:gl.getUniformLocation(pr,'ta'),uB:gl.getUniformLocation(pr,'tb'),buf:gl.createBuffer(),tex:new Map()}}catch(err){console.warn('NOVA: picture skin falls back to face colours',err)}return GL.sk}
 /* t0 = where this face's coloured triangles start in GP.T: they are taken out again, and the face goes to the textured batch (or back in with its own colour and the smooth shade) */
-function skinPush(p,isel,al,t0){if(!skinProg())return;const c=p.sk,t=c.T[p.fi],P=p.pts,n=P.length,L=skinPolys.L,k=(1-SKIN.lo),off=isel?1:SKIN.off,f=p.pv?null:c.m.f[p.fi],flat=(SKIN.lo+k*Math.min(1,p.sh))*off;
+function skinPush(p,isel,al,t0){if(!skinProg())return;const c=p.sk,t=c.T[p.fi],P=p.pts,n=P.length,L=skinPolys.L,k=(1-SKIN.lo),off=isel?1:SKIN.off,f=p.pv||p.cl?null:c.m.f[p.fi],flat=(SKIN.lo+k*Math.min(1,p.sh))*off;
  const shade=j=>{if(!f)return flat;const q=c.cv[f[j]]*3;return(SKIN.lo+k*Math.min(1,Math.abs(c.VN[q]*L[0]+c.VN[q+1]*L[1]+c.VN[q+2]*L[2])))*off};GP.T.length=t0;
  if(!t){const C=c.COL,i=3*p.fi;for(const tr of p.tri||fanOf(n))for(const j of tr){const s=shade(j)/255;GP.T.push(P[j][0],P[j][1],gpuZ(p.zs[j]),C[i]*s,C[i+1]*s,C[i+2]*s,al)}return}
- const t2=p.pv?0:c.T2[p.fi],uv=p.pv?skinUV(p,t):c.UV[p.fi],uv2=t2?c.UV2[p.fi]:uv,bl=t2?c.BL[p.fi]:null,ia=c.img[t],ib=t2?c.img[t2]:ia,S=GP.S||(GP.S=[]);let B=S.find(b=>b.a===ia&&b.b===ib);if(!B)S.push(B={a:ia,b:ib,A:[]});const A=B.A;
+ const t2=p.pv||p.cl?0:c.T2[p.fi],uv=p.pv||p.cl?skinUV(p,t):c.UV[p.fi],uv2=t2?c.UV2[p.fi]:uv,bl=t2?c.BL[p.fi]:null,ia=c.img[t],ib=t2?c.img[t2]:ia,S=GP.S||(GP.S=[]);let B=S.find(b=>b.a===ia&&b.b===ib);if(!B)S.push(B={a:ia,b:ib,A:[]});const A=B.A;
  for(const tr of p.tri||fanOf(n))for(const j of tr)A.push(P[j][0],P[j][1],gpuZ(p.zs[j]),ortho?1:p.zs[j]+dist,uv[2*j]/ia.width,uv[2*j+1]/ia.height,uv2[2*j]/ib.width,uv2[2*j+1]/ib.height,shade(j),al,bl?bl[j]:0)}
 function gpuSkin(gl,W,H){const K=GL.sk;try{gl.useProgram(K.pr);gl.uniform2f(K.uRes,W,H);gl.uniform1i(K.uA,0);gl.uniform1i(K.uB,1);gl.bindBuffer(gl.ARRAY_BUFFER,K.buf);gl.enableVertexAttribArray(2);gl.vertexAttribPointer(0,4,gl.FLOAT,false,44,0);gl.vertexAttribPointer(1,4,gl.FLOAT,false,44,16);gl.vertexAttribPointer(2,3,gl.FLOAT,false,44,32);
   gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1,1);
@@ -2594,7 +2607,11 @@ function projMesh(o,m,W,H,F){const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos
   a0=A[0][0],a1=A[0][1],a2=A[0][2],b0=A[1][0],b1=A[1][1],b2=A[1][2],c0=A[2][0],c1=A[2][1],c2=A[2][2],hx=W/2+panX,hy=H/2+panY;
  for(let i=0;i<n;i++){const v=V[i],x=v[0],y=v[1],z=v[2],vx=a0*x+a1*y+a2*z+T[0],vy=b0*x+b1*y+b2*z+T[1],vz=c0*x+c1*y+c2*z+T[2],d=ortho?dist:vz+dist;
   if(d<.05){PX[i]=NaN;PY[i]=NaN;PZ[i]=vz;continue}PX[i]=hx+F*vx/d;PY[i]=hy-F*vy/d;PZ[i]=vz}
- return{PX,PY,PZ}}
+ return{PX,PY,PZ,V,q:[a0,a1,a2,b0,b1,b2,c0,c1,c2,T[0],T[1],T[2],hx,hy,F]}}
+/* v246: an edge of a big model: [x1,y1,x2,y2,z1,z2] on screen, cut at the near plane when one end lies behind it; null when nothing of it is in front */
+function bigSeg(P,a,b){const PX=P.PX,PY=P.PY,PZ=P.PZ,xa=PX[a],xb=PX[b];if(xa===xa&&xb===xb)return[xa,PY[a],xb,PY[b],PZ[a],PZ[b]];if((xa!==xa&&xb!==xb)||!P.q||ortho)return null;
+ const q=P.q,vw=i=>{const v=P.V[i],x=v[0],y=v[1],z=v[2];return[q[0]*x+q[1]*y+q[2]*z+q[9],q[3]*x+q[4]*y+q[5]*z+q[10],q[6]*x+q[7]*y+q[8]*z+q[11]]},ns=nearSeg(vw(a),vw(b));if(!ns)return null;
+ const s=v=>{const d=v[2]+dist;return[q[12]+q[14]*v[0]/d,q[13]-q[14]*v[1]/d]},A=s(ns[0]),B=s(ns[1]);return[A[0],A[1],B[0],B[1],ns[0][2],ns[1][2],ns[2],ns[3]]}
 /* v245: projMesh kept per window (one entry): reused while the camera (angle, distance, pan, target, lens, window size), the mesh object and the object's position / rotation / scale are all the same */
 function projMeshC(o,m){const sc=o.sc||[1,1,1],key=[draw.W,draw.H,draw.F,yaw,pitch,dist,panX,panY,tgt[0],tgt[1],tgt[2],ortho?1:0,meshUid(m),o.pos[0],o.pos[1],o.pos[2],o.rot[0],o.rot[1],o.rot[2],sc[0],sc[1],sc[2]].join(','),w=VW[curV];if(w.pmc&&w.pmc.key===key)return w.pmc.P;const P=projMesh(o,m,draw.W,draw.H,draw.F);w.pmc={key,P};return P}
 /* the same ray test as heavyHit, for many pixels at once: one pass over the faces that lie near the pixels */
@@ -2642,11 +2659,13 @@ function draw(){
  /* rotoscope image: a plane fixed in world space, so it follows every zoom and pan with the model; drawn first, behind everything */
  GP.I=[];if(!ortho){draw.roto=null;
   /* the perspective view shows every rotoscope plane too, drawn first and without depth, so the model is always in front of them */
-  for(const pl of ['front','side','top']){const rs=ROTO[pl];if(!rs||!rs.vis)continue;let C=rotoQuad(rs,pl);{const S=C.map(w=>{const v=view(w[0],w[1],w[2]);return v[2]+dist<.05?null:scr(v)});if(S.every(Boolean)){const U=rotoUnmirror(S);C=U.map(u=>C[S.indexOf(u)])}}const N=12,pt=[];let ok=true;
-   for(let j=0;j<=N&&ok;j++)for(let i=0;i<=N;i++){const a=i/N,b=j/N,w=[0,1,2].map(k=>(C[0][k]*(1-a)+C[1][k]*a)*(1-b)+(C[3][k]*(1-a)+C[2][k]*a)*b),v=view(w[0],w[1],w[2]);if(v[2]+dist<.05){ok=false;break}pt.push(scr(v))}
-   if(!ok)continue;const tri=[];
+  for(const pl of ['front','side','top']){const rs=ROTO[pl];if(!rs||!rs.vis)continue;let C=rotoQuad(rs,pl);{const S=C.map(w=>{const v=view(w[0],w[1],w[2]);return v[2]+dist<NEARP?null:scr(v)});if(S.every(Boolean)){const U=rotoUnmirror(S);C=U.map(u=>C[S.indexOf(u)])}}const N=12,pt=[],pv_=[];let ok=true;
+   for(let j=0;j<=N;j++)for(let i=0;i<=N;i++){const a=i/N,b=j/N,w=[0,1,2].map(k=>(C[0][k]*(1-a)+C[1][k]*a)*(1-b)+(C[3][k]*(1-a)+C[2][k]*a)*b),v=view(w[0],w[1],w[2]);if(v[2]+dist<NEARP){ok=false;pt.push(null)}else pt.push(scr(v));pv_.push(v)}
+   const tri=[];
    for(let j=0;j<N;j++)for(let i=0;i<N;i++){const k=j*(N+1)+i,A=pt[k],B=pt[k+1],C2=pt[k+N+2],D=pt[k+N+1],u0=i/N,u1=(i+1)/N,v0=j/N,v1=(j+1)/N;
-    tri.push([A,B,C2,u0,v0,u1,v0,u1,v1],[A,C2,D,u0,v0,u1,v1,u0,v1])}
+    if(ok||(A&&B&&C2&&D)){tri.push([A,B,C2,u0,v0,u1,v0,u1,v1],[A,C2,D,u0,v0,u1,v1,u0,v1]);continue}
+    /* v246: a cell of the picture that crosses the near plane is cut there (it used to make the whole picture disappear) */
+    for(const T of [[[k,u0,v0],[k+1,u1,v0],[k+N+2,u1,v1]],[[k,u0,v0],[k+N+2,u1,v1],[k+N+1,u0,v1]]]){const cp_=nearPoly(T.map(([q,u,v])=>[pv_[q][0],pv_[q][1],pv_[q][2],u,v]));for(let q=1;q<cp_.length-1;q++){const a_=cp_[0],b_=cp_[q],c_=cp_[q+1];tri.push([scr(a_),scr(b_),scr(c_),a_[3],a_[4],b_[3],b_[4],c_[3],c_[4]])}}}
    if(useGPU){const G=new Float32Array(tri.length*12);tri.forEach((t,n)=>{for(let q=0;q<3;q++){const o=n*12+q*4;G[o]=t[q][0];G[o+1]=t[q][1];G[o+2]=t[3+q*2];G[o+3]=t[4+q*2]}});GP.I.push({s:rs,G,n:tri.length*3})}
    else{g.save();g.globalAlpha=rs.op;for(const t of tri){const[P0,P1,P2]=t,[u0,v0,u1,v1,u2,v2]=t.slice(3).map((x,q)=>q%2?x*rs.ih:x*rs.iw),det=(u1-u0)*(v2-v0)-(u2-u0)*(v1-v0);if(!det)continue;
      const a=((P1[0]-P0[0])*(v2-v0)-(P2[0]-P0[0])*(v1-v0))/det,c=((P2[0]-P0[0])*(u1-u0)-(P1[0]-P0[0])*(u2-u0))/det,b=((P1[1]-P0[1])*(v2-v0)-(P2[1]-P0[1])*(v1-v0))/det,d=((P2[1]-P0[1])*(u1-u0)-(P1[1]-P0[1])*(u2-u0))/det;
@@ -2657,28 +2676,28 @@ function draw(){
     if(useGPU)GP.I.push({s:rs,Q});else{g.save();g.globalAlpha=rs.op;g.transform((Q[1][0]-Q[0][0])/rs.iw,(Q[1][1]-Q[0][1])/rs.iw,(Q[3][0]-Q[0][0])/rs.ih,(Q[3][1]-Q[0][1])/rs.ih,Q[0][0],Q[0][1]);g.drawImage(rs.img,0,0,rs.iw,rs.ih);g.restore()}}}}
  g.strokeStyle=gridc;g.lineWidth=1;g.beginPath();
  if(gridOn)for(let i=-6;i<=6;i++)for(const [a,b,c,d] of [[i,-6,i,6],[-6,i,6,i]]){
-  const pv=view(a,-1.3,b),qv=view(c,-1.3,d),p=scr(pv),q=scr(qv);if(useGPU){const gr=hexRgb(gridc);GP.line(p,pv[2],q,qv[2],[gr[0]/255,gr[1]/255,gr[2]/255,1])}else{g.moveTo(p[0],p[1]);g.lineTo(q[0],q[1])}}
+  const ns=nearSeg(view(a,-1.3,b),view(c,-1.3,d));if(!ns)continue;const pv=ns[0],qv=ns[1],p=scr(pv),q=scr(qv);if(useGPU){const gr=hexRgb(gridc);GP.line(p,pv[2],q,qv[2],[gr[0]/255,gr[1]/255,gr[2]/255,1])}else{g.moveTo(p[0],p[1]);g.lineTo(q[0],q[1])}}
  g.stroke();
  const polys=[],centers=[];let liteN=1,skey='';
  objs.forEach((o,oi)=>{
   if(o.hid){centers.push([-1e9,-1e9]);return}
   const m0=evaluate(o),pvm=prevMesh(o,m0),m=pvm||m0,FS=pvm?pvm.src:null;
-  if((heavyOn||hedOK)&&heavyFast(o,m)){const fs=hedOK&&editMode&&oi===sel&&sub==='face'?[...selPts].filter(i=>i<m.f.length):null,he=heavyEntry(o,m,oi,cy,sy,cp,sp,fs);if(he){if(Array.isArray(he))GP.H.push(...he);else GP.H.push(he);draw.heavy.push(oi);heavyN+=m.f.length;if(hedOK){const rec={o,m,oi};hvAll.push(rec);if(oi===sel)hedO=rec}centers.push(scr(view(...o.pos)));return}}
+  if((heavyOn||hedOK)&&heavyFast(o,m)){const fs=hedOK&&editMode&&oi===sel&&sub==='face'?[...selPts].filter(i=>i<m.f.length):null,he=heavyEntry(o,m,oi,cy,sy,cp,sp,fs);if(he){if(Array.isArray(he))GP.H.push(...he);else GP.H.push(he);draw.heavy.push(oi);heavyN+=m.f.length;if(hedOK){const rec={o,m,oi};hvAll.push(rec);if(oi===sel)hedO=rec}{const cv_=view(...o.pos);centers.push(nearOK(cv_[2])?scr(cv_):[-1e9,-1e9])}return}}
   const M=mulM(rotMat(o.rot),diag(o.sc||[1,1,1])),V=m.v.map(v=>{const q=mulv(M,v);return view(q[0]+o.pos[0],q[1]+o.pos[1],q[2]+o.pos[2])}),S=V.map(scr);let frontFlips=null;
   const lite=!useGPU&&(camMove||(!!drag&&drag.moved>4&&!!(drag.pt||drag.gz||drag.ot||drag.exm)))&&m.f.length>=LITE_MIN?Math.ceil(m.f.length/LITE_KEEP):1;if(lite>1)liteN=Math.max(liteN,lite);/* v245: also while points, the gizmo, an object or the extrude arrow are dragged (drags that pick nothing from the picture); liteFlush below makes sure nothing is ever picked from a light picture */
   if(!useGPU&&m.f.length>=LITE_MIN&&!draw.slowTold){draw.slowTold=true;setTimeout(()=>toast('This computer is drawing without graphics card rendering, so a model of '+m.f.length.toLocaleString()+' faces redraws slowly. While you turn the view only part of its faces is drawn; the whole model comes back when you stop. If your computer has a graphics card, switch it on with View > Toggle GPU rendering. Rebuild as mid poly makes a lighter model.',14000),1200)}
-  centers.push(scr(view(...o.pos)));
+  {const cv_=view(...o.pos);centers.push(nearOK(cv_[2])?scr(cv_):[-1e9,-1e9])}
   const HF=o.hf&&Object.keys(o.hf).length?o.hf:null;
   /* v245: what the faces of this small object on screen depend on, for the frame cache key below: its finished (or preview) mesh, placement, hidden faces, and the front-only cull of the selected object */
   if(hedOK){const sc=o.sc||[1,1,1];skey+='/'+oi+':'+meshUid(m)+','+o.pos[0]+','+o.pos[1]+','+o.pos[2]+','+o.rot[0]+','+o.rot[1]+','+o.rot[2]+','+sc[0]+','+sc[1]+','+sc[2]+(HF?',h'+Object.keys(HF).join('.'):'')+(frontOnly&&editMode&&oi===sel?',f':'')+(lite>1?',L'+lite:'')}
-  m.f.forEach((f,fi_)=>{if(lite>1&&fi_%lite)return;const fi=FS?FS[fi_]:fi_;if(HF&&HF[fi])return;if(!ortho&&f.some(i=>V[i][2]+dist<.05))return;const a=V[f[0]],b=V[f[1]],c=V[f[2]];
+  m.f.forEach((f,fi_)=>{if(lite>1&&fi_%lite)return;const fi=FS?FS[fi_]:fi_;if(HF&&HF[fi])return;let cut=null;if(!ortho){let nb=0;for(let k=0;k<f.length;k++)if(V[f[k]][2]+dist<NEARP)nb++;if(nb===f.length)return;if(nb){/* v246: a face that crosses the near plane is cut there (it used to be left out whole) */cut=nearPoly(f.map(i=>V[i]));if(cut.length<3)return}}const a=V[f[0]],b=V[f[1]],c=V[f[2]];
    let nx=(b[1]-a[1])*(c[2]-a[2])-(b[2]-a[2])*(c[1]-a[1]),ny=(b[2]-a[2])*(c[0]-a[0])-(b[0]-a[0])*(c[2]-a[2]),nz=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
    nx=ny=nz=0;for(let k=0;k<f.length;k++){const u=V[f[k]],w=V[f[(k+1)%f.length]];nx+=(u[1]-w[1])*(u[2]+w[2]);ny+=(u[2]-w[2])*(u[0]+w[0]);nz+=(u[0]-w[0])*(u[1]+w[1])}
    if(frontOnly&&editMode&&oi===sel){/* Affect Front Vertices: hide the polygons that face away from the camera (the viewer looks along +z in this space; in perspective the camera sits at z = -dist) */
     let cx=0,cy=0,cz=0;f.forEach(i=>{cx+=V[i][0];cy+=V[i][1];cz+=V[i][2]});cx/=f.length;cy/=f.length;cz/=f.length;
     const fl=((frontFlips||(frontFlips=faceFlips(m)))[fi]?-1:1)*((o.sc||[1,1,1]).filter(q=>q<0).length%2?-1:1);if((ortho?nz:nx*cx+ny*cy+nz*(cz+dist))*BACKSIGN*fl/((Math.hypot(nx,ny,nz)||1)*(ortho?1:Math.hypot(cx,cy,cz+dist)||1))>-.001)return} /* a polygon seen exactly edge-on counts as facing away */
    const nl=Math.hypot(nx,ny,nz)||1,sh=Math.abs((-.4*nx+.6*ny-.7*nz)/nl);
-   polys.push({z:f.reduce((s,i)=>s+V[i][2],0)/f.length,pts:f.map(i=>S[i]),zs:f.map(i=>V[i][2]),sh,oi,fi,pv:FS?1:0,tri:f.length>4?triFace(f,m.v):null})})});
+   if(cut)polys.push({z:cut.reduce((s,q)=>s+q[2],0)/cut.length,pts:cut.map(scr),zs:cut.map(q=>q[2]),sh,oi,fi,pv:FS?1:0,tri:null,cl:1});else polys.push({z:f.reduce((s,i)=>s+V[i][2],0)/f.length,pts:f.map(i=>S[i]),zs:f.map(i=>V[i][2]),sh,oi,fi,pv:FS?1:0,tri:f.length>4?triFace(f,m.v):null})})});
  if(liteN>1)liteRest();
  skinPolys(polys);
  polys.sort((p,q)=>q.z-p.z);
@@ -2713,8 +2732,8 @@ function draw(){
  if(en&&en.out&&en.rep){const big=hedE&&hedE.m===en.out;
   if(big&&dstale&&VF.hp&&VF.hp.rp===en.rep&&VF.hp.b===_pp[curV]&&VF.hp.nv===hedE.P.PZ.length){/* mid-drag: the same visible points as when the drag began, at their new places on screen */const b=VF.hp.b,n=VF.hp.pn,PX=hedE.P.PX,PY=hedE.P.PY,PZ=hedE.P.PZ;for(let k=0;k<n;k++){const i=b.I[k];b.X[k]=PX[i];b.Y[k]=PY[i];b.Z[k]=PZ[i]}const h=draw.hed;h.rp=en.rep;h.W=W;h.H=H;h.pb=b;h.pn=n}
   else if(big){const fc=VF.hfc;/* the visible points: same frame as above and the same welded-point table */if(fc&&fc.zb===draw.zb&&fc.rp===en.rep&&_pp[curV]&&fc.P.includes(hedE.P)){const h=draw.hed;h.rp=en.rep;h.W=W;h.H=H;h.pb=_pp[curV];h.pn=fc.pn}else{hugePts(hedE.P,en.rep,W,H);if(fc&&fc.zb===draw.zb){fc.rp=en.rep;fc.pn=draw.hed.pn}}VF.hp={rp:en.rep,b:_pp[curV],pn:draw.hed.pn,nv:hedE.P.PZ.length}}
-  else if(liteN>1&&drag&&!camMove){/* v245, no graphics card, mid-drag light picture: just the selected points */drag.lite=true;selPts.forEach(i=>{const v=en.out.v[i];if(!v||en.rep[i]!==i)return;const q=mulv(Ms,v),w=view(q[0]+so.pos[0],q[1]+so.pos[1],q[2]+so.pos[2]),s=scr(w);draw.pts.push({i,x:s[0],y:s[1],z:w[2]})})}
-  else{const usedV=new Set(visF(so,en.out).flat().map(i=>en.rep[i]));en.out.v.forEach((v,i)=>{if(en.rep[i]!==i||!usedV.has(i))return;const q=mulv(Ms,v),w=view(q[0]+so.pos[0],q[1]+so.pos[1],q[2]+so.pos[2]),s=scr(w);draw.allPts.push({i,x:s[0],y:s[1],z:w[2]});if(vis(s[0],s[1],w[2]))draw.pts.push({i,x:s[0],y:s[1],z:w[2]})})}
+  else if(liteN>1&&drag&&!camMove){/* v245, no graphics card, mid-drag light picture: just the selected points */drag.lite=true;selPts.forEach(i=>{const v=en.out.v[i];if(!v||en.rep[i]!==i)return;const q=mulv(Ms,v),w=view(q[0]+so.pos[0],q[1]+so.pos[1],q[2]+so.pos[2]);if(!nearOK(w[2]))return;const s=scr(w);draw.pts.push({i,x:s[0],y:s[1],z:w[2]})})}
+  else{const usedV=new Set(visF(so,en.out).flat().map(i=>en.rep[i]));en.out.v.forEach((v,i)=>{if(en.rep[i]!==i||!usedV.has(i))return;const q=mulv(Ms,v),w=view(q[0]+so.pos[0],q[1]+so.pos[1],q[2]+so.pos[2]);if(!nearOK(w[2]))return;/* v246: a point behind the eye is not in the picture */const s=scr(w);draw.allPts.push({i,x:s[0],y:s[1],z:w[2]});if(vis(s[0],s[1],w[2]))draw.pts.push({i,x:s[0],y:s[1],z:w[2]})})}
   const swp=softWeights(so,en);
   if(big)hugeDots(g,acc,swp);
   else for(const p of draw.pts){const on=selPts.has(p.i),wt=swp&&!on?swp.get(p.i):0;g.beginPath();g.arc(p.x,p.y,on?5:wt?3.6:2.6,0,TAU);g.fillStyle=on?acc:wt?softHeat(wt):'#fff';g.fill();g.strokeStyle=on?'#fff':'#1b2026';g.lineWidth=1;g.stroke()}}
@@ -2736,32 +2755,32 @@ function draw(){
  brushRing();
  /* Smooth preview while editing: the low-poly cage is drawn as lines over the smooth surface (front-facing cage faces brighter) */
  if(editMode&&so&&so.preview&&!so.hid&&!loopOn){const enc=editNode(so);if(enc&&enc.out&&enc.rep){const Vc=enc.out.v.map(v=>{const q=mulv(Ms,v);return view(q[0]+so.pos[0],q[1]+so.pos[1],q[2]+so.pos[2])}),Sc=Vc.map(scr),rp=enc.rep,seen=new Set();
-   g.save();g.lineWidth=1;visF(so,enc.out).forEach(f=>{let n=0;for(let k=0;k<f.length;k++){const u=Sc[f[k]],w=Sc[f[(k+1)%f.length]];n+=(u[0]-w[0])*(u[1]+w[1])}const front=n<0;
-    for(let k=0;k<f.length;k++){const a=f[k],b=f[(k+1)%f.length],kk=ek(rp[a],rp[b]);if(seen.has(kk))continue;seen.add(kk);if(!ortho&&(Vc[a][2]+dist<.05||Vc[b][2]+dist<.05))continue;g.strokeStyle=front?'rgba(76,141,255,.9)':'rgba(76,141,255,.18)';g.beginPath();g.moveTo(Sc[a][0],Sc[a][1]);g.lineTo(Sc[b][0],Sc[b][1]);g.stroke()}});g.restore()}}
+   g.save();g.lineWidth=1;visF(so,enc.out).forEach(f=>{let n=0;const fc_=ortho||f.every(i=>Vc[i][2]+dist>=NEARP)?f.map(i=>Sc[i]):nearPoly(f.map(i=>Vc[i])).map(scr);for(let k=0;k<fc_.length;k++){const u=fc_[k],w=fc_[(k+1)%fc_.length];n+=(u[0]-w[0])*(u[1]+w[1])}const front=n<0;
+    for(let k=0;k<f.length;k++){const a=f[k],b=f[(k+1)%f.length],kk=ek(rp[a],rp[b]);if(seen.has(kk))continue;seen.add(kk);const ns=nearSeg(Vc[a],Vc[b]);if(!ns)continue;const sa=ns[0]===Vc[a]?Sc[a]:scr(ns[0]),sb=ns[1]===Vc[b]?Sc[b]:scr(ns[1]);g.strokeStyle=front?'rgba(76,141,255,.9)':'rgba(76,141,255,.18)';g.beginPath();g.moveTo(sa[0],sa[1]);g.lineTo(sb[0],sb[1]);g.stroke()}});g.restore()}}
  {const lb=document.getElementById('loopOff');if(lb){const sh=!!(loopOn&&editMode);if(lb.hidden===sh)lb.hidden=!sh}}
  {const ep=document.getElementById('exPop');if(ep&&!ep.hidden){const so2=objs[sel];if(!exNode||!so2||!so2.nodes.includes(exNode))ep.hidden=true;else exPopSync()}}
  draw.edges=null;draw.edgesAll=null;
  if(editMode&&(sub==='edge'||sub==='loop'||sub==='av')){const en2=editNode(so);
-  draw.edgeCap=false;if(en2&&en2.out&&en2.rep){const bigE=hedE&&hedE.m===en2.out,rp=en2.rep,P=bigE?new Proxy({},{get:(_,k)=>[hedE.P.PX[k],hedE.P.PY[k],hedE.P.PZ[k]]}):en2.out.v.map(v=>{const q=mulv(Ms,v),w=view(q[0]+so.pos[0],q[1]+so.pos[1],q[2]+so.pos[2]),s=scr(w);return[s[0],s[1],w[2]]}),seen=new Set(),E=[],EA=[];
+  draw.edgeCap=false;if(en2&&en2.out&&en2.rep){const bigE=hedE&&hedE.m===en2.out,rp=en2.rep,P=bigE?new Proxy({},{get:(_,k)=>[hedE.P.PX[k],hedE.P.PY[k],hedE.P.PZ[k]]}):en2.out.v.map(v=>{const q=mulv(Ms,v),w=view(q[0]+so.pos[0],q[1]+so.pos[1],q[2]+so.pos[2]);if(!nearOK(w[2]))return[NaN,NaN,w[2],w];const s=scr(w);return[s[0],s[1],w[2],w]}),seen=new Set(),E=[],EA=[];
    if(bigE)draw.hed.en=en2;else visF(so,en2.out).forEach(f=>f.forEach((a,k)=>{const ra=rp[a],rb=rp[f[(k+1)%f.length]];if(ra===rb||ra<0||rb<0)return;const kk=ek(ra,rb);if(seen.has(kk))return;seen.add(kk);
-    const A=P[ra],B=P[rb],en={k:kk,a:Math.min(ra,rb),b:Math.max(ra,rb),ra,rb,x1:A[0],y1:A[1],x2:B[0],y2:B[1],z:(A[2]+B[2])/2,z1:A[2],z2:B[2]};EA.push(en);if(vis((A[0]+B[0])/2,(A[1]+B[1])/2,(A[2]+B[2])/2))E.push(en)}));
+    let A=P[ra],B=P[rb],t0,t1;if(A[0]!==A[0]||B[0]!==B[0]){/* v246: an edge that crosses the near plane is cut there; one wholly behind the eye is not in the picture. t0-t1: the part of the real edge that is left */const ns=nearSeg(A[3],B[3]);if(!ns)return;if(ns[0]!==A[3]){const s=scr(ns[0]);A=[s[0],s[1],ns[0][2]]}if(ns[1]!==B[3]){const s=scr(ns[1]);B=[s[0],s[1],ns[1][2]]}t0=ns[2];t1=ns[3]}const en={k:kk,a:Math.min(ra,rb),b:Math.max(ra,rb),ra,rb,x1:A[0],y1:A[1],x2:B[0],y2:B[1],z:(A[2]+B[2])/2,z1:A[2],z2:B[2]};if(t0!==undefined){en.t0=t0;en.t1=t1}EA.push(en);if(vis((A[0]+B[0])/2,(A[1]+B[1])/2,(A[2]+B[2])/2))E.push(en)}));
    draw.edges=E;draw.edgesAll=EA;
    if(loopOn&&sub==='edge'&&bigE){const LI=loopIds(en2);if(LI&&LI.big)loopsDrawBig(g,acc,LI,hedE.P)}
    if(loopOn&&sub==='edge'&&!bigE){const LI=loopIds(en2);if(LI){
      /* with the smooth preview on, every edge is drawn as a curve along the smooth surface (and clicked there) */
-     const pc=so.preview?prevMesh(so,evaluate(so)):null,useC=pc&&pc.base===en2.out,PJ=new Map(),pj=i=>{let q=PJ.get(i);if(!q){const v=pc.v[i],w=mulv(Ms,v),vw=view(w[0]+so.pos[0],w[1]+so.pos[1],w[2]+so.pos[2]);q=scr(vw);PJ.set(i,q)}return q};
-     const path=e=>{if(useC){const ch=prevChain(pc,e.ra,e.rb);if(ch){const p0=pj(ch[0]);g.moveTo(p0[0],p0[1]);for(let k=1;k<ch.length;k++){const q=pj(ch[k]);g.lineTo(q[0],q[1])}return}}g.moveTo(e.x1,e.y1);g.lineTo(e.x2,e.y2)};
-     if(useC)for(const e of E){const ch=prevChain(pc,e.ra,e.rb);if(ch){const a=pj(ch[0]),b=pj(ch[ch.length-1]),mi=pj(ch[ch.length>>1]);e.x1=a[0];e.y1=a[1];e.x2=b[0];e.y2=b[1];e.mx=mi[0];e.my=mi[1]}}
+     const pc=so.preview?prevMesh(so,evaluate(so)):null,useC=pc&&pc.base===en2.out,PJ=new Map(),pj=i=>{let q=PJ.get(i);if(!q){const v=pc.v[i],w=mulv(Ms,v),vw=view(w[0]+so.pos[0],w[1]+so.pos[1],w[2]+so.pos[2]);q=nearOK(vw[2])?scr(vw):[NaN,NaN];PJ.set(i,q)}return q},chOK=ch=>{if(!ch)return false;if(ortho)return true;for(const i of ch)if(pj(i)[0]!==pj(i)[0])return false;return true};
+     const path=e=>{if(useC){const ch=prevChain(pc,e.ra,e.rb);if(chOK(ch)){const p0=pj(ch[0]);g.moveTo(p0[0],p0[1]);for(let k=1;k<ch.length;k++){const q=pj(ch[k]);g.lineTo(q[0],q[1])}return}}g.moveTo(e.x1,e.y1);g.lineTo(e.x2,e.y2)};
+     if(useC)for(const e of E){const ch=prevChain(pc,e.ra,e.rb);if(chOK(ch)){const a=pj(ch[0]),b=pj(ch[ch.length-1]),mi=pj(ch[ch.length>>1]);e.x1=a[0];e.y1=a[1];e.x2=b[0];e.y2=b[1];e.mx=mi[0];e.my=mi[1]}}
      g.save();g.lineWidth=2;for(const e of E){const id=LI.id.get(e.k);if(id===undefined)continue;g.strokeStyle='hsl('+((id*137.5)%360)+',75%,62%)';g.beginPath();path(e);g.stroke()}
      /* the loop points: one dot where loops cross (on the smooth surface when the preview is on) */
      {const dn=new Set();g.fillStyle='rgba(255,255,255,.9)';g.beginPath();for(const e of E)for(const[v,x,y]of[[e.ra,e.x1,e.y1],[e.rb,e.x2,e.y2]]){if(dn.has(v))continue;dn.add(v);g.moveTo(x+2.2,y);g.arc(x,y,2.2,0,TAU)}g.fill()}
      if(selEdges.size){g.strokeStyle=acc;g.lineWidth=4;g.beginPath();for(const e of E)if(selEdges.has(e.k))path(e);g.stroke()}
      if(loopHov!=null){const LS=LI.loops[loopHov]||[],S2=new Set(LS);g.strokeStyle='#fff';g.lineWidth=4;g.beginPath();for(const e of E)if(S2.has(e.k))path(e);g.stroke()}g.restore()}}
-   if(bigE&&sub==='edge'&&selPts.size&&selEdges.size&&!loopOn){/* v245: only the selected edges that can be seen, as on small models (middle of the edge against the hidden-surface buffer) */g.strokeStyle=acc;g.lineWidth=3.5;g.beginPath();const PX=hedE.P.PX,PY=hedE.P.PY,PZ=hedE.P.PZ;for(const k of selEdges){const q=k.indexOf('_'),a=+k.slice(0,q),b=+k.slice(q+1);if(!vis((PX[a]+PX[b])/2,(PY[a]+PY[b])/2,(PZ[a]+PZ[b])/2))continue;g.moveTo(PX[a],PY[a]);g.lineTo(PX[b],PY[b])}g.stroke()}
+   if(bigE&&sub==='edge'&&selPts.size&&selEdges.size&&!loopOn){/* v245: only the selected edges that can be seen, as on small models (middle of the edge against the hidden-surface buffer) */g.strokeStyle=acc;g.lineWidth=3.5;g.beginPath();const PX=hedE.P.PX,PY=hedE.P.PY,PZ=hedE.P.PZ;for(const k of selEdges){const q=k.indexOf('_'),a=+k.slice(0,q),b=+k.slice(q+1);if(PX[a]!==PX[a]||PX[b]!==PX[b]){const s=bigSeg(hedE.P,a,b);if(s&&vis((s[0]+s[2])/2,(s[1]+s[3])/2,(s[4]+s[5])/2)){g.moveTo(s[0],s[1]);g.lineTo(s[2],s[3])}continue}if(!vis((PX[a]+PX[b])/2,(PY[a]+PY[b])/2,(PZ[a]+PZ[b])/2))continue;g.moveTo(PX[a],PY[a]);g.lineTo(PX[b],PY[b])}g.stroke()}
    if(!loopOn)for(const e of E){const sl=sub==='edge'&&selPts.size&&selEdges.has(e.k);if(!sl)continue;
     g.strokeStyle=acc;g.lineWidth=3.5;g.beginPath();g.moveTo(e.x1,e.y1);g.lineTo(e.x2,e.y2);g.stroke()}
    /* loop cut preview: a straight yellow line through the middle of each ring edge, drawn where the cut will go */
-   if(sub==='loop'&&ringPrev){const md=k=>{const[a,b]=k.split('_').map(Number),A=P[a],B=P[b];return A&&B?[(A[0]+B[0])/2,(A[1]+B[1])/2,(A[2]+B[2])/2]:null};
+   if(sub==='loop'&&ringPrev){const md=k=>{const[a,b]=k.split('_').map(Number),A=P[a],B=P[b];return A&&B&&A[0]===A[0]&&B[0]===B[0]?[(A[0]+B[0])/2,(A[1]+B[1])/2,(A[2]+B[2])/2]:null};
     g.strokeStyle='#f2b01e';g.lineWidth=3;g.lineCap='round';g.beginPath();
     ringPrev.segs.forEach(([k1,k2])=>{const u=md(k1),w=md(k2);if(!u||!w||!vis((u[0]+w[0])/2,(u[1]+w[1])/2,(u[2]+w[2])/2))return;g.moveTo(u[0],u[1]);g.lineTo(w[0],w[1])});g.stroke();g.lineCap='butt'}
    if(sub==='av'&&avHov){g.fillStyle='#f2b01e';g.strokeStyle='#fff';g.lineWidth=1.5;g.beginPath();g.arc(avHov.x,avHov.y,5.5,0,TAU);g.fill();g.stroke()}}}
@@ -2770,19 +2789,19 @@ function draw(){
  if(exNode&&editMode&&sub==='face'&&so&&so.nodes.includes(exNode)&&selPts.size===exSel.size&&[...selPts].every(i=>exSel.has(i))){const e3=editNode(so);
   if(e3&&e3.out){const Vv=e3.out.v;let cen=[0,0,0],nn=[0,0,0],cnt=0;
    selPts.forEach(fi=>{const f=e3.out.f[fi];if(!f)return;for(let k=0;k<f.length;k++){const u=Vv[f[k]],w=Vv[f[(k+1)%f.length]];nn[0]+=(u[1]-w[1])*(u[2]+w[2]);nn[1]+=(u[2]-w[2])*(u[0]+w[0]);nn[2]+=(u[0]-w[0])*(u[1]+w[1]);cen[0]+=u[0];cen[1]+=u[1];cen[2]+=u[2];cnt++}});
-   if(cnt){const nl=Math.hypot(nn[0],nn[1],nn[2])||1;nn=nn.map(v=>v/nl);cen=cen.map(v=>v/cnt);const Mx=mulM(rotMat(so.rot),diag(so.sc||[1,1,1])),cw=mulv(Mx,cen),wn=mulv(rotMat(so.rot),nn.map(v=>v*(exNode.sg||1))),W0=[cw[0]+so.pos[0],cw[1]+so.pos[1],cw[2]+so.pos[2]],
-    c0=scr(view(W0[0],W0[1],W0[2])),c1=scr(view(W0[0]+wn[0]*.5,W0[1]+wn[1]*.5,W0[2]+wn[2]*.5));let dx=(c1[0]-c0[0])/.5,dy=(c1[1]-c0[1])/.5,pxu=Math.hypot(dx,dy);
+   if(cnt){const nl=Math.hypot(nn[0],nn[1],nn[2])||1;nn=nn.map(v=>v/nl);cen=cen.map(v=>v/cnt);const Mx=mulM(rotMat(so.rot),diag(so.sc||[1,1,1])),cw=mulv(Mx,cen),wn=mulv(rotMat(so.rot),nn.map(v=>v*(exNode.sg||1))),W0=[cw[0]+so.pos[0],cw[1]+so.pos[1],cw[2]+so.pos[2]],v0_=view(W0[0],W0[1],W0[2]),v1_=view(W0[0]+wn[0]*.5,W0[1]+wn[1]*.5,W0[2]+wn[2]*.5),k1_=nearOK(v1_[2])?.5:.5*Math.max(.02,Math.min(1,(v0_[2]+dist-NEARP)/Math.max(1e-9,v0_[2]-v1_[2])))*.98,
+    c0=scr(v0_),c1=scr(view(W0[0]+wn[0]*k1_,W0[1]+wn[1]*k1_,W0[2]+wn[2]*k1_));let dx=(c1[0]-c0[0])/k1_,dy=(c1[1]-c0[1])/k1_,pxu=Math.hypot(dx,dy);if(nearOK(v0_[2])){
     let ux=0,uy=-1;if(pxu>4){ux=dx/pxu;uy=dy/pxu}else pxu=60;const tip=[c0[0]+ux*80,c0[1]+uy*80];
     g.strokeStyle='#f2b01e';g.fillStyle='#f2b01e';g.lineWidth=3;g.beginPath();g.moveTo(c0[0],c0[1]);g.lineTo(tip[0],tip[1]);g.stroke();
     g.beginPath();g.moveTo(tip[0]+ux*14,tip[1]+uy*14);g.lineTo(tip[0]-uy*7,tip[1]+ux*7);g.lineTo(tip[0]+uy*7,tip[1]-ux*7);g.closePath();g.fill();
     g.beginPath();g.arc(c0[0],c0[1],4,0,TAU);g.fill();g.font='12px system-ui,sans-serif';g.fillText('Extrude '+exNode.p.dist.toFixed(2),tip[0]+10,tip[1]-8);
-    draw.exm={x0:c0[0],y0:c0[1],x1:tip[0],y1:tip[1],ux,uy,pxu}}}}
+    draw.exm={x0:c0[0],y0:c0[1],x1:tip[0],y1:tip[1],ux,uy,pxu}}}}}
  draw.gz=null;
  if(!rotoEdit&&!recOn&&!knife&&!drawOn&&!odOn&&!ceOn&&!paintOn&&!jointOn&&!sculptOn&&(xe()==='move'||xe()==='rot'||xe()==='scale')&&objs[sel]){const o=objs[sel],Mo=mulM(rotMat(o.rot),diag(o.sc||[1,1,1]));let pl=null;
   if(editMode){const en=editNode(o),reps=en&&en.out&&en.rep?[...(sub==='face'?facePts(en):selPts)]:[];
    if(reps.length){pl=[0,0,0];reps.forEach(i=>{const P=en.out.v[i];pl[0]+=P[0];pl[1]+=P[1];pl[2]+=P[2]});pl=pl.map(v=>v/reps.length)}}
   else pl=[0,0,0];
-  if(pl){const q=mulv(Mo,pl),pw=[q[0]+o.pos[0],q[1]+o.pos[1],q[2]+o.pos[2]],pv=view(pw[0],pw[1],pw[2]),ps=scr(pv),L=GZL*(ortho?dist:pv[2]+dist)/F,cols=['#e5484d','#3fb950','#4c8dff'];
+  if(pl){const q=mulv(Mo,pl),pw=[q[0]+o.pos[0],q[1]+o.pos[1],q[2]+o.pos[2]],pv=view(pw[0],pw[1],pw[2]);if(nearOK(pv[2])){/* v246: no handle when its place is behind the eye */const ps=scr(pv),L=GZL*(ortho?dist:pv[2]+dist)/F,cols=['#e5484d','#3fb950','#4c8dff'];
    const ax=[0,1,2].map(k=>{let e=[0,0,0];e[k]=1;if(xe()==='scale'&&!editMode){e=[Mo[0][k],Mo[1][k],Mo[2][k]];const l=Math.hypot(e[0],e[1],e[2])||1;e=e.map(v=>v/l)}const tip=scr(view(pw[0]+e[0]*L,pw[1]+e[1]*L,pw[2]+e[2]*L)),ring=[];
     for(let a=0;a<=48;a++){const t=a/48*TAU,u=[0,0,0];u[(k+1)%3]=Math.cos(t)*L*.8;u[(k+2)%3]=Math.sin(t)*L*.8;ring.push(scr(view(pw[0]+u[0],pw[1]+u[1],pw[2]+u[2])))}
     const sl=Math.hypot(tip[0]-ps[0],tip[1]-ps[1]);if(sl<16){/* this axis points at (or away from) the camera: show it as a short diagonal arrow so all three axes are always visible and grabbable */tip[0]=ps[0]-.707*26;tip[1]=ps[1]+.707*26}
@@ -2796,28 +2815,28 @@ function draw(){
      const an=Math.atan2(A.tip[1]-ps[1],A.tip[0]-ps[0]),tx=A.tip[0],ty=A.tip[1];g.beginPath();g.moveTo(tx+Math.cos(an)*8,ty+Math.sin(an)*8);g.lineTo(tx+Math.cos(an+2.5)*6,ty+Math.sin(an+2.5)*6);g.lineTo(tx+Math.cos(an-2.5)*6,ty+Math.sin(an-2.5)*6);g.closePath();g.fill()}
     else{g.beginPath();A.ring.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.stroke();g.lineWidth=1;g.globalAlpha=.55;g.beginPath();g.moveTo(ps[0],ps[1]);g.lineTo(A.tip[0],A.tip[1]);g.stroke();g.globalAlpha=1}
     {const dx=A.tip[0]-ps[0],dy=A.tip[1]-ps[1],dl=Math.hypot(dx,dy)||1;g.font='bold 10px system-ui,sans-serif';g.textAlign='center';g.textBaseline='middle';g.lineWidth=3;g.strokeStyle='rgba(0,0,0,.75)';g.strokeText('XYZ'[k],A.tip[0]+dx/dl*10,A.tip[1]+dy/dl*10);g.fillStyle=cols[k];g.fillText('XYZ'[k],A.tip[0]+dx/dl*10,A.tip[1]+dy/dl*10);g.textAlign='left';g.textBaseline='alphabetic'}});
-   if(xe()==='scale'){g.fillStyle='#fff';g.fillRect(ps[0]-4,ps[1]-4,8,8);g.strokeStyle='#888';g.lineWidth=1;g.strokeRect(ps[0]-4,ps[1]-4,8,8)}else if(xe()==='move'){g.fillStyle='#ffe066';g.fillRect(ps[0]-4,ps[1]-4,8,8);g.strokeStyle='#5a4a00';g.lineWidth=1;g.strokeRect(ps[0]-4,ps[1]-4,8,8)}else{g.beginPath();g.arc(ps[0],ps[1],3.5,0,TAU);g.fillStyle='#fff';g.fill()}}}
+   if(xe()==='scale'){g.fillStyle='#fff';g.fillRect(ps[0]-4,ps[1]-4,8,8);g.strokeStyle='#888';g.lineWidth=1;g.strokeRect(ps[0]-4,ps[1]-4,8,8)}else if(xe()==='move'){g.fillStyle='#ffe066';g.fillRect(ps[0]-4,ps[1]-4,8,8);g.strokeStyle='#5a4a00';g.lineWidth=1;g.strokeRect(ps[0]-4,ps[1]-4,8,8)}else{g.beginPath();g.arc(ps[0],ps[1],3.5,0,TAU);g.fillStyle='#fff';g.fill()}}}}
  if((sculptOn||wpOn)&&sPos&&!draw.hed){const bs=wpOn?wpSize:sSize;g.strokeStyle=acc;g.lineWidth=1.5;g.beginPath();g.arc(sPos.x,sPos.y,bs,0,TAU);g.stroke();g.globalAlpha=.5;g.beginPath();g.arc(sPos.x,sPos.y,bs*.5,0,TAU);g.stroke();g.globalAlpha=1}
  if(selFilt==='center'&&!editMode&&!sculptOn&&!paintOn)centers.forEach((c,i)=>{if(c[0]<-1e8)return;g.fillStyle=(i===sel||osel.has(objs[i]))?'#ff7a1a':'#ffd24a';g.strokeStyle='#222';g.lineWidth=1;g.beginPath();g.arc(c[0],c[1],5,0,TAU);g.fill();g.stroke()});
  if(symEdit&&objs[sel]){const lab=symView?'View '+'XYZ'[symAxis()]:{ox:'Object X',oy:'Object Y',oz:'Object Z',wx:'World X',wy:'World Y',wz:'World Z',topo:'Topology'}[symMode]||('Object '+'XYZ'[symAxis()]);g.font='600 12px system-ui,sans-serif';g.textAlign='center';g.fillStyle='#fff';g.fillText('Symmetry: '+lab,W/2,18);g.textAlign='left'}
  if(box){g.setLineDash([4,3]);g.strokeStyle=box.hl?'#f2c230':box.sc?'#e0701b':box.sub?'#e5484d':acc;g.lineWidth=1;g.strokeRect(box.x0,box.y0,box.x1-box.x0,box.y1-box.y0);g.setLineDash([])}
- if(rig.joints.length&&!recOn){const jp=rigPose().P.map(p=>{const s=scr(view(p[0],p[1],p[2]));return[s[0],s[1]]}),colJ=j=>j.name.startsWith('L_')?'#4aa3ff':j.name.startsWith('R_')?'#ff6b6b':'#f2b01e';
-  g.lineWidth=2;rig.joints.forEach((j,i)=>{if(j.parent>=0&&jp[j.parent]){g.strokeStyle=colJ(j);g.beginPath();g.moveTo(jp[j.parent][0],jp[j.parent][1]);g.lineTo(jp[i][0],jp[i][1]);g.stroke()}
-   if(j.tip&&(j.finger||j.name==='Head'||j.name==='Jaw'||j.name.endsWith('Toes'))){const P=rigPose(),t=V3.add(P.P[i],mulv(P.W[i],V3.sub(j.tip,j.p))),ts=scr(view(t[0],t[1],t[2]));g.strokeStyle=colJ(j);g.beginPath();g.moveTo(jp[i][0],jp[i][1]);g.lineTo(ts[0],ts[1]);g.stroke()}});
-  draw.jts=[];rig.joints.forEach((j,i)=>{const r0=j.finger?3.2:5;g.beginPath();g.arc(jp[i][0],jp[i][1],i===rigSel?7:r0,0,TAU);g.fillStyle=i===rigSel?'#fff':colJ(j);g.fill();g.strokeStyle='#000';g.lineWidth=1.2;g.stroke();if(rigMode==='pose'&&(j.parent<0||/^[LR]_(Hand|Foot)$/.test(j.name))){g.beginPath();g.arc(jp[i][0],jp[i][1],10,0,TAU);g.strokeStyle='#ffb300';g.lineWidth=2;g.stroke()}draw.jts.push({i,x:jp[i][0],y:jp[i][1]})});
-  if(rigSel>=0&&rig.joints[rigSel]){g.font='12px system-ui,sans-serif';g.fillStyle='#fff';g.strokeStyle='#000';g.lineWidth=3;const t=rig.joints[rigSel].name;g.strokeText(t,jp[rigSel][0]+10,jp[rigSel][1]-8);g.fillText(t,jp[rigSel][0]+10,jp[rigSel][1]-8)}}else draw.jts=[];
- if(rigFit){const P=rigFit.pts.map(p=>scr(view(p[0],p[1],p[2])));g.lineWidth=2;g.strokeStyle='rgba(242,176,30,.8)';g.beginPath();P.forEach((q,i)=>i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]));g.stroke();
-  P.forEach((q,i)=>{g.beginPath();g.arc(q[0],q[1],6,0,TAU);g.fillStyle='#f2b01e';g.fill();g.strokeStyle='#000';g.lineWidth=1.5;g.stroke();g.fillStyle='#000';g.font='bold 9px system-ui,sans-serif';g.textAlign='center';g.fillText(i+1,q[0],q[1]+3);g.textAlign='left'});
+ if(rig.joints.length&&!recOn){const jv=rigPose().P.map(p=>view(p[0],p[1],p[2])),jp=jv.map(v=>{if(!nearOK(v[2]))return[NaN,NaN];const s=scr(v);return[s[0],s[1]]}),bone=(a,b)=>{const ns=nearSeg(a,b);if(!ns)return;const p=scr(ns[0]),q=scr(ns[1]);g.beginPath();g.moveTo(p[0],p[1]);g.lineTo(q[0],q[1]);g.stroke()},colJ=j=>j.name.startsWith('L_')?'#4aa3ff':j.name.startsWith('R_')?'#ff6b6b':'#f2b01e';
+  g.lineWidth=2;rig.joints.forEach((j,i)=>{if(j.parent>=0&&jp[j.parent]){g.strokeStyle=colJ(j);bone(jv[j.parent],jv[i])}
+   if(j.tip&&(j.finger||j.name==='Head'||j.name==='Jaw'||j.name.endsWith('Toes'))){const P=rigPose(),t=V3.add(P.P[i],mulv(P.W[i],V3.sub(j.tip,j.p))),tv=view(t[0],t[1],t[2]);g.strokeStyle=colJ(j);bone(jv[i],tv)}});
+  draw.jts=[];rig.joints.forEach((j,i)=>{if(jp[i][0]!==jp[i][0])return;const r0=j.finger?3.2:5;g.beginPath();g.arc(jp[i][0],jp[i][1],i===rigSel?7:r0,0,TAU);g.fillStyle=i===rigSel?'#fff':colJ(j);g.fill();g.strokeStyle='#000';g.lineWidth=1.2;g.stroke();if(rigMode==='pose'&&(j.parent<0||/^[LR]_(Hand|Foot)$/.test(j.name))){g.beginPath();g.arc(jp[i][0],jp[i][1],10,0,TAU);g.strokeStyle='#ffb300';g.lineWidth=2;g.stroke()}draw.jts.push({i,x:jp[i][0],y:jp[i][1]})});
+  if(rigSel>=0&&rig.joints[rigSel]&&jp[rigSel][0]===jp[rigSel][0]){g.font='12px system-ui,sans-serif';g.fillStyle='#fff';g.strokeStyle='#000';g.lineWidth=3;const t=rig.joints[rigSel].name;g.strokeText(t,jp[rigSel][0]+10,jp[rigSel][1]-8);g.fillText(t,jp[rigSel][0]+10,jp[rigSel][1]-8)}}else draw.jts=[];
+ if(rigFit){const PV=rigFit.pts.map(p=>view(p[0],p[1],p[2])),P=PV.map(v=>nearOK(v[2])?scr(v):null);g.lineWidth=2;g.strokeStyle='rgba(242,176,30,.8)';g.beginPath();for(let i=1;i<PV.length;i++){const ns=nearSeg(PV[i-1],PV[i]);if(!ns)continue;const p=scr(ns[0]),q=scr(ns[1]);g.moveTo(p[0],p[1]);g.lineTo(q[0],q[1])}g.stroke();
+  P.forEach((q,i)=>{if(!q)return;g.beginPath();g.arc(q[0],q[1],6,0,TAU);g.fillStyle='#f2b01e';g.fill();g.strokeStyle='#000';g.lineWidth=1.5;g.stroke();g.fillStyle='#000';g.font='bold 9px system-ui,sans-serif';g.textAlign='center';g.fillText(i+1,q[0],q[1]+3);g.textAlign='left'});
   const FS=rigFit.steps||FIT_STEPS,msg=(rigFit.kind==='mouth'?'Mouth ':'Auto-rig ')+(rigFit.pts.length+1)+' of '+FS.length+': click '+FS[rigFit.pts.length]+'   (right-click or Backspace = undo, Esc = cancel)';g.font='14px system-ui,sans-serif';const w=g.measureText(msg).width+24;g.fillStyle='rgba(20,24,30,.88)';g.fillRect((W-w)/2,46,w,28);g.fillStyle='#f2b01e';g.textAlign='center';g.fillText(msg,W/2,65);g.textAlign='left'}
  /* camera icons: a small frustum at each camera's eye point */
  draw.camPts=[];
  cams.forEach((c,i)=>{if(i===camAct)return;const cy_=Math.cos(c.yaw),sy_=Math.sin(c.yaw),cp_=Math.cos(c.pitch),sp_=Math.sin(c.pitch),
    uv=(a,b,cc)=>{const y=b*cp_+cc*sp_,z1=-b*sp_+cc*cp_;return[a*cy_-z1*sy_,y,a*sy_+z1*cy_]},e0=uv(0,0,-c.dist),eye=[c.tgt[0]+e0[0],c.tgt[1]+e0[1],c.tgt[2]+e0[2]],ev=view(eye[0],eye[1],eye[2]);
    if(!ortho&&ev[2]+dist<.3)return;const sd=1.4,hh=sd*12/c.f,hw=hh*(W/H),col=i===camSel?acc:'#e0b84a',E=scr(ev),
-   Q=[[-hw,hh],[hw,hh],[hw,-hh],[-hw,-hh]].map(([a,b])=>{const u=uv(a,b,sd);return scr(view(eye[0]+u[0],eye[1]+u[1],eye[2]+u[2]))}),
-   T=(()=>{const u=uv(0,hh*1.45,sd);return scr(view(eye[0]+u[0],eye[1]+u[1],eye[2]+u[2]))})();
-   g.strokeStyle=col;g.lineWidth=i===camSel?2:1.3;g.beginPath();Q.forEach(q=>{g.moveTo(E[0],E[1]);g.lineTo(q[0],q[1])});g.moveTo(Q[0][0],Q[0][1]);Q.slice(1).forEach(q=>g.lineTo(q[0],q[1]));g.closePath();
-   g.moveTo(Q[0][0],Q[0][1]);g.lineTo(T[0],T[1]);g.lineTo(Q[1][0],Q[1][1]);g.stroke();
+   QV=[[-hw,hh],[hw,hh],[hw,-hh],[-hw,-hh]].map(([a,b])=>{const u=uv(a,b,sd);return view(eye[0]+u[0],eye[1]+u[1],eye[2]+u[2])}),
+   TV=(()=>{const u=uv(0,hh*1.45,sd);return view(eye[0]+u[0],eye[1]+u[1],eye[2]+u[2])})(),ln=(a,b)=>{const ns=nearSeg(a,b);if(!ns)return;const p=scr(ns[0]),q=scr(ns[1]);g.moveTo(p[0],p[1]);g.lineTo(q[0],q[1])};
+   g.strokeStyle=col;g.lineWidth=i===camSel?2:1.3;g.beginPath();QV.forEach(q=>ln(ev,q));for(let q=0;q<4;q++)ln(QV[q],QV[(q+1)%4]);
+   ln(QV[0],TV);ln(TV,QV[1]);g.stroke();
    g.beginPath();g.arc(E[0],E[1],4,0,TAU);g.fillStyle=col;g.fill();g.fillStyle=col;g.font='11px system-ui,sans-serif';g.fillText(c.name,E[0]+8,E[1]-6);draw.camPts.push({i,x:E[0],y:E[1]})});
  syncShelf();draw.centers=centers;drawCube();refreshColors()}
 /* ---------- UI ---------- */
@@ -2831,7 +2850,7 @@ function colorName(hex){const [r,g,b]=hexRgb(hex).map(v=>v/255),mx=Math.max(r,g,
  let n;if(h<14||h>=345)n=l<.32?'Maroon':l>.75?'Pink':'Red';else if(h<40)n=l<.42?'Brown':'Orange';else if(h<68)n=l<.38?'Olive':'Yellow';else if(h<95)n='Lime';else if(h<160)n='Green';else if(h<195)n=sat>.2&&h<182?'Teal':'Cyan';else if(h<255)n=l<.28?'Navy':'Blue';else if(h<305)n='Purple';else if(h<335)n=l>.72?'Pink':'Magenta';else n=l>.7?'Pink':'Rose';
  return(l>.7&&!/^(Pink|Light)/.test(n)?'Light ':l<.22&&!/^(Maroon|Navy|Olive|Brown)/.test(n)?'Dark ':'')+n}
 function colorInner(o,ind){const G=colorGroups(o);return`<div class="l2" style="margin-left:${ind+16}px;color:var(--tx);font-weight:600">Colors</div>`+[...G].sort((a,b)=>b[1].length-a[1].length).map(([c,fs])=>`<div class="n cc" data-cc="${c}" title="Select all ${fs.length} face(s) of this color (Shift adds to the selection). Double-click to name it." style="margin-left:${ind+28}px;display:flex;align-items:center;gap:8px"><span style="width:16px;height:16px;border-radius:3px;background:${c};border:1px solid var(--line);flex:none"></span><span style="line-height:1.2;min-width:0">${renS&&renS.t==='c'&&renS.o===o&&renS.c===c?`<input class="nm" data-rn="1" value="${((o.cnm&&o.cnm[c])||colorName(c)).replace(/"/g,'&quot;')}" aria-label="Color name" style="width:100%;margin:0">`:`<span>${(o.cnm&&o.cnm[c])||c}</span><br><span style="color:var(--mut);font-size:11.5px">${(o.cnm&&o.cnm[c])?c:colorName(c)}</span>`}</span><span style="color:var(--mut);margin-left:auto">${fs.length}</span></div>`).join('')}
-function clusterInner(o,ind){if(!o.cl||!o.cl.length)return'';return`<div class="l2" style="margin-left:${ind+16}px;color:var(--tx);font-weight:600">Clusters</div>`+o.cl.map((c,ci)=>{const fs=c.f.map(i=>(o.fc&&o.fc[i])||o.color),cc=fs.length?fs.sort((a,b)=>fs.filter(x=>x===b).length-fs.filter(x=>x===a).length)[0]:o.color;return`<div class="n cc" data-cl="${ci}" title="Select the ${c.f.length} polygon(s) of ${c.name.replace(/"/g,'&quot;')} (Shift adds). Double-click to rename." style="margin-left:${ind+28}px;display:flex;align-items:center;gap:8px"><span style="width:16px;height:16px;border-radius:50%;background:${cc};border:1px solid var(--line);flex:none"></span><span style="flex:1;min-width:0">${c.name.replace(/</g,'&lt;')}<br><span style="color:var(--mut);font-size:11.5px">${c.f.length} polygon${c.f.length===1?'':'s'}</span></span><button data-cld="${ci}" title="Delete this cluster (the polygons stay)" aria-label="Delete ${c.name.replace(/"/g,'&quot;')}" style="padding:0 6px">✕</button></div>`}).join('')}
+function clusterInner(o,ind){if(!o.cl||!o.cl.length)return'';return`<div class="l2" style="margin-left:${ind+16}px;color:var(--tx);font-weight:600">Clusters</div>`+o.cl.map((c,ci)=>{/* v246: the cluster's dot shows its most common face colour (on a tie the colour met first). It was found by sorting the faces with a comparison that counted the whole list twice per step: about 1.5-3.7 s for a 9,672-face cluster, on EVERY panel refresh (each click, selection change, undo). Now one counting pass, same answer. */const cn_=new Map();for(const i of c.f){const k=(o.fc&&o.fc[i])||o.color;cn_.set(k,(cn_.get(k)||0)+1)}let cc=o.color,cb_=0;for(const[k,n]of cn_)if(n>cb_){cb_=n;cc=k}return`<div class="n cc" data-cl="${ci}" title="Select the ${c.f.length} polygon(s) of ${c.name.replace(/"/g,'&quot;')} (Shift adds). Double-click to rename." style="margin-left:${ind+28}px;display:flex;align-items:center;gap:8px"><span style="width:16px;height:16px;border-radius:50%;background:${cc};border:1px solid var(--line);flex:none"></span><span style="flex:1;min-width:0">${c.name.replace(/</g,'&lt;')}<br><span style="color:var(--mut);font-size:11.5px">${c.f.length} polygon${c.f.length===1?'':'s'}</span></span><button data-cld="${ci}" title="Delete this cluster (the polygons stay)" aria-label="Delete ${c.name.replace(/"/g,'&quot;')}" style="padding:0 6px">✕</button></div>`}).join('')}
 function colorRows(o,ind){colorRows.ind=ind;colorRows.sig=colorSig(o);return'<div id="clrs">'+colorInner(o,ind)+clusterInner(o,ind)+'</div>'}
 function colorSig(o){const m=evaluate(o);return sel+'|'+m.f.length+'|'+o.color+'|'+JSON.stringify(o.fc||{})+JSON.stringify(o.cnm||{})+JSON.stringify(o.cl||[])+(renS?'r':'')}
 /* keeps the Colors list current while you paint or change colors, without rebuilding the rest of the panels */
@@ -3208,7 +3227,7 @@ function imprint(m,path){
 function pixRay(x,y){const r=cv.getBoundingClientRect(),W=r.width,H=r.height,F=draw.F;let o,d;
  if(ortho){const s=F/dist;o=unview((x-W/2-panX)/s,-(y-H/2-panY)/s,-1e4);d=unview(0,0,1)}else{o=unview(0,0,-dist);d=unview((x-W/2-panX)/F,-(y-H/2-panY)/F,1)}
  return{o:[o[0]+tgt[0],o[1]+tgt[1],o[2]+tgt[2]],d}}
-function w2s(P){const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch),x=P[0]-tgt[0],y=P[1]-tgt[1],z=P[2]-tgt[2],x1=x*cy+z*sy,z1=-x*sy+z*cy,v=[x1,y*cp-z1*sp,y*sp+z1*cp],d=ortho?dist:v[2]+dist;
+function w2s(P){const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch),x=P[0]-tgt[0],y=P[1]-tgt[1],z=P[2]-tgt[2],x1=x*cy+z*sy,z1=-x*sy+z*cy,v=[x1,y*cp-z1*sp,y*sp+z1*cp],d=ortho?dist:v[2]+dist;if(d<NEARP)return[NaN,NaN];/* v246: behind the eye: no place on screen (every use measures a distance to it, which then never matches) */
  return[draw.W/2+panX+draw.F*v[0]/d,draw.H/2+panY-draw.F*v[1]/d]}
 const odM=o=>mulM(rotMat(o.rot),diag(o.sc||[1,1,1])),
  odW=(o,p)=>{const q=mulv(odM(o),p);return[q[0]+o.pos[0],q[1]+o.pos[1],q[2]+o.pos[2]]},
@@ -3610,12 +3629,12 @@ function loopIdsBig(en){const m=en.out,V=m.v,rp=en.rep,nv=V.length,T=loopTopo(m.
  const loops=new Proxy({length:nl},{get:(t,p)=>{if(p==='length')return nl;if(typeof p!=='string'||!/^\d+$/.test(p)||+p>=nl)return undefined;const a=[];for(let j=lst[+p];j<lst[+p+1];j++){const e=led[j];a.push(ea[e]+'_'+eb[e])}return a}});
  return{rp,big:{T,id,nl,lst,led,eIdx},id:{get:k=>{const e=eIdx(k);return e<0?undefined:id[e]}},loops}}
 /* the coloured loops of a big model: per loop one line path of its visible edges (same colours, widths and visibility test as the small-model code), one dot per visible loop point, the selected loops and the loop under the mouse on top */
-function loopsDrawBig(g,acc,LI,P){const B=LI.big,T=B.T,ea=T.ea,eb=T.eb,PX=P.PX,PY=P.PY,PZ=P.PZ,ne=T.ne,seen=new Uint8Array(ne),dot=new Uint8Array(PZ.length),dl=[];
- g.save();g.lineWidth=2;for(let li=0;li<B.nl;li++){let open=false;for(let j=B.lst[li];j<B.lst[li+1];j++){const e=B.led[j],a=ea[e],b=eb[e];if(!vis((PX[a]+PX[b])/2,(PY[a]+PY[b])/2,(PZ[a]+PZ[b])/2))continue;seen[e]=1;if(!open){g.beginPath();open=true}g.moveTo(PX[a],PY[a]);g.lineTo(PX[b],PY[b]);if(!dot[a]){dot[a]=1;dl.push(a)}if(!dot[b]){dot[b]=1;dl.push(b)}}
+function loopsDrawBig(g,acc,LI,P){const B=LI.big,T=B.T,ea=T.ea,eb=T.eb,PX=P.PX,PY=P.PY,PZ=P.PZ,ne=T.ne,seen=new Uint8Array(ne),dot=new Uint8Array(PZ.length),dl=[],cs=new Map(),ln=e=>{const s=cs.get(e);if(s){g.moveTo(s[0],s[1]);g.lineTo(s[2],s[3])}else{g.moveTo(PX[ea[e]],PY[ea[e]]);g.lineTo(PX[eb[e]],PY[eb[e]])}};
+ g.save();g.lineWidth=2;for(let li=0;li<B.nl;li++){let open=false;for(let j=B.lst[li];j<B.lst[li+1];j++){const e=B.led[j],a=ea[e],b=eb[e];if(PX[a]!==PX[a]||PX[b]!==PX[b]){/* v246: cut at the near plane */const s=bigSeg(P,a,b);if(!s||!vis((s[0]+s[2])/2,(s[1]+s[3])/2,(s[4]+s[5])/2))continue;seen[e]=1;cs.set(e,s);if(!open){g.beginPath();open=true}g.moveTo(s[0],s[1]);g.lineTo(s[2],s[3]);for(const v of [a,b])if(PX[v]===PX[v]&&!dot[v]){dot[v]=1;dl.push(v)}continue}if(!vis((PX[a]+PX[b])/2,(PY[a]+PY[b])/2,(PZ[a]+PZ[b])/2))continue;seen[e]=1;if(!open){g.beginPath();open=true}g.moveTo(PX[a],PY[a]);g.lineTo(PX[b],PY[b]);if(!dot[a]){dot[a]=1;dl.push(a)}if(!dot[b]){dot[b]=1;dl.push(b)}}
   if(open){g.strokeStyle='hsl('+((li*137.5)%360)+',75%,62%)';g.stroke()}}
  g.fillStyle='rgba(255,255,255,.9)';g.beginPath();for(const v of dl){const x=PX[v],y=PY[v];g.moveTo(x+2.2,y);g.arc(x,y,2.2,0,TAU)}g.fill();
- if(selEdges.size){g.strokeStyle=acc;g.lineWidth=4;g.beginPath();for(const k of selEdges){const e=B.eIdx(k);if(e<0||!seen[e])continue;g.moveTo(PX[ea[e]],PY[ea[e]]);g.lineTo(PX[eb[e]],PY[eb[e]])}g.stroke()}
- if(loopHov!=null&&loopHov>=0&&loopHov<B.nl){g.strokeStyle='#fff';g.lineWidth=4;g.beginPath();for(let j=B.lst[loopHov];j<B.lst[loopHov+1];j++){const e=B.led[j];if(!seen[e])continue;g.moveTo(PX[ea[e]],PY[ea[e]]);g.lineTo(PX[eb[e]],PY[eb[e]])}g.stroke()}g.restore()}
+ if(selEdges.size){g.strokeStyle=acc;g.lineWidth=4;g.beginPath();for(const k of selEdges){const e=B.eIdx(k);if(e<0||!seen[e])continue;ln(e)}g.stroke()}
+ if(loopHov!=null&&loopHov>=0&&loopHov<B.nl){g.strokeStyle='#fff';g.lineWidth=4;g.beginPath();for(let j=B.lst[loopHov];j<B.lst[loopHov+1];j++){const e=B.led[j];if(!seen[e])continue;ln(e)}g.stroke()}g.restore()}
 function loopIds(en){if(!en||!en.out||!en.rep)return null;let c=_lp.get(en.out);if(c&&c.rp===en.rep)return c;if(en.out.f.length>=HEAVY_DRAW){c=loopIdsBig(en);_lp.set(en.out,c);return c}const{eF}=edgeGraph(en),id=new Map(),loops=[];
  for(const k of eF.keys()){if(id.has(k))continue;const[a,b]=k.split('_').map(Number);const L=edgeLoop(en,a,b),n=loops.length;let mine=[];L.forEach(q=>{if(!id.has(q)){id.set(q,n);mine.push(q)}});loops.push(mine)}
  c={rp:en.rep,id,loops};_lp.set(en.out,c);return c}
@@ -3664,7 +3683,7 @@ function mirPt(i,sset){const o=objs[sel],en=editNode(o);if(!symEdit||!en||!en.ou
 /* Add vertex tool: where on an edge a click lands. ts is how far along the drawn line the click is; in perspective that is turned back into how far along the real edge it is. */
 let avHov=null;
 function avPoint(h,x,y){const vx=h.x2-h.x1,vy=h.y2-h.y1,l2=vx*vx+vy*vy;if(l2<1)return null;const ts=Math.max(0,Math.min(1,((x-h.x1)*vx+(y-h.y1)*vy)/l2));let t=ts;
- if(!ortho&&h.z1!==undefined){const d1=Math.max(.05,h.z1+dist),d2=Math.max(.05,h.z2+dist);t=ts*d1/((1-ts)*d2+ts*d1)}
+ if(!ortho&&h.z1!==undefined){const d1=Math.max(.05,h.z1+dist),d2=Math.max(.05,h.z2+dist);t=ts*d1/((1-ts)*d2+ts*d1)}if(h.t0!==undefined)t=h.t0+(h.t1-h.t0)*t;/* v246: an edge cut at the near plane */
  return{t,sx:h.x1+vx*ts,sy:h.y1+vy*ts}}
 function avInsert(h,x,y){const o=objs[sel];if(!o)return;const q=avPoint(h,x,y);if(!q)return;
  if(q.t<.02||q.t>.98){toast('Click a little further from the corner, or select the point itself');return}
@@ -4639,7 +4658,7 @@ function wpHit(x,y){if(!draw.polys)return null;const ok=new Map();let hb=null;
   if(f)for(let j=1;j<f.length-1;j++){const ia=f[0],ib=f[j],ic=f[j+1],A=[PX[ia],PY[ia]],B=[PX[ib],PY[ib]],C=[PX[ic],PY[ic]],den=(B[1]-C[1])*(A[0]-C[0])+(C[0]-B[0])*(A[1]-C[1]);if(Math.abs(den)<1e-9)continue;
    const l1=((B[1]-C[1])*(x-C[0])+(C[0]-B[0])*(y-C[1]))/den,l2=((C[1]-A[1])*(x-C[0])+(A[0]-C[0])*(y-C[1]))/den,l3=1-l1-l2;if(l1<-.001||l2<-.001||l3<-.001)continue;
    const a=m.v[ia],b=m.v[ib],c=m.v[ic],P=[0,1,2].map(i=>l1*a[i]+l2*b[i]+l3*c[i]),q=mulv(mulM(rotMat(o.rot),diag(o.sc||[1,1,1])),P);hb={o,P,W:[q[0]+o.pos[0],q[1]+o.pos[1],q[2]+o.pos[2]],z:l1*PZ[ia]+l2*PZ[ib]+l3*PZ[ic]};break}}
- for(let k=draw.polys.length-1;k>=0;k--){const p=draw.polys[k];if(!inPoly(x,y,p.pts))continue;const o=objs[p.oi];if(!o)continue;let sk=ok.get(o);if(sk===undefined)ok.set(o,sk=!!wpNode(o));if(!sk)continue;const m=o.nodes[o.nodes.length-1].out,f=m&&m.f[p.fi];if(!f)continue;
+ for(let k=draw.polys.length-1;k>=0;k--){const p=draw.polys[k];if(p.cl||!inPoly(x,y,p.pts))continue;const o=objs[p.oi];if(!o)continue;let sk=ok.get(o);if(sk===undefined)ok.set(o,sk=!!wpNode(o));if(!sk)continue;const m=o.nodes[o.nodes.length-1].out,f=m&&m.f[p.fi];if(!f)continue;
   for(let j=1;j<p.pts.length-1;j++){const A=p.pts[0],B=p.pts[j],C=p.pts[j+1],den=(B[1]-C[1])*(A[0]-C[0])+(C[0]-B[0])*(A[1]-C[1]);if(Math.abs(den)<1e-9)continue;
    const l1=((B[1]-C[1])*(x-C[0])+(C[0]-B[0])*(y-C[1]))/den,l2=((C[1]-A[1])*(x-C[0])+(A[0]-C[0])*(y-C[1]))/den,l3=1-l1-l2;if(l1<-.001||l2<-.001||l3<-.001)continue;
    const a=m.v[f[0]],b=m.v[f[j]],c=m.v[f[j+1]],P=[0,1,2].map(i=>l1*a[i]+l2*b[i]+l3*c[i]),q=mulv(mulM(rotMat(o.rot),diag(o.sc||[1,1,1])),P);
@@ -5288,9 +5307,10 @@ function hugeDots(g,acc,swp){const h=draw.hed,b=h.pb,N=h.pn,st=Math.max(1,Math.c
  let c=0;for(let k=0;k<N;k++){const i=b.I[k],on=selPts.has(i),wt=swp&&!on?swp.get(i):0;if(N>HUGE_DOTS&&!on&&!wt)continue;if(++c>HUGE_DOTS*2)break;const x=b.X[k],y=b.Y[k];g.beginPath();g.arc(x,y,on?5:wt?3.6:2.6,0,TAU);g.fillStyle=on?acc:wt?softHeat(wt):'#fff';g.fill();g.strokeStyle=on?'#fff':'#1b2026';g.lineWidth=1;g.stroke()}}
 /* edges of a big model are looked up only where asked (under the cursor, or inside a selection box): the visible ones whose line touches the rectangle */
 function hugeEdgesIn(x0,y0,x1,y1,front){const h=draw.hed,out=[];if(!h||!h.en)return out;const en=h.en,F=en.out.f,rp=en.rep,P=h.P,PX=P.PX,PY=P.PY,PZ=P.PZ,nv=PZ.length,seen=new Set(),CAP=300000;
- for(let fi=0;fi<F.length;fi++){const f=F[fi],n=f.length;let mnx=1e9,mxx=-1e9,mny=1e9,mxy=-1e9;for(let k=0;k<n;k++){const i=f[k],x=PX[i],y=PY[i];if(x<mnx)mnx=x;if(x>mxx)mxx=x;if(y<mny)mny=y;if(y>mxy)mxy=y}
-  if(!(mxx>=x0&&mnx<=x1&&mxy>=y0&&mny<=y1))continue;
+ for(let fi=0;fi<F.length;fi++){const f=F[fi],n=f.length;let mnx=1e9,mxx=-1e9,mny=1e9,mxy=-1e9,cutN=0;for(let k=0;k<n;k++){const i=f[k],x=PX[i],y=PY[i];if(x!==x)cutN++;if(x<mnx)mnx=x;if(x>mxx)mxx=x;if(y<mny)mny=y;if(y>mxy)mxy=y}
+  if(cutN===n)continue;if(!cutN&&!(mxx>=x0&&mnx<=x1&&mxy>=y0&&mny<=y1))continue;
   for(let k=0;k<n;k++){const ra=rp[f[k]],rb=rp[f[(k+1)%n]];if(ra===rb||ra<0||rb<0)continue;const lo=ra<rb?ra:rb,hi=ra<rb?rb:ra,key=lo*nv+hi;if(seen.has(key))continue;seen.add(key);
+   if(PX[ra]!==PX[ra]||PX[rb]!==PX[rb]){/* v246: an end behind the near plane: only the part in front counts; nothing when the whole edge is behind the eye */const s=bigSeg(P,ra,rb);if(!s||!segHitsRect(s[0],s[1],s[2],s[3],x0,y0,x1,y1))continue;const mz=(s[4]+s[5])/2;if(front&&!vis((s[0]+s[2])/2,(s[1]+s[3])/2,mz))continue;out.push({k:lo+'_'+hi,a:lo,b:hi,x1:s[0],y1:s[1],x2:s[2],y2:s[3],z:mz});if(out.length>=CAP)return out;continue}
    if(!segHitsRect(PX[ra],PY[ra],PX[rb],PY[rb],x0,y0,x1,y1))continue;const mx=(PX[ra]+PX[rb])/2,my=(PY[ra]+PY[rb])/2,mz=(PZ[ra]+PZ[rb])/2;if(front&&!vis(mx,my,mz))continue;
    out.push({k:lo+'_'+hi,a:lo,b:hi,x1:PX[ra],y1:PY[ra],x2:PX[rb],y2:PY[rb],z:mz});if(out.length>=CAP)return out}}
  return out}
@@ -5317,7 +5337,7 @@ function depthTyped(zb,w,h,s,P){const PX=P.PX,PY=P.PY,PZ=P.PZ,TL=triList(P.f),n=
    const den=(by-cy)*(ax-cx)+(cx-bx)*(ay-cy);if(Math.abs(den)<1e-9)continue;const qa=Q[ia],qb=Q[ib],qc=Q[ic],xa=Math.max(0,x0),xb=Math.min(w-1,x1),ya=Math.max(0,y0),yb=Math.min(h-1,y1);
    for(let y=ya;y<=yb;y++)for(let x=xa;x<=xb;x++){const l1=((by-cy)*(x-cx)+(cx-bx)*(y-cy))/den,l2=((cy-ay)*(x-cx)+(ax-cx)*(y-cy))/den,l3=1-l1-l2;if(l1<-.02||l2<-.02||l3<-.02)continue;const q=l1*qa+l2*qb+l3*qc,ix=y*w+x;if(q>zb[ix])zb[ix]=q}}}}
 /* a point is visible unless a nearer surface covers it and its neighbouring pixels */
-function vis(x,y,z){const D=draw.zb;if(!D)return true;const q=ortho?-z:1/(z+dist),px=Math.round(x*D.s),py=Math.round(y*D.s),eps=ortho?.05:.05/(dist*dist);let m=1e9;
+function vis(x,y,z){if(!(x===x&&y===y)||(!ortho&&!(z+dist>=NEARP)))return false;/* v246 */const D=draw.zb;if(!D)return true;const q=ortho?-z:1/(z+dist),px=Math.round(x*D.s),py=Math.round(y*D.s),eps=ortho?.05:.05/(dist*dist);let m=1e9;
  for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++){const X=px+i,Y=py+j;if(X<0||Y<0||X>=D.w||Y>=D.h)continue;const b=D.zb[Y*D.w+X];if(b<m)m=b}
  return m===1e9||q+eps>=m}
 /* ---- symmetrize and freeze ---- */
@@ -5769,7 +5789,7 @@ function sculptHitBig(x,y,en){const H=draw.hed,V=en.out.v;if(!H||H.P.PZ.length!=
 function sculptHit(x,y){const so=objs[sel],en=editNode(so);if(!so||!en||!en.out)return null;
  if(draw.hed){const r=sculptHitBig(x,y,en);if(r!==undefined)return r}
  if(!draw.polys)return null;
- for(let k=draw.polys.length-1;k>=0;k--){const p=draw.polys[k];if(p.oi!==sel||!inPoly(x,y,p.pts))continue;const f=en.out.f[p.fi];if(!f)continue;
+ for(let k=draw.polys.length-1;k>=0;k--){const p=draw.polys[k];if(p.cl||p.oi!==sel||!inPoly(x,y,p.pts))continue;const f=en.out.f[p.fi];if(!f)continue;
   for(let j=1;j<p.pts.length-1;j++){const A=p.pts[0],B=p.pts[j],C=p.pts[j+1],den=(B[1]-C[1])*(A[0]-C[0])+(C[0]-B[0])*(A[1]-C[1]);if(Math.abs(den)<1e-9)continue;
    const l1=((B[1]-C[1])*(x-C[0])+(C[0]-B[0])*(y-C[1]))/den,l2=((C[1]-A[1])*(x-C[0])+(A[0]-C[0])*(y-C[1]))/den,l3=1-l1-l2;if(l1<-.001||l2<-.001||l3<-.001)continue;
    const a=en.out.v[f[0]],b=en.out.v[f[j]],c=en.out.v[f[j+1]];

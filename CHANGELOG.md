@@ -4,6 +4,17 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v246
+- **Fixed: mirrored points in perspective.** Points, edges and lines that were behind the camera were drawn anyway, flipped through the centre of the window, and could even be clicked. Nothing behind the camera is drawn or selectable now; edges, faces, the grid and rotoscope pictures are cut cleanly where they pass behind it. This holds with and without the graphics card.
+- **Fixed: slow response on a 12,768-face model.** Two causes:
+  - The Explorer panel recounted face colours in a way that grew with the square of the face count: 1.4 to 3.7 seconds on every click on a model with one large painted region. It now counts in one pass.
+  - Fast drawing for big models started at 30,000 faces; it now starts at 10,000.
+  - On the test file (times in a test browser without a real graphics card): clicking a point 1.5 s → 0.02 s, releasing a dragged point 1.3 s → 0.02 s, undoing a move 2.7 s → 0.03 s, extrude 3.8 s → 0.15 s, opening the file 4.7 s → 0.28 s, turning the view 0.10 s → 0.009 s per frame (0.19 s → 0.027 s in point mode).
+- **Bigger scenes**: ten copies of that model (128,000 faces in ten objects) turn at 0.05 s per frame instead of 0.38 s; fifty copies (640,000 faces) at 0.26 s instead of 0.77 s.
+- Changed: rotoscope pictures no longer disappear in perspective when part of them is behind the camera; models of 10,000 to 30,000 faces show the "Big model" status line.
+- Still slow: fifty-object scenes of this size are not yet smooth (0.26 s per frame, 0.3 s per point click); objects outside the view are still processed; models under 10,000 faces, and models with a picture skin, hidden faces, opacity below 1 or Wireframe mode, still use the older drawing; Smooth preview on a model this size takes about 0.15 s.
+- File formats unchanged.
+
 ## v245
 - **Tools that big models refused in v244 work again**, and fast (59k model, old slow path → now):
   - **Add loop edge**: hover 0.40 s → 0.011 s, adding the edge 0.9 s → 0.12 s. It now also works on the 179k model (about 0.35 s per edge), where it used to be refused.
