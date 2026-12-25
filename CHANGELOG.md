@@ -4,6 +4,12 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v247
+- **Fixed: cluster colours getting mixed up when lines are added.** When a face is split, its extra pieces were named only by their position. A face cut by one line and then cut again could give two faces the same name, and from then on one face could receive the other's colour, cluster, hidden mark or shell. It showed up after adding a line, painting one side, and adding more lines. Piece names now include the history step that made them, so they cannot repeat. Affected Loop cut, Add loop edge, Add lines, Knife and Subdivide, in every version checked back to v243.
+- **Fixed: Smooth preview on a big model drew some faces in other faces' colours** (display only, v244 to v246).
+- A model whose colours are already mixed up is loaded as it is; it is not repaired. Ctrl+Z back past the lines restores the colours exactly; otherwise use a save or auto save from before, or repaint.
+- File formats unchanged.
+
 ## v246
 - **Fixed: mirrored points in perspective.** Points, edges and lines that were behind the camera were drawn anyway, flipped through the centre of the window, and could even be clicked. Nothing behind the camera is drawn or selectable now; edges, faces, the grid and rotoscope pictures are cut cleanly where they pass behind it. This holds with and without the graphics card.
 - **Fixed: slow response on a 12,768-face model.** Two causes:
