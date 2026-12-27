@@ -4,6 +4,9 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v248
+- **Hide rotoscope** and **Unhide rotoscope**: two new buttons under Rotoscope in the Select panel. They hide or show the rotoscope pictures in every window at once. The pictures stay loaded and keep their place and size, and the hidden state is saved with the project.
+
 ## v247
 - **Fixed: cluster colours getting mixed up when lines are added.** When a face is split, its extra pieces were named only by their position. A face cut by one line and then cut again could give two faces the same name, and from then on one face could receive the other's colour, cluster, hidden mark or shell. It showed up after adding a line, painting one side, and adding more lines. Piece names now include the history step that made them, so they cannot repeat. Affected Loop cut, Add loop edge, Add lines, Knife and Subdivide, in every version checked back to v243.
 - **Fixed: Smooth preview on a big model drew some faces in other faces' colours** (display only, v244 to v246).
