@@ -4,6 +4,15 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v249
+- **Clean spaces lines evenly and keeps the shape.** Every point slides along its own lines until the gaps on both sides match, and always stays on the original surface. The old Clean also smoothed the surface, which changed the shape; the new one does not.
+  - Corners stay put. Sharp edges, open borders and colour borders only slide along themselves, so clusters keep their outlines. No points or faces are added or removed.
+  - A flat box stays exactly flat and square, and a ball stays round. The result is compared with the original, and points are held closer to their old places wherever the shape would change by more than about an eighth of a face.
+  - A model that is the same on both sides stays the same on both sides.
+  - With points, edges or faces selected, only those move. Pressing Clean again makes the lines straighter.
+  - Takes about 5 seconds on a 10,000-face model and about 18 seconds on 59,000 faces.
+- Projects cleaned in older versions load as they were. A project cleaned in v249 needs v249 or newer.
+
 ## v248
 - **Hide rotoscope** and **Unhide rotoscope**: two new buttons under Rotoscope in the Select panel. They hide or show the rotoscope pictures in every window at once. The pictures stay loaded and keep their place and size, and the hidden state is saved with the project.
 
