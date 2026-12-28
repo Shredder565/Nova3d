@@ -4,6 +4,18 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v250
+
+- New button in the Experimental and proprietary tab: **Line Up Front and Side**. It finds the front figure and the side figure in your rotoscope pictures, gives both the same height, and then moves the inside of the side drawing up or down so the chin, mask, chest plate, belt and knee pads sit at the same heights as in the front drawing.
+- Why sizing alone never worked: the front and side views of one character are usually drawn with those features at slightly different heights, so no single size can make them all meet.
+- A panel shows both drawings side by side with one line per feature. Drag a line on the front half to move it, or on the side half to slide the side drawing under it. Add and remove lines, find them again, or go back to the original pictures.
+- The same lines are drawn across the front and side windows while the panel is open.
+- The front picture keeps its size. The side picture keeps the depth you placed it at.
+- Works with one sheet that holds all views (if only one window has a picture, the other view is taken from the same sheet) or with separate front and side pictures.
+- The lined-up picture and its lines are saved with the project.
+- Modeling tools: Tools and Soft select are now at the top of the list. The Slide, Spread and Duplicate Face buttons are gone.
+- Buttons you put on My Shelf, and floating palettes, stay the right buttons when the shelves are rearranged.
+
 ## v249
 - **Clean spaces lines evenly and keeps the shape.** Every point slides along its own lines until the gaps on both sides match, and always stays on the original surface. The old Clean also smoothed the surface, which changed the shape; the new one does not.
   - Corners stay put. Sharp edges, open borders and colour borders only slide along themselves, so clusters keep their outlines. No points or faces are added or removed.
