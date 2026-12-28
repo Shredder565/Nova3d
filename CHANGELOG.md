@@ -4,6 +4,12 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v251
+
+- The ten numbered tabs moved out of the bar across the top into a small window of their own at the top of the left column, two side by side and five rows down. The window stays in place while the tools under it scroll.
+- Long tab names are shortened to fit (Transform, Modeling, Render, Experim.). Point at a tab to see its full name.
+- The two 3D windows are taller, because the old tab bar is gone.
+
 ## v250
 
 - New button in the Experimental and proprietary tab: **Line Up Front and Side**. It finds the front figure and the side figure in your rotoscope pictures, gives both the same height, and then moves the inside of the side drawing up or down so the chin, mask, chest plate, belt and knee pads sit at the same heights as in the front drawing.
