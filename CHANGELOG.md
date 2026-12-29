@@ -4,6 +4,15 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v252
+
+- Extrude keeps the size and shape of what you extrude. The selected faces move straight out as one piece and stay an exact copy, where curved parts used to fan out and get bigger. Two separate patches (left and right hand) each go their own way.
+- The Extrude window has a new switch, Keep size and shape. Turn it off for the old way.
+- Faces that go all the way round something (a band round an arm) have no single direction, so they still push outward.
+- Extrudes in projects you saved earlier look the same as before.
+- The Move handle has a disc around it, and you can drag from anywhere on the disc. Near an arrow it moves along that arrow, on a small square it moves in two directions, everywhere else it moves freely.
+- A plain click on the disc still picks the point, edge or face under it. Shift and Ctrl work as before.
+
 ## v251
 
 - The ten numbered tabs moved out of the bar across the top into a small window of their own at the top of the left column, two side by side and five rows down. The window stays in place while the tools under it scroll.
