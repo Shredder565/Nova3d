@@ -4,6 +4,12 @@ Newest first. Version numbers are the published build numbers of NOVA 3D (former
 
 > Versions 1–67 were built over many early steps and per-version numbers were not recorded, so they are grouped at the bottom. Every version from v68 on is listed individually.
 
+## v253
+
+- Multi pick now works with edges and faces as well as points. The move, rotate or scale handle sits right on what you just picked and used to swallow the next click beside it. Now a click always picks what is under the mouse, and only a drag uses the handle. The yellow extrude arrow works the same way.
+- A click that shakes a little no longer nudges the point, edge or face you clicked.
+- New tool: Multi Move (key D), with its own button in Modeling tools and in Transform. One handle does it all: arrows or the inside of the circle move, rings rotate, the small colored boxes stretch one way, the white corner box makes everything bigger or smaller.
+
 ## v252
 
 - Extrude keeps the size and shape of what you extrude. The selected faces move straight out as one piece and stay an exact copy, where curved parts used to fan out and get bigger. Two separate patches (left and right hand) each go their own way.

@@ -3001,12 +3001,15 @@ function draw(){
   if(editMode){const en=editNode(o),reps=en&&en.out&&en.rep?[...(sub==='face'?facePts(en):selPts)]:[];
    if(reps.length){pl=[0,0,0];reps.forEach(i=>{const P=en.out.v[i];pl[0]+=P[0];pl[1]+=P[1];pl[2]+=P[2]});pl=pl.map(v=>v/reps.length)}}
   else pl=[0,0,0];
-  if(pl){const q=mulv(Mo,pl),pw=[q[0]+o.pos[0],q[1]+o.pos[1],q[2]+o.pos[2]],pv=view(pw[0],pw[1],pw[2]);if(nearOK(pv[2])){/* v246: no handle when its place is behind the eye */const ps=scr(pv),L=GZL*(ortho?dist:pv[2]+dist)/F,cols=['#e5484d','#3fb950','#4c8dff'];
-   const ax=[0,1,2].map(k=>{let e=[0,0,0];e[k]=1;if(xe()==='scale'&&!editMode){e=[Mo[0][k],Mo[1][k],Mo[2][k]];const l=Math.hypot(e[0],e[1],e[2])||1;e=e.map(v=>v/l)}const tip=scr(view(pw[0]+e[0]*L,pw[1]+e[1]*L,pw[2]+e[2]*L)),ring=[];
+  if(pl){const q=mulv(Mo,pl),pw=[q[0]+o.pos[0],q[1]+o.pos[1],q[2]+o.pos[2]],pv=view(pw[0],pw[1],pw[2]);if(nearOK(pv[2])){/* v246: no handle when its place is behind the eye */const uni=uniOn(),ps=scr(pv),L=(uni?UZL:GZL)*(ortho?dist:pv[2]+dist)/F,cols=['#e5484d','#3fb950','#4c8dff'];
+   const ax=[0,1,2].map(k=>{let e=[0,0,0];e[k]=1;if(xe()==='scale'&&!editMode&&!uni){e=[Mo[0][k],Mo[1][k],Mo[2][k]];const l=Math.hypot(e[0],e[1],e[2])||1;e=e.map(v=>v/l)}const tip=scr(view(pw[0]+e[0]*L,pw[1]+e[1]*L,pw[2]+e[2]*L)),ring=[];
     for(let a=0;a<=48;a++){const t=a/48*TAU,u=[0,0,0];u[(k+1)%3]=Math.cos(t)*L*.8;u[(k+2)%3]=Math.sin(t)*L*.8;ring.push(scr(view(pw[0]+u[0],pw[1]+u[1],pw[2]+u[2])))}
     const sl=Math.hypot(tip[0]-ps[0],tip[1]-ps[1]);if(sl<16){/* this axis points at (or away from) the camera: show it as a short diagonal arrow so all three axes are always visible and grabbable */tip[0]=ps[0]-.707*26;tip[1]=ps[1]+.707*26}
     return{tip,ring,ez:view(e[0],e[1],e[2])[2],stub:sl<16}});
    draw.gz={px:ps[0],py:ps[1],L,ax,zd:ortho?dist:pv[2]+dist};
+   if(uni){/* boxes: the object's own axes in Object mode, the world axes for points, edges and faces (as the Scale tool does) */
+    draw.gz.sax=[0,1,2].map(k=>{let e=[0,0,0];e[k]=1;if(!editMode){e=[Mo[0][k],Mo[1][k],Mo[2][k]];const l=Math.hypot(e[0],e[1],e[2])||1;e=e.map(v=>v/l)}const t=scr(view(pw[0]+e[0]*L*.52,pw[1]+e[1]*L*.52,pw[2]+e[2]*L*.52));return Math.hypot(t[0]-ps[0],t[1]-ps[1])<12?null:{tip:t}});uniDraw(g,draw.gz,cols)}
+   else{
    /* Maya-style plane handles: a small square between two axes moves in that plane (coloured by the axis it does not move along) */
    /* the disc that can be grabbed */
    if(xe()==='move'){const on=!!(drag&&drag.gz);g.beginPath();g.arc(ps[0],ps[1],GZR,0,TAU);g.fillStyle=on?'rgba(255,224,102,.16)':'rgba(255,224,102,.07)';g.fill();g.strokeStyle=on?'rgba(255,224,102,.95)':'rgba(255,224,102,.75)';g.lineWidth=on?1.6:1;g.stroke()}
@@ -3017,7 +3020,7 @@ function draw(){
      const an=Math.atan2(A.tip[1]-ps[1],A.tip[0]-ps[0]),tx=A.tip[0],ty=A.tip[1];g.beginPath();g.moveTo(tx+Math.cos(an)*8,ty+Math.sin(an)*8);g.lineTo(tx+Math.cos(an+2.5)*6,ty+Math.sin(an+2.5)*6);g.lineTo(tx+Math.cos(an-2.5)*6,ty+Math.sin(an-2.5)*6);g.closePath();g.fill()}
     else{g.beginPath();A.ring.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.stroke();g.lineWidth=1;g.globalAlpha=.55;g.beginPath();g.moveTo(ps[0],ps[1]);g.lineTo(A.tip[0],A.tip[1]);g.stroke();g.globalAlpha=1}
     {const dx=A.tip[0]-ps[0],dy=A.tip[1]-ps[1],dl=Math.hypot(dx,dy)||1;g.font='bold 10px system-ui,sans-serif';g.textAlign='center';g.textBaseline='middle';g.lineWidth=3;g.strokeStyle='rgba(0,0,0,.75)';g.strokeText('XYZ'[k],A.tip[0]+dx/dl*10,A.tip[1]+dy/dl*10);g.fillStyle=cols[k];g.fillText('XYZ'[k],A.tip[0]+dx/dl*10,A.tip[1]+dy/dl*10);g.textAlign='left';g.textBaseline='alphabetic'}});
-   if(xe()==='scale'){g.fillStyle='#fff';g.fillRect(ps[0]-4,ps[1]-4,8,8);g.strokeStyle='#888';g.lineWidth=1;g.strokeRect(ps[0]-4,ps[1]-4,8,8)}else if(xe()==='move'){g.fillStyle='#ffe066';g.fillRect(ps[0]-4,ps[1]-4,8,8);g.strokeStyle='#5a4a00';g.lineWidth=1;g.strokeRect(ps[0]-4,ps[1]-4,8,8)}else{g.beginPath();g.arc(ps[0],ps[1],3.5,0,TAU);g.fillStyle='#fff';g.fill()}}}}
+   if(xe()==='scale'){g.fillStyle='#fff';g.fillRect(ps[0]-4,ps[1]-4,8,8);g.strokeStyle='#888';g.lineWidth=1;g.strokeRect(ps[0]-4,ps[1]-4,8,8)}else if(xe()==='move'){g.fillStyle='#ffe066';g.fillRect(ps[0]-4,ps[1]-4,8,8);g.strokeStyle='#5a4a00';g.lineWidth=1;g.strokeRect(ps[0]-4,ps[1]-4,8,8)}else{g.beginPath();g.arc(ps[0],ps[1],3.5,0,TAU);g.fillStyle='#fff';g.fill()}}}}}
  if((sculptOn||wpOn)&&sPos&&!draw.hed){const bs=wpOn?wpSize:sSize;g.strokeStyle=acc;g.lineWidth=1.5;g.beginPath();g.arc(sPos.x,sPos.y,bs,0,TAU);g.stroke();g.globalAlpha=.5;g.beginPath();g.arc(sPos.x,sPos.y,bs*.5,0,TAU);g.stroke();g.globalAlpha=1}
  if(selFilt==='center'&&!editMode&&!sculptOn&&!paintOn)centers.forEach((c,i)=>{if(c[0]<-1e8)return;g.fillStyle=(i===sel||osel.has(objs[i]))?'#ff7a1a':'#ffd24a';g.strokeStyle='#222';g.lineWidth=1;g.beginPath();g.arc(c[0],c[1],5,0,TAU);g.fill();g.stroke()});
  if(symEdit&&objs[sel]){const lab=symView?'View '+'XYZ'[symAxis()]:{ox:'Object X',oy:'Object Y',oz:'Object Z',wx:'World X',wy:'World Y',wz:'World Z',topo:'Topology'}[symMode]||('Object '+'XYZ'[symAxis()]);g.font='600 12px system-ui,sans-serif';g.textAlign='center';g.fillStyle='#fff';g.fillText('Symmetry: '+lab,W/2,18);g.textAlign='left'}
@@ -3619,7 +3622,7 @@ function ceOverlay(g,acc,view,scr){
 addEventListener('keydown',e=>{if(!ceOn)return;const t=e.target;if(t&&t.matches&&t.matches('input,textarea,select'))return;
  if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();if(ce){ce=null;ceCand=null;draw()}else{setTool(null);all()}}},true);
 /* ---- transforms, tools, multi-select ---- */
-const XF={select:'Select (Q)',move:'Move (W)',rot:'Rotate (R)',scale:'Scale (E)'},I3=[[1,0,0],[0,1,0],[0,0,1]];
+const XF={select:'Select (Q)',move:'Move (W)',rot:'Rotate (R)',scale:'Scale (E)',uni:'Multi Move (D): move, rotate and size'},I3=[[1,0,0],[0,1,0],[0,0,1]];
 function rotMat(r){const[a,b,c]=r.map(v=>v*Math.PI/180),ca=Math.cos(a),sa=Math.sin(a),cb=Math.cos(b),sb=Math.sin(b),cc=Math.cos(c),sc=Math.sin(c);
  return[[cb*cc,sa*sb*cc-ca*sc,ca*sb*cc+sa*sc],[cb*sc,sa*sb*sc+ca*cc,ca*sb*sc-sa*cc],[-sb,sa*cb,ca*cb]]}
 const mulv=(M,v)=>[M[0][0]*v[0]+M[0][1]*v[1]+M[0][2]*v[2],M[1][0]*v[0]+M[1][1]*v[1]+M[1][2]*v[2],M[2][0]*v[0]+M[2][1]*v[1]+M[2][2]*v[2]];
@@ -3635,7 +3638,8 @@ let multiPick=false;const add=e=>e.shiftKey||multiPick||(multi&&xf==='select');
 function multiPickToggle(){multiPick=!multiPick;syncShelf();draw();
  if(multiPick){toast('Multi pick on: no need to hold Shift. Each click adds a point, edge or face to the selection, and a selected one clicked again is dropped. Press Multi pick again to turn it off.',8000)}else toast('Multi pick off: hold Shift to add again')}
 /* Select is a selection mode, not a lock: it keeps the transform tool you used last (Move to start with), so the gizmo and dragging still move, rotate or scale the object, points, edges and faces. xe() is that effective transform. */
-let selXf='move';const xe=()=>xf==='select'?selXf:xf;
+let selXf='move';/* 'uni' = Multi Move: one handle with arrows, rings and boxes. uniT is what the grabbed part does (move while nothing is grabbed). */
+let uniT='move';const uniOn=()=>(xf==='select'?selXf:xf)==='uni';const xe=()=>{const t=xf==='select'?selXf:xf;return t==='uni'?uniT:t};
 function setXf(t){xf=t;if(t!=='select')selXf=t;axisK=null;['select','move','scale','rot'].forEach((k,i)=>$('#t'+'qwer'[i]).classList.toggle('on',k===t));syncSelPanel();draw()}
 /* Sample: drag across the model and everything under the cursor is selected, also between mouse events */
 function sampleAt(e){const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,pts=[];
@@ -3779,9 +3783,26 @@ function objXform(dx,dy){const o=objs[sel];if(!o)return;if(xe()==='scale'){scale
 /* v252: the Move handle can be grabbed anywhere on its disc (GZR pixels round the centre): near an arrow = along that axis, on a square = in that plane, everywhere else = free.
    A click without a drag on the free part still picks the point, edge, face or object under it (see gzClick), so the handle never covers what is behind it. */
 const GZR=GZL+10;let gzSkip=false;
-function gizmoSoft(e,x,y){const g=draw.gz;return g&&!gzSkip&&xe()==='move'&&!e.shiftKey&&!e.ctrlKey&&!e.metaKey&&!sampleOn&&!tw&&!(editMode&&(sub==='loop'||sub==='av'))&&Math.hypot(x-g.px,y-g.py)<=GZR?{k:3,soft:true}:null}
-function gzClick(e){const d=drag;gzSkip=true;try{cv.dispatchEvent(new PointerEvent('pointerdown',{clientX:d.sx,clientY:d.sy,button:0,buttons:1,pointerId:e.pointerId,pointerType:e.pointerType,isPrimary:e.isPrimary}))}finally{gzSkip=false}}
-function gizmoHit(x,y){const g=draw.gz;if(!g)return null;if((xe()==='scale'||xe()==='move')&&Math.hypot(x-g.px,y-g.py)<(xe()==='move'?10:6))return{k:3};
+/* Multi Move handle: UZL = arrow length; rings at .8 of it, stretch boxes at .52, the size-it-all box up and right outside the rings */
+var UZL=72;const uniBox=z=>[z.px+UZL*.72,z.py-UZL*.72];
+function uniDraw(g,z,cols){const h=drag&&drag.gz&&drag.gz.go?drag.gz:null,hot=(t,k)=>h&&h.t===t&&h.k===k,px=z.px,py=z.py,line=(a,b,c,d)=>{g.beginPath();g.moveTo(a,b);g.lineTo(c,d);g.stroke()};g.save();
+ g.beginPath();g.arc(px,py,UZL*.8,0,TAU);g.fillStyle=hot('move',3)?'rgba(255,224,102,.18)':'rgba(255,224,102,.07)';g.fill();
+ z.ax.forEach((A,k)=>{if(Math.abs(A.ez)<.15)return;/* a ring seen from its edge cannot be turned by hand */g.strokeStyle=cols[k];g.lineWidth=hot('rot',k)?4:2;g.globalAlpha=h&&!hot('rot',k)?.35:.9;g.beginPath();A.ring.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.stroke()});
+ z.ax.forEach((A,k)=>{g.globalAlpha=h&&!hot('move',k)?.4:1;g.strokeStyle=g.fillStyle=cols[k];g.lineWidth=hot('move',k)?4:2.2;line(px,py,A.tip[0],A.tip[1]);const dx=A.tip[0]-px,dy=A.tip[1]-py,l=Math.hypot(dx,dy)||1,an=Math.atan2(dy,dx),[x,y]=A.tip;
+  g.beginPath();g.moveTo(x+Math.cos(an)*10,y+Math.sin(an)*10);g.lineTo(x+Math.cos(an+2.4)*7,y+Math.sin(an+2.4)*7);g.lineTo(x+Math.cos(an-2.4)*7,y+Math.sin(an-2.4)*7);g.closePath();g.fill();
+  g.font='bold 11px system-ui,sans-serif';g.textAlign='center';g.textBaseline='middle';g.lineWidth=3;g.strokeStyle='rgba(0,0,0,.75)';g.strokeText('XYZ'[k],x+dx/l*18,y+dy/l*18);g.fillText('XYZ'[k],x+dx/l*18,y+dy/l*18)});
+ const box=(x,y,r,c,on)=>{g.fillStyle=c;g.strokeStyle=on?'#fff':'#1c1c1c';g.lineWidth=on?2.5:1.2;g.fillRect(x-r,y-r,2*r,2*r);g.strokeRect(x-r,y-r,2*r,2*r)};
+ z.sax.forEach((B,k)=>{if(!B)return;g.globalAlpha=h&&!hot('scale',k)?.4:1;box(B.tip[0],B.tip[1],hot('scale',k)?6:5,cols[k],hot('scale',k))});
+ const u=uniBox(z);g.globalAlpha=h&&!hot('scale',3)?.4:1;box(u[0],u[1],hot('scale',3)?7.5:6.5,'#fff',hot('scale',3));g.strokeStyle='#222';g.lineWidth=1.4;line(u[0]-3,u[1]+3,u[0]+3,u[1]-3);line(u[0]+3,u[1]-3,u[0],u[1]-3);line(u[0]+3,u[1]-3,u[0]+3,u[1]);
+ g.globalAlpha=1;box(px,py,4,'#ffe066',hot('move',3));g.restore()}
+function uniHit(x,y){const z=draw.gz;if(!z||!z.sax)return null;const u=uniBox(z);if(Math.abs(x-u[0])<11&&Math.abs(y-u[1])<11)return{k:3,t:'scale'};if(Math.hypot(x-z.px,y-z.py)<9)return{k:3,t:'move'};
+ let b=null,d=9;z.sax.forEach((B,k)=>{if(!B)return;const q=Math.hypot(x-B.tip[0],y-B.tip[1]);if(q<d){d=q;b={k,t:'scale'}}});if(b)return b;
+ d=11;z.ax.forEach((A,k)=>{const q=Math.hypot(x-A.tip[0],y-A.tip[1]);if(q<d){d=q;b={k,t:'move'}}});if(b)return b;
+ d=6;z.ax.forEach((A,k)=>{if(Math.abs(A.ez)<.15)return;const R=A.ring;for(let i=1;i<R.length;i++){const vx=R[i][0]-R[i-1][0],vy=R[i][1]-R[i-1][1],t=Math.max(0,Math.min(1,((x-R[i-1][0])*vx+(y-R[i-1][1])*vy)/(vx*vx+vy*vy||1))),q=Math.hypot(x-R[i-1][0]-vx*t,y-R[i-1][1]-vy*t);if(q<d){d=q;b={k,t:'rot'}}}});if(b)return b;
+ d=5;z.ax.forEach((A,k)=>{const vx=A.tip[0]-z.px,vy=A.tip[1]-z.py,t=((x-z.px)*vx+(y-z.py)*vy)/(vx*vx+vy*vy||1);if(t<.2||t>1)return;const q=Math.hypot(x-z.px-vx*t,y-z.py-vy*t);if(q<d){d=q;b={k,t:'move'}}});return b}
+function gizmoSoft(e,x,y){const g=draw.gz;return g&&!gzSkip&&xe()==='move'&&!e.shiftKey&&!e.ctrlKey&&!e.metaKey&&!sampleOn&&!tw&&!(editMode&&(sub==='loop'||sub==='av'))&&Math.hypot(x-g.px,y-g.py)<=(uniOn()?UZL*.8:GZR)?{k:3,soft:true,t:'move'}:null}
+function gzClick(e){const d=drag;gzSkip=true;try{cv.dispatchEvent(new PointerEvent('pointerdown',{clientX:d.sx,clientY:d.sy,button:0,buttons:1,pointerId:e.pointerId,pointerType:e.pointerType,shiftKey:d.sh,ctrlKey:d.ct,metaKey:d.me,isPrimary:e.isPrimary}))}finally{gzSkip=false}}
+function gizmoHit(x,y){const g=draw.gz;if(!g)return null;if(uniOn())return uniHit(x,y);if((xe()==='scale'||xe()==='move')&&Math.hypot(x-g.px,y-g.py)<(xe()==='move'?10:6))return{k:3};
  if(xe()==='move'&&g.pl)for(let n=0;n<3;n++){const P=g.pl[n];if(P&&Math.abs(x-P.c[0])<6.5&&Math.abs(y-P.c[1])<6.5)return{k:-1,p:n,a:P.a,b:P.b}}let best=null,bd=6;
  g.ax.forEach((A,k)=>{let d;
   if(xe()==='move'||xe()==='scale'){const vx=A.tip[0]-g.px,vy=A.tip[1]-g.py,l2=vx*vx+vy*vy||1,t=Math.max(0,Math.min(1.15,((x-g.px)*vx+(y-g.py)*vy)/l2));d=t<.35?1e9:Math.hypot(x-(g.px+vx*Math.min(1,t)),y-(g.py+vy*Math.min(1,t)))}
@@ -3790,7 +3811,7 @@ function gizmoHit(x,y){const g=draw.gz;if(!g)return null;if((xe()==='scale'||xe(
 function movePts0(w){const so=objs[sel],en=editNode(so);if(!en)return;const l=wl(so,w);
  const sw=softWeights(so,en);(sw?[...sw]:[...(sub==='face'?facePts(en):selPts)].map(i=>[i,1])).forEach(([i,t])=>{const q=en.off[i]||(en.off[i]=[0,0,0]);q[0]+=l[0]*t;q[1]+=l[1]*t;q[2]+=l[2]*t});dirtyFrom(so,so.nodes.indexOf(en))}
 function gizmoDrag(e){const g=draw.gz,h=drag.gz,so=objs[sel];if(!g||!so)return;
- const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,A=g.ax[h.k];
+ const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,A=uniOn()&&xe()==='scale'&&g.sax?g.sax[h.k]||g.ax[h.k]:g.ax[h.k];
  if(xe()==='scale'){const f=scaleFactor(g,h,A,e);if(editMode)scalePts(h.k,f);else scaleObj(h.k,f)}
  else if(xe()==='move'&&h.k===-1){/* plane handle: solve the screen drag as a mix of the two axes */
   const a=g.ax[h.a],b=g.ax[h.b],ax_=a.tip[0]-g.px,ay=a.tip[1]-g.py,bx=b.tip[0]-g.px,by=b.tip[1]-g.py,det=ax_*by-ay*bx,dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(Math.abs(det)>1){const s1=(dx*by-dy*bx)/det,t1=(ax_*dy-ay*dx)/det,w=[0,0,0];w[h.a]=s1*g.L;w[h.b]=t1*g.L;if(editMode)movePts(w);else moveSelObjs(w)}}
@@ -4150,6 +4171,7 @@ const CMDS=[
  {g:'Tools',l:'Move',k:'W',f:()=>setXf('move'),on:()=>xf==='move'},
  {g:'Tools',l:'Rotate',k:'E',f:()=>setXf('rot'),on:()=>xf==='rot'},
  {g:'Tools',l:'Scale',k:'R',f:()=>setXf('scale'),on:()=>xf==='scale'},
+ {g:'Tools',l:'Multi Move',k:'D',f:()=>{setXf('uni');toast('Multi Move: drag an arrow or inside the circle to move, a ring to rotate, a small box to stretch one way, the white corner box to size it all.',8000)},on:()=>xf==='uni'},
  ...['X','Y','Z'].map((a,i)=>({g:'Tools',l:'Lock to '+a+' axis',k:a==='Y'?'Shift+Y':a,f:()=>{axisK=axisK===i?null:i;draw()},on:()=>axisK===i})),
  {g:'Tools',l:'World (free move)',f:()=>{axisK=null;draw();toast('World: no axis lock, so moving is free in every direction')},on:()=>axisK===null},
  {g:'Component mode',l:'Object mode',k:'F8',k2:'O',f:()=>{setTool(null);all()},on:()=>!editMode&&!knife&&!drawOn&&!odOn&&!ceOn},
@@ -5295,8 +5317,8 @@ function removeColor(c){const i=BR.indexOf(c);if(i<0)return false;BR.splice(i,1)
 const SHELVES=[
  {n:'Basic Modeling Tools',rows:[
   {n:'Primitives',items:[{c:'Add cube',t:'Cube',ic:'cube'},{c:'Add sphere',t:'Sphere',ic:'sphere'},{c:'Add torus',t:'Torus',ic:'torus'},{c:'Add trapezoid',t:'Trapezoid',ic:'trap'},{c:'Add teapot',t:'Teapot',ic:'teapot'},{c:'Add tree',t:'Tree',ic:'tree'}]},
-  {n:'Transform and scene',items:[{gl:'Tools'},{c:'Select'},{c:'Move',ic:'move'},{c:'Rotate',ic:'rotate'},{c:'Scale',ic:'scale'},{c:'Toggle grid',t:'Grid',ic:'grid'},{sp:1},{gl:'Component'},{c:'Object mode',t:'Object'},{c:'Points',ic:'points'},{c:'Edges',ic:'edges'},{c:'Faces',ic:'faces'},{c:'Clusters',t:'Clusters'},{c:'Symmetrize',t:'Symmetry'},{sp:1},{gl:'Pivot'},{c:'Center pivot',t:'Center Pivot'},{c:'Freeze (delete history)',t:'Freeze'},{c:'Center to object',t:'Center to Object'},{sp:1},{gl:'Axis lock'},{c:'Lock to X axis',t:'X',ic:'axX'},{c:'Lock to Y axis',t:'Y',ic:'axY'},{c:'Lock to Z axis',t:'Z',ic:'axZ'},{c:'World (free move)',t:'World',ic:'world'},{sp:1},{gl:'Scene'},{c:'Hide selected',t:'Hide'},{c:'Unhide all',t:'Unhide'},{c:'Remove object',t:'Remove object'},{c:'Clear selection',t:'Clear'},{c:'Undo'},{c:'Redo'},{c:'Save file',t:'Save'},{c:'Open file',t:'Load'}]},
-  {n:'Modeling tools',items:[{gl:'Tools'},{c:'Knife Area',t:'Knife Area',ic:'karea'},{c:'Add vertex',t:'Add Vertex',ic:'points'},{c:'Group weld',t:'Group Vertex Weld',ic:'bullseye'},{c:'Insert edge loop',t:'Insert Edge Loop'},{c:'Target weld',t:'Target Weld'},{c:'Free Draw',t:'Free Draw',ic:'fdraw'},{sp:1},{gl:'Soft select'},{c:'Soft select',t:'Soft Select',ic:'soft'},{soft:'mode'},{soft:'curve'},{soft:'r'},{sp:1},{gl:'Mesh'},{c:'Combine'},{c:'Merge',t:'Merge'},{c:'Separate'},{c:'Extract'},{c:'Mirror'},{c:'Smooth surface',t:'Smooth'},{c:'Relax',t:'Relax'},{c:'Clean',t:'Clean'},{c:'Quad fix',t:'Quad fix'},{c:'Loops',t:'Loops'},{c:'Smooth preview',t:'Smooth preview'},{c:'Freeze (delete history)',t:'Freeze',ic:'freeze'},{sp:1},{gl:'Components'},{c:'Multi pick',t:'Multi pick'},{c:'Extrude faces',t:'Extrude'},{c:'Bridge'},{c:'Bevel faces or edges',t:'Bevel'},{c:'Merge points',t:'Merge Points'},{c:'Merge to center',t:'Merge To Center'},{c:'Collapse'},{c:'Fill hole',t:'Fill Hole'}]},
+  {n:'Transform and scene',items:[{gl:'Tools'},{c:'Select'},{c:'Move',ic:'move'},{c:'Rotate',ic:'rotate'},{c:'Scale',ic:'scale'},{c:'Multi Move',t:'Multi Move',ic:'multimove'},{c:'Toggle grid',t:'Grid',ic:'grid'},{sp:1},{gl:'Component'},{c:'Object mode',t:'Object'},{c:'Points',ic:'points'},{c:'Edges',ic:'edges'},{c:'Faces',ic:'faces'},{c:'Clusters',t:'Clusters'},{c:'Symmetrize',t:'Symmetry'},{sp:1},{gl:'Pivot'},{c:'Center pivot',t:'Center Pivot'},{c:'Freeze (delete history)',t:'Freeze'},{c:'Center to object',t:'Center to Object'},{sp:1},{gl:'Axis lock'},{c:'Lock to X axis',t:'X',ic:'axX'},{c:'Lock to Y axis',t:'Y',ic:'axY'},{c:'Lock to Z axis',t:'Z',ic:'axZ'},{c:'World (free move)',t:'World',ic:'world'},{sp:1},{gl:'Scene'},{c:'Hide selected',t:'Hide'},{c:'Unhide all',t:'Unhide'},{c:'Remove object',t:'Remove object'},{c:'Clear selection',t:'Clear'},{c:'Undo'},{c:'Redo'},{c:'Save file',t:'Save'},{c:'Open file',t:'Load'}]},
+  {n:'Modeling tools',items:[{gl:'Tools'},{c:'Multi Move',t:'Multi Move',ic:'multimove'},{c:'Knife Area',t:'Knife Area',ic:'karea'},{c:'Add vertex',t:'Add Vertex',ic:'points'},{c:'Group weld',t:'Group Vertex Weld',ic:'bullseye'},{c:'Insert edge loop',t:'Insert Edge Loop'},{c:'Target weld',t:'Target Weld'},{c:'Free Draw',t:'Free Draw',ic:'fdraw'},{sp:1},{gl:'Soft select'},{c:'Soft select',t:'Soft Select',ic:'soft'},{soft:'mode'},{soft:'curve'},{soft:'r'},{sp:1},{gl:'Mesh'},{c:'Combine'},{c:'Merge',t:'Merge'},{c:'Separate'},{c:'Extract'},{c:'Mirror'},{c:'Smooth surface',t:'Smooth'},{c:'Relax',t:'Relax'},{c:'Clean',t:'Clean'},{c:'Quad fix',t:'Quad fix'},{c:'Loops',t:'Loops'},{c:'Smooth preview',t:'Smooth preview'},{c:'Freeze (delete history)',t:'Freeze',ic:'freeze'},{sp:1},{gl:'Components'},{c:'Multi pick',t:'Multi pick'},{c:'Extrude faces',t:'Extrude'},{c:'Bridge'},{c:'Bevel faces or edges',t:'Bevel'},{c:'Merge points',t:'Merge Points'},{c:'Merge to center',t:'Merge To Center'},{c:'Collapse'},{c:'Fill hole',t:'Fill Hole'}]},
   {n:'Rotoscope',items:[{rwin:1},{c:'Rotoscope: load image',t:'Load image…'},{c:'Fit to rotoscope',t:'Fit to picture'},{c:'Picture skin',t:'Picture skin'},{c:'Rotoscope: move and scale',t:'Move / Scale'},{c:'Rotoscope: show or hide',t:'Visible'},{c:'Rotoscope: remove image',t:'Remove'},{c:'Rotoscope: scale to match',t:'Scale rotoscope'},{roto:'op'},{roto:'size'},{roto:'x'},{roto:'y'},{rname:1}]},
   {n:'File',items:[{c:'New file',t:'New File'},{c:'Open file',t:'Open File'},{c:'Save file',t:'Save'},{c:'Save file as',t:'Save As'},{c:'Auto save every 5 minutes',t:'Auto save'},{c:'Recover auto-save',t:'Recover'},{fname:1},{c:'Export file',t:'Export File'},{c:'Create new model',t:'Create New Model'},{sp:1},{c:'Record video (MP4)',t:'Record',id:'rec'},{sp:1},{symsel:1},{sp:1},{c:'Object wireframe',t:'Wireframe'},{c:'Object shaded',t:'Shaded'},{c:'Object wireframe + shaded',t:'Wireframe + Shaded'},{vp:'op'}]}]},
  {n:'Coloring and Rendering',rows:[
@@ -5352,7 +5374,8 @@ const ICONS={
  points:'<path d="'+STAR(9,10.5,7.6,3.2)+'" fill="currentColor"/><path d="'+STAR(18.4,17.6,4.4,1.9)+'" fill="currentColor"/>',
  edges:'<path d="M2 8Q4.75 3 7.5 8T13 8T18.5 8T22 8M2 16Q4.75 11 7.5 16T13 16T18.5 16T22 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
  faces:'<rect x="2" y="7" width="20" height="10" rx="1.2" fill="currentColor" fill-opacity=".22" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
- move:'<path d="M12 2v20M2 12h20M12 2l-3.2 3.2M12 2l3.2 3.2M12 22l-3.2-3.2M12 22l3.2-3.2M2 12l3.2-3.2M2 12l3.2 3.2M22 12l-3.2-3.2M22 12l-3.2 3.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+ multimove:'<path d="M12 14V2.5M12 2.5 9.6 5M12 2.5 14.4 5" fill="none" stroke="#3fb950" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 14h9.5M21.5 14 19 11.6M21.5 14 19 16.4" fill="none" stroke="#e5484d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M7.2 7.2A8 8 0 1 0 18.6 18.4" fill="none" stroke="#4c8dff" stroke-width="2" stroke-linecap="round"/><rect x="9.4" y="11.4" width="5.2" height="5.2" rx=".8" fill="#f2b01e" stroke="#5a4a00" stroke-width=".8"/>',
+move:'<path d="M12 2v20M2 12h20M12 2l-3.2 3.2M12 2l3.2 3.2M12 22l-3.2-3.2M12 22l3.2-3.2M2 12l3.2-3.2M2 12l3.2 3.2M22 12l-3.2-3.2M22 12l-3.2 3.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
  rotate:'<path d="M23 4v6h-6M20.5 15a9 9 0 1 1-2.1-9.4L23 10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
  scale:'<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
  tree:'<rect x="10.4" y="16.5" width="3.2" height="5.5" fill="#8a5a2b" stroke="#52330f" stroke-width=".8"/><polygon points="12,2 19,10.5 5,10.5" fill="#4aa86a" stroke="#256b3d" stroke-width=".8" stroke-linejoin="round"/><polygon points="12,6.2 21,17 3,17" fill="#3d9a5f" stroke="#256b3d" stroke-width=".8" stroke-linejoin="round"/>'};
@@ -6123,7 +6146,7 @@ function showCtx(x,y){const m=$('#ctx');let h='',g='';
 let drag=null;
 cv.addEventListener('mousedown',e=>{if(e.button===1)e.preventDefault()});
 cv.addEventListener('auxclick',e=>{if(e.button===1)e.preventDefault()});
-cv.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,sx:e.clientX,sy:e.clientY,moved:0};try{cv.setPointerCapture(e.pointerId)}catch(_){}
+cv.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,sx:e.clientX,sy:e.clientY,sh:e.shiftKey,ct:e.ctrlKey,me:e.metaKey,moved:0};if(e.button===0)uniT='move';try{cv.setPointerCapture(e.pointerId)}catch(_){}
  const r0=cv.getBoundingClientRect();if(hlMode&&e.button===0){const x=e.clientX-r0.left,y=e.clientY-r0.top;drag.hl=true;box={x0:x,y0:y,x1:x,y1:y,hl:true};draw();return}
 if(e.button===2){if(e.altKey){drag.zm=true;e.preventDefault();return}drag.rc=true;return}
  if(e.button===1){e.preventDefault();if(e.altKey){drag.pan=true;return}drag.zm=true;return}
@@ -6143,9 +6166,9 @@ if(e.button===2){if(e.altKey){drag.zm=true;e.preventDefault();return}drag.rc=tru
  if(jointOn&&e.button===0&&!e.altKey){jointClick(e);return}
  if(wpOn&&e.button===0&&!e.altKey){wpStart(e);return}
  if(paintOn&&e.button===0&&!e.altKey){drag.pn=true;paintAt(e);return}
- if(draw.exm&&e.button===0){const x=e.clientX-r0.left,y=e.clientY-r0.top,m=draw.exm,vx=m.x1-m.x0,vy=m.y1-m.y0,L2=vx*vx+vy*vy||1,t=Math.max(0,Math.min(1.08,((x-m.x0)*vx+(y-m.y0)*vy)/L2)),dd=Math.hypot(x-(m.x0+vx*t),y-(m.y0+vy*t));
+ if(draw.exm&&e.button===0&&!gzSkip){const x=e.clientX-r0.left,y=e.clientY-r0.top,m=draw.exm,vx=m.x1-m.x0,vy=m.y1-m.y0,L2=vx*vx+vy*vy||1,t=Math.max(0,Math.min(1.08,((x-m.x0)*vx+(y-m.y0)*vy)/L2)),dd=Math.hypot(x-(m.x0+vx*t),y-(m.y0+vy*t));
   if(dd<12){const so=objs[sel],ks=(((so&&so.sc)||[1,1,1]).reduce((a,b)=>a+b,0)/3)||1;drag.exm={d0:exNode.p.dist,ks};return}}
- const gh=e.button===0&&gzSkip?null:gizmoHit(e.clientX-r0.left,e.clientY-r0.top)||gizmoSoft(e,e.clientX-r0.left,e.clientY-r0.top);if(gh){drag.gz=gh;return}
+ const gh=e.button===0&&gzSkip?null:gizmoHit(e.clientX-r0.left,e.clientY-r0.top)||gizmoSoft(e,e.clientX-r0.left,e.clientY-r0.top);if(gh){drag.gz=gh;if(uniOn())uniT=gh.t||'move';return}
  if(sampleOn&&editMode&&(sub==='pt'||sub==='face'||sub==='edge')&&e.button===0){drag.smp=true;if(!add(e)){selPts.clear();selEdges.clear()}sampleAt(e);return}
  if(editMode&&sub==='face'&&draw.polys){const x=e.clientX-r0.left,y=e.clientY-r0.top;let h=null;
   if(draw.hed){const q=hugeFaceAt(x,y);if(q)h=q}else for(let k=draw.polys.length-1;k>=0&&!h;k--){const p=draw.polys[k];if(p.oi===sel&&inPoly(x,y,p.pts))h=p}
@@ -6178,17 +6201,19 @@ cv.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag.x,
  if(drag.rc||drag.orb){if(ortho){panX+=dx;panY+=dy;drag.x=e.clientX;drag.y=e.clientY;drawCam();return}orbitBy(dx,dy,.008,drag.rc);drag.x=e.clientX;drag.y=e.clientY;drawCam();return}
  if(drag.pan){panX+=dx;panY+=dy;drag.x=e.clientX;drag.y=e.clientY;drawCam();return}
  if(drag.zm){dist=Math.max(.3,Math.min(80,dist*Math.exp((dy-dx)*.008)));drag.x=e.clientX;drag.y=e.clientY;drawCam();return}
- if(drag.exm&&exNode&&draw.exm){const m=draw.exm,s2=((e.clientX-drag.x)*m.ux+(e.clientY-drag.y)*m.uy)/m.pxu/drag.exm.ks;exNode.p.dist=Math.max(-5,Math.min(5,+(drag.exm.d0+s2).toFixed(3)));const so=objs[sel],i=so.nodes.indexOf(exNode);dirtyFrom(so,i);evaluate(so);draw();return}
+ if(drag.exm&&exNode&&draw.exm){if(!drag.exm.go){if(Math.hypot(e.clientX-drag.sx,e.clientY-drag.sy)<4)return;drag.exm.go=true}const m=draw.exm,s2=((e.clientX-drag.x)*m.ux+(e.clientY-drag.y)*m.uy)/m.pxu/drag.exm.ks;exNode.p.dist=Math.max(-5,Math.min(5,+(drag.exm.d0+s2).toFixed(3)));const so=objs[sel],i=so.nodes.indexOf(exNode);dirtyFrom(so,i);evaluate(so);draw();return}
  if(drag.ik){ikDrag(e);return}
  if(drag.jm){jointDrag(e);return}
  if(drag.jn)return;
  if(drag.pn){paintAt(e);return}
- if(drag.gz){if(drag.gz.soft&&!drag.gz.go){if(Math.hypot(e.clientX-drag.sx,e.clientY-drag.sy)<4)return;drag.gz.go=true}gizmoDrag(e);return}
+ if(drag.gz){if(!drag.gz.go){if(Math.hypot(e.clientX-drag.sx,e.clientY-drag.sy)<4)return;drag.gz.go=true}gizmoDrag(e);return}
  if(drag.box){const r=cv.getBoundingClientRect();box.x1=e.clientX-r.left;box.y1=e.clientY-r.top;draw();return}
  if(drag.kn){const r=cv.getBoundingClientRect();let x=e.clientX-r.left,y=e.clientY-r.top;
   if(e.shiftKey){const vx=x-kn.x0,vy=y-kn.y0,a=Math.round(Math.atan2(vy,vx)/(Math.PI/4))*Math.PI/4,L=Math.hypot(vx,vy);x=kn.x0+L*Math.cos(a);y=kn.y0+L*Math.sin(a)}
   kn.x1=x;kn.y1=y;draw();return}
  /* with Select on, dragging selected points, edges or faces still moves them (or rotates / scales them if Rotate or Scale was the last transform tool) */
+ /* a click that shakes a little is still a click: nothing moves before the mouse has gone 4 pixels */
+ if((drag.pt||drag.ot)&&!drag.go){const q=Math.hypot(e.clientX-drag.sx,e.clientY-drag.sy);if(q<4){drag.moved=q;return}drag.go=true}
  if(drag.pt&&xe()==='scale'){scalePts(axisK===null?3:axisK,Math.max(.2,Math.min(5,1+(dx-dy)/150)));drag.x=e.clientX;drag.y=e.clientY;draw();return}
  if(drag.pt&&xe()==='rot'){rotPts(dx,dy);drag.x=e.clientX;drag.y=e.clientY;draw();return}
  if(drag.ot){objXform(dx,dy);drag.x=e.clientX;drag.y=e.clientY;draw();return}
@@ -6196,7 +6221,7 @@ cv.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag.x,
   (sub==='face'?facePts(en):selPts).forEach(i=>{const q=en.off[i]||(en.off[i]=[0,0,0]);q[0]+=w[0];q[1]+=w[1];q[2]+=w[2]});
   symApply(SP);drag.x=e.clientX;drag.y=e.clientY;dirtyFrom(so,so.nodes.indexOf(en));draw();return}
  panX+=dx;panY+=dy;drag.x=e.clientX;drag.y=e.clientY;drawCam()});
-cv.addEventListener('pointerup',e=>{if(drag&&drag.gz&&drag.gz.soft&&!drag.gz.go)gzClick(e);if(drag&&(drag.sc||drag.wp||drag.pn)&&soloV===1){hidLate=true;setTimeout(hidFlush,0)}/* v245: the hidden window was left alone during the stroke */
+cv.addEventListener('pointerup',e=>{if(drag&&((drag.gz&&!drag.gz.go)||(drag.exm&&!drag.exm.go)))gzClick(e);if(uniT!=='move'){uniT='move';if(uniOn())setTimeout(draw,0)}if(drag&&(drag.sc||drag.wp||drag.pn)&&soloV===1){hidLate=true;setTimeout(hidFlush,0)}/* v245: the hidden window was left alone during the stroke */
  if(drag&&drag.sbx){const b=box;box=null;drag=null;if(b)sepCut(b);else draw();return}if(drag&&drag.hl){const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,mv=drag.moved>=5,b=box;drag=null;
   if(mv){finishHighlight({x0:Math.min(b.x0,b.x1),y0:Math.min(b.y0,b.y1),x1:Math.max(b.x0,b.x1),y1:Math.max(b.y0,b.y1)});return}
   let oi=-1;const P=draw.polys||[];for(let k=P.length-1;k>=0;k--)if(inPoly(x,y,P[k].pts)){oi=P[k].oi;break}
